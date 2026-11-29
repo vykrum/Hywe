@@ -186,6 +186,10 @@ let initModel =
         ShowSuccessMessage = false
         TeachErrorMessage = None
         IsRecording = false
+        DescribePrompt = ""
+        IsGeneratingSyntax = false
+        IsDescribeRecording = false
+        DescribeError = None
         PolygonExport = initialPolygonExport
         BatchProgress = 0
         CurrentScreen = LoadingScreen
@@ -647,7 +651,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         let baseSrc = 
             match model.EditorMode with
             | Interactive -> serializeModelTree model.Tree newSqns model.PolygonExport
-            | Syntax -> 
+            | Syntax | Describe -> 
                 (model.SrcOfTrth, newSqns)
                 ||> Map.fold (fun s lvl sqn ->
                     match model.Sequences |> Map.tryFind lvl with
@@ -702,7 +706,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
     | StartHyweave ->
         let modelWithSyntax =
             match model.EditorMode with
-            | Syntax -> PageHelpers.syncSyntaxToModel model.SrcOfTrth model
+            | Syntax | Describe -> PageHelpers.syncSyntaxToModel model.SrcOfTrth model
             | Interactive -> model
 
         let markers = modelWithSyntax.Tree.Levels.Keys |> Seq.map toMarker |> Seq.toList
@@ -722,7 +726,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
     | RunHyweave ->
         let modelWithSyntax, updatedSrcOfTrth =
             match model.EditorMode with
-            | Syntax ->
+            | Syntax | Describe ->
                 let synced = PageHelpers.syncSyntaxToModel model.SrcOfTrth model
                 synced, synced.SrcOfTrth
             | Interactive ->
@@ -1057,10 +1061,86 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
     | SetActivePanel _ | FileImported _ | SelectPreset _ | ReportGenerated _ | UpdateReportOptions _ 
     | DownloadCoordCsv | DownloadMetricsCsv | DownloadAdjCsv | DownloadBatchCoordCsv 
     | DownloadBatchMetricsCsv | DownloadBatchAdjCsv | ToggleCoords
-    | ToggleEditorMode | ExportPdfRequested | ToggleBoundary | ToggleViewLock | Download3DPng 
+    | ToggleEditorMode | SetEditorMode _ | ExportPdfRequested | ToggleBoundary | ToggleViewLock | Download3DPng 
     | Download3DSvg | DownloadBatchSvg | DownloadBatchPng | DownloadTreeSvg | DownloadTreePng 
     | DownloadLayoutSvg | DownloadLayoutPng | DownloadMapImage | DownloadTerrainGrid | GenerateReport as msg ->
         handlePageHelperUpdate js msg model
+
+    | SetDescribePrompt prompt ->
+        { model with DescribePrompt = prompt; DescribeError = None }, Cmd.none
+
+    | StartDescribeVoiceCapture ->
+        let cmd =
+            Cmd.OfAsync.perform (fun () ->
+                async {
+                    do! Teach.startTranscription js "hywe-describe-input"
+                    return ()
+                }) () (fun _ -> OnDescribeVoiceResult)
+        { model with IsDescribeRecording = true; DescribeError = None }, cmd
+
+    | OnDescribeVoiceResult ->
+        { model with IsDescribeRecording = false }, Cmd.none
+
+    | GenerateSyntaxFromPrompt ->
+        let prompt = model.DescribePrompt.Trim()
+        if String.IsNullOrWhiteSpace prompt then
+            { model with DescribeError = Some "Please enter or speak a layout description first." }, Cmd.none
+        else
+            let callApi () = async {
+                let! res =
+                    js.InvokeAsync<System.Text.Json.JsonElement>(
+                        "generateFromHynteract",
+                        "https://hynteract.vercel.app/api/generate",
+                        prompt
+                    ).AsTask() |> Async.AwaitTask
+                let ok = res.GetProperty("ok").GetBoolean()
+                let syntax = res.GetProperty("syntax").GetString()
+                let err = res.GetProperty("error").GetString()
+                return (ok, syntax, err)
+            }
+            { model with IsGeneratingSyntax = true; DescribeError = None },
+            Cmd.OfAsync.either callApi ()
+                (fun (ok, syntax, err) -> GenerateSyntaxResult (ok, syntax, err))
+                (fun ex -> GenerateSyntaxResult (false, "", ex.Message))
+
+    | GenerateSyntaxResult (ok, rawSyntax, err) ->
+        if not ok || String.IsNullOrWhiteSpace rawSyntax then
+            let errMsg = if String.IsNullOrWhiteSpace err then "No syntax was returned." else err
+            { model with IsGeneratingSyntax = false; DescribeError = Some errMsg }, Cmd.none
+        else
+            try
+                let clean = rawSyntax.Trim()
+                let processed = Serialization.preprocessCode clean
+                let parsedBlocks = Lexel.processFullString processed
+                if parsedBlocks.IsEmpty then
+                    { model with IsGeneratingSyntax = false; DescribeError = Some "Generated syntax could not be parsed. Please try rephrasing." }, Cmd.none
+                else
+                    let m = pushUndo model |> applyAlterationSuffix js
+                    let newTree = Serialization.initModel processed
+                    let currentInner = getInnerPolygonEditor m.PolygonEditor
+                    let newState = FileManager.importFromHyw processed currentInner
+                    let finalPoly = getInnerPolygonEditor newState
+                    let newExport = syncPolygonState finalPoly
+                    let newSqns = Lexel.extractSequences processed
+                    let newDerived = Cache.deriveFromSource processed newSqns newExport newTree.ActiveLevel
+                    FileManager.sync js processed m.ActivePanel
+                    { m with
+                        SrcOfTrth = processed
+                        Tree = newTree
+                        LastValidTree = newTree
+                        Derived = newDerived
+                        PolygonEditor = newState
+                        PolygonExport = newExport
+                        Sequences = newSqns
+                        LayoutCache = Map.empty
+                        ParseError = false
+                        NeedsHyweave = true
+                        IsGeneratingSyntax = false
+                        DescribeError = None
+                        EditorMode = Interactive
+                    }, Cmd.none
+            with _ ->
+                { model with IsGeneratingSyntax = false; DescribeError = Some "Generated syntax was invalid. Please try rephrasing." }, Cmd.none
 
     | SetBatchFinished ->
         Haptics.trigger js HapticPattern.Success

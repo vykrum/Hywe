@@ -164,6 +164,42 @@ let handleToggleEditorMode (model: Model) : Model * Cmd<Message> =
             ParseError = false
         }, Cmd.none
 
+    | Describe ->
+        { model with EditorMode = Interactive; DescribeError = None }, Cmd.none
+
+let handleSetEditorMode (targetMode: EditorMode) (model: Model) : Model * Cmd<Message> =
+    if model.EditorMode = targetMode then
+        model, Cmd.none
+    else
+        match model.EditorMode, targetMode with
+        | Syntax, _ ->
+            let synced = syncSyntaxToModel model.SrcOfTrth model
+            match synced.ParseError with
+            | false -> { synced with EditorMode = targetMode; DescribeError = None }, Cmd.none
+            | true -> { model with Tree = model.LastValidTree; ParseError = true }, Cmd.none
+        | Interactive, (Syntax | Describe) ->
+            let newOutput =
+                Serialization.getOutput
+                    model.Tree
+                    model.Sequences
+                    model.PolygonExport.Width
+                    model.PolygonExport.Height
+                    model.PolygonExport.AbsStr
+                    model.PolygonExport.BaseStr
+                    model.PolygonExport.OuterStr
+                    model.PolygonExport.IslandsStr
+            { model with
+                SrcOfTrth = newOutput
+                LastValidTree = model.Tree
+                EditorMode = targetMode
+                ParseError = false
+                DescribeError = None
+            }, Cmd.none
+        | Describe, (Interactive | Syntax) ->
+            { model with EditorMode = targetMode; DescribeError = None }, Cmd.none
+        | _ ->
+            { model with EditorMode = targetMode }, Cmd.none
+
 let handleExportPdfRequested (model: Model) : Model * Cmd<Message> =
     { model with IsHyweaving = true; BatchProgress = 0; LayoutCache = Map.empty; ReportBatch = Map.empty }, 
     Cmd.ofMsg (GenerateNextBatchItem 0)
@@ -221,6 +257,10 @@ let update (js: IJSRuntime) (msg: Message) (model: Model) : (Model * Cmd<Message
     | ToggleEditorMode ->
         Haptics.trigger js HapticPattern.Tick
         Some (handleToggleEditorMode model)
+
+    | SetEditorMode targetMode ->
+        Haptics.trigger js HapticPattern.Tick
+        Some (handleSetEditorMode targetMode model)
     
     | SetSrcOfTrth src -> Some ({ model with SrcOfTrth = src; SelectedPreset = None }, Cmd.none)
     
@@ -535,7 +575,7 @@ let update (js: IJSRuntime) (msg: Message) (model: Model) : (Model * Cmd<Message
                     model.PolygonExport.BaseStr
                     model.PolygonExport.OuterStr
                     model.PolygonExport.IslandsStr
-            | Syntax -> model.SrcOfTrth
+            | Syntax | Describe -> model.SrcOfTrth
             
         Some ({ model with IsGeneratingReport = true; SrcOfTrth = currentSrc },
               Cmd.OfAsync.perform (fun () -> async {
