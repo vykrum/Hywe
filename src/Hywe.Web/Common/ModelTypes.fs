@@ -30,6 +30,7 @@ type TutorialLevel =
 type EditorMode =
     | Interactive
     | Syntax
+    | Describe
 
 /// <summary> Specifies active editor tabs within workspace views. </summary>
 type EditorTab =
@@ -335,6 +336,10 @@ type Model =
         ShowSuccessMessage : bool
         TeachErrorMessage : string option
         IsRecording : bool
+        DescribePrompt : string
+        IsGeneratingSyntax : bool
+        IsDescribeRecording : bool
+        DescribeError : string option
         PolygonExport: PolygonExportData
         BatchProgress: int
         CurrentScreen: AppScreen
@@ -461,6 +466,12 @@ type Message =
     | GenerateNextBatchItem of int
     | AddBatchItem of LayoutCache
     | ToggleEditorMode
+    | SetEditorMode of EditorMode
+    | SetDescribePrompt of string
+    | StartDescribeVoiceCapture
+    | OnDescribeVoiceResult
+    | GenerateSyntaxFromPrompt
+    | GenerateSyntaxResult of ok: bool * syntax: string * error: string
     | ToggleBoundary
     | ExportPdfRequested
     | DownloadCoordCsv

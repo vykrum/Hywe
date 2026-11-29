@@ -14,7 +14,8 @@ open Tutorial
 open Overlays
 
 // View helpers
-let private iconSwitchNode model = drawMenuIcon (match model.EditorMode with Syntax -> pathSwitchNode | Interactive -> pathSwitchCode)
+let private iconSwitchNode model = drawMenuIcon (match model.EditorMode with Syntax | Describe -> pathSwitchNode | Interactive -> pathSwitchCode)
+let private iconDescribeBtn      = drawMenuIcon "M12 2a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3zm7 10a1 1 0 0 1 2 0 9 9 0 0 1-8 8.94V23h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-2.06A9 9 0 0 1 3 12a1 1 0 1 1 2 0 7 7 0 0 0 14 0z"
 let private iconSave             = drawMenuIcon pathSave
 let private iconLoad             = drawMenuIcon pathLoad
 let private iconShare model      = drawMenuIcon pathShare
@@ -346,6 +347,46 @@ let private viewEditorPanel (model: Model) (dispatch: Message -> unit) =
                 on.change (fun e -> dispatch (SetSrcOfTrth (unbox<string> e.Value)))
             }
         }
+    | Describe ->
+        div {
+            attr.id "hywe-input-describe"
+            attr.style "width: 100%; display: flex; flex-direction: column; align-items: stretch; box-sizing: border-box; padding: 32px 14px 8px 14px; gap: 10px;"
+            textarea {
+                attr.id "hywe-describe-input"
+                attr.``class`` "hyweSyntax"
+                attr.style "min-height: 150px; width: 100%; resize: vertical; font-family: inherit; line-height: 1.45;"
+                attr.placeholder "Describe your layout (vague or detailed)... e.g., 'Cozy 2-bedroom house with a central courtyard' or 'L0: Living 20 leading to Kitchen 12 and Entry 8'"
+                attr.value model.DescribePrompt
+                attr.disabled model.IsGeneratingSyntax
+                on.input (fun e -> dispatch (SetDescribePrompt (unbox<string> e.Value)))
+            }
+            div {
+                attr.style "display: flex; align-items: center; gap: 8px; justify-content: flex-end;"
+                button {
+                    attr.``class`` (if model.IsDescribeRecording then "hywe-btn active-recording" else "hywe-btn")
+                    attr.style "display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;"
+                    attr.title "Dictate layout description using microphone"
+                    attr.disabled (model.IsGeneratingSyntax || model.IsDescribeRecording)
+                    on.click (fun _ -> dispatch StartDescribeVoiceCapture)
+                    text (if model.IsDescribeRecording then "Listening..." else "Voice")
+                }
+                button {
+                    attr.``class`` "hywe-btn"
+                    attr.style "display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; font-weight: 500;"
+                    attr.title "Generate Hywe syntax and node graph from description"
+                    attr.disabled (model.IsGeneratingSyntax || String.IsNullOrWhiteSpace model.DescribePrompt)
+                    on.click (fun _ -> dispatch GenerateSyntaxFromPrompt)
+                    text (if model.IsGeneratingSyntax then "Generating..." else "Generate Layout Graph")
+                }
+            }
+            match model.DescribeError with
+            | Some err ->
+                div {
+                    attr.style "color: #d9534f; font-size: 0.85rem; padding: 4px 6px;"
+                    text err
+                }
+            | None -> empty()
+        }
     | Interactive ->
         div {
             attr.id "hywe-input-interactive"
@@ -637,9 +678,20 @@ let private viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRu
                 attr.style "display: flex; flex-direction: column; align-items: center; width: 100%; gap: 10px; position: relative;"
                 
                 button {
+                    attr.id "tree-floating-describe-btn"
+                    attr.``class`` (if model.EditorMode = Describe then "hywe-btn tree-floating-toggle-btn active" else "hywe-btn tree-floating-toggle-btn")
+                    attr.style "right: 48px;"
+                    attr.title (if model.EditorMode = Describe then "Back to Interactive Node Graph" else "Describe Layout (Voice or Text)")
+                    on.click (fun _ ->
+                        let nextMode = if model.EditorMode = Describe then Interactive else Describe
+                        dispatch (SetEditorMode nextMode))
+                    iconDescribeBtn
+                }
+
+                button {
                     attr.id "tree-floating-mode-btn"
                     attr.``class`` "hywe-btn tree-floating-toggle-btn"
-                    attr.title (match model.EditorMode with Syntax -> "Switch to Interactive Node Graph" | Interactive -> "Switch to DSL Code Editor")
+                    attr.title (match model.EditorMode with Syntax | Describe -> "Switch to Interactive Node Graph" | Interactive -> "Switch to DSL Code Editor")
                     on.click (fun _ -> dispatch ToggleEditorMode)
                     iconSwitchNode model
                 }

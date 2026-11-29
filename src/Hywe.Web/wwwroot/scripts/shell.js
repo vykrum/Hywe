@@ -689,6 +689,42 @@ window.recordToHynteract = async (apiUri, payload) => {
     }
 };
 
+window.generateFromHynteract = async (apiUri, prompt) => {
+    try {
+        const response = await fetch(apiUri, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Hywe-Key': 'hywe-hynteract'
+            },
+            body: JSON.stringify({ prompt })
+        });
+        const rawText = await response.text();
+        let parsed = {};
+        try { parsed = JSON.parse(rawText); } catch (_) {}
+
+        if (!response.ok) {
+            return {
+                ok: false,
+                syntax: "",
+                error: parsed.error || response.statusText || "Failed to generate layout syntax."
+            };
+        }
+        return {
+            ok: true,
+            syntax: (parsed.syntax || parsed.definition || "").trim(),
+            error: ""
+        };
+    } catch (e) {
+        console.error("Hynteract Generate Error:", e);
+        return {
+            ok: false,
+            syntax: "",
+            error: "Network error while contacting Hynteract generator. Please check your connection."
+        };
+    }
+};
+
 window.fetchHFGallery = async () => {
     try {
         const url = `https://hynteract.vercel.app/api/gallery`;
