@@ -206,6 +206,7 @@ type ConfirmAction =
     | LoadGallery of name: string * rowId: string * author: string
     | SwitchTo of EditorTab
     | ResetBoundaryAction
+    | ReplaceWithGeneratedSyntax of syntax: string
 
 /// <summary> Default published timestamp string for document metadata. </summary>
 let PUBLISHED_DATE = "2022-08-15T00:00:00Z"
@@ -339,6 +340,8 @@ type Model =
         DescribePrompt : string
         IsGeneratingSyntax : bool
         IsDescribeRecording : bool
+        IsDescribeAvailable : bool
+        DescribeDownloadProgress : int option
         DescribeError : string option
         PolygonExport: PolygonExportData
         BatchProgress: int
@@ -468,10 +471,13 @@ type Message =
     | ToggleEditorMode
     | SetEditorMode of EditorMode
     | SetDescribePrompt of string
+    | SetDescribeAvailable of bool
+    | SetDescribeDownloadProgress of int option
     | StartDescribeVoiceCapture
     | OnDescribeVoiceResult
     | GenerateSyntaxFromPrompt
     | GenerateSyntaxResult of ok: bool * syntax: string * error: string
+    | ApplyGeneratedSyntax of syntax: string
     | ToggleBoundary
     | ExportPdfRequested
     | DownloadCoordCsv

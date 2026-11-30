@@ -22,6 +22,8 @@ let viewConfirmOverlay (model: Model) (dispatch: Message -> unit) =
                 "Switch View", ["Switch to this view?"], "Switch", SetActivePanel (match tab with Boundary -> BoundaryPanel | _ -> LayoutPanel)
             | ConfirmAction.ResetBoundaryAction ->
                 "Reset Boundary?", [ "Boundary will be reset to default rectangle."; "All cutouts will be cleared." ], "Reset", PolygonEditorMsg ResetBoundary
+            | ConfirmAction.ReplaceWithGeneratedSyntax syntax ->
+                "Replace Layout?", [ "The generated layout differs significantly from your current design."; "Replace current layout?" ], "Replace", ApplyGeneratedSyntax syntax
 
         div {
             attr.style "position: fixed; inset: 0; background: rgba(255,255,255,0.7); backdrop-filter: blur(4px); z-index: 10000; display: flex; align-items: center; justify-content: center; animation: fadeIn 0.3s ease;"

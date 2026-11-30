@@ -17,6 +17,11 @@ open Hywe.Core
 open FileManager
 open Hywe.Web
 
+type DescribeProgressBridge(onProgress: int option -> unit) =
+    [<JSInvokable>]
+    member _.OnDownloadProgress(pct: Nullable<int>) =
+        if pct.HasValue then onProgress (Some pct.Value) else onProgress None
+
 // Active Patterns & Pure Helpers
 
 /// <summary>
@@ -189,6 +194,8 @@ let initModel =
         DescribePrompt = ""
         IsGeneratingSyntax = false
         IsDescribeRecording = false
+        IsDescribeAvailable = false
+        DescribeDownloadProgress = None
         DescribeError = None
         PolygonExport = initialPolygonExport
         BatchProgress = 0
@@ -1069,6 +1076,12 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
     | SetDescribePrompt prompt ->
         { model with DescribePrompt = prompt; DescribeError = None }, Cmd.none
 
+    | SetDescribeAvailable available ->
+        { model with IsDescribeAvailable = available }, Cmd.none
+
+    | SetDescribeDownloadProgress pct ->
+        { model with DescribeDownloadProgress = pct }, Cmd.none
+
     | StartDescribeVoiceCapture ->
         let cmd =
             Cmd.OfAsync.perform (fun () ->
@@ -1086,61 +1099,117 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         if String.IsNullOrWhiteSpace prompt then
             { model with DescribeError = Some "Please enter or speak a layout description first." }, Cmd.none
         else
-            let callApi () = async {
-                let! res =
-                    js.InvokeAsync<System.Text.Json.JsonElement>(
-                        "generateFromHynteract",
-                        "https://hynteract.vercel.app/api/generate",
-                        prompt
-                    ).AsTask() |> Async.AwaitTask
-                let ok = res.GetProperty("ok").GetBoolean()
-                let syntax = res.GetProperty("syntax").GetString()
-                let err = res.GetProperty("error").GetString()
-                return (ok, syntax, err)
-            }
-            { model with IsGeneratingSyntax = true; DescribeError = None },
-            Cmd.OfAsync.either callApi ()
-                (fun (ok, syntax, err) -> GenerateSyntaxResult (ok, syntax, err))
-                (fun ex -> GenerateSyntaxResult (false, "", ex.Message))
+            let currentSyntax =
+                match model.EditorMode with
+                | Interactive -> serializeModelTree model.Tree model.Sequences model.PolygonExport
+                | Syntax | Describe -> model.SrcOfTrth
+            let runCmd : Cmd<Message> = [
+                fun dispatch ->
+                    async {
+                        let mutable refOpt : DotNetObjectReference<DescribeProgressBridge> option = None
+                        try
+                            let b = DescribeProgressBridge(fun pct -> dispatch (SetDescribeDownloadProgress pct))
+                            let r = DotNetObjectReference.Create(b)
+                            refOpt <- Some r
+                            let! res =
+                                js.InvokeAsync<System.Text.Json.JsonElement>(
+                                    "generateFromHynteract",
+                                    "https://hynteract.vercel.app/api/generate",
+                                    prompt,
+                                    r,
+                                    currentSyntax
+                                ).AsTask() |> Async.AwaitTask
+                            let ok = res.GetProperty("ok").GetBoolean()
+                            let syntax = res.GetProperty("syntax").GetString()
+                            let err = res.GetProperty("error").GetString()
+                            dispatch (GenerateSyntaxResult (ok, syntax, err))
+                        with ex ->
+                            dispatch (GenerateSyntaxResult (false, "", ex.Message))
+                        match refOpt with Some r -> r.Dispose() | None -> ()
+                    } |> Async.StartImmediate
+            ]
+            { model with IsGeneratingSyntax = true; DescribeDownloadProgress = None; DescribeError = None }, runCmd
 
     | GenerateSyntaxResult (ok, rawSyntax, err) ->
         if not ok || String.IsNullOrWhiteSpace rawSyntax then
             let errMsg = if String.IsNullOrWhiteSpace err then "No syntax was returned." else err
-            { model with IsGeneratingSyntax = false; DescribeError = Some errMsg }, Cmd.none
+            { model with IsGeneratingSyntax = false; DescribeDownloadProgress = None; DescribeError = Some errMsg }, Cmd.none
         else
             try
                 let clean = rawSyntax.Trim()
                 let processed = Serialization.preprocessCode clean
                 let parsedBlocks = Lexel.processFullString processed
                 if parsedBlocks.IsEmpty then
-                    { model with IsGeneratingSyntax = false; DescribeError = Some "Generated syntax could not be parsed. Please try rephrasing." }, Cmd.none
+                    { model with IsGeneratingSyntax = false; DescribeDownloadProgress = None; DescribeError = Some "Generated syntax could not be parsed. Please try rephrasing." }, Cmd.none
                 else
-                    let m = pushUndo model |> applyAlterationSuffix js
-                    let newTree = Serialization.initModel processed
-                    let currentInner = getInnerPolygonEditor m.PolygonEditor
-                    let newState = FileManager.importFromHyw processed currentInner
-                    let finalPoly = getInnerPolygonEditor newState
-                    let newExport = syncPolygonState finalPoly
-                    let newSqns = Lexel.extractSequences processed
-                    let newDerived = Cache.deriveFromSource processed newSqns newExport newTree.ActiveLevel
-                    FileManager.sync js processed m.ActivePanel
-                    { m with
-                        SrcOfTrth = processed
-                        Tree = newTree
-                        LastValidTree = newTree
-                        Derived = newDerived
-                        PolygonEditor = newState
-                        PolygonExport = newExport
-                        Sequences = newSqns
-                        LayoutCache = Map.empty
-                        ParseError = false
-                        NeedsHyweave = true
-                        IsGeneratingSyntax = false
-                        DescribeError = None
-                        EditorMode = Interactive
-                    }, Cmd.none
+                    // Validate initModel before applying or prompting
+                    let _ = Serialization.initModel processed
+                    let extractLabels blocks =
+                        blocks
+                        |> List.collect (function
+                            | Lexel.Level l -> l.Tree |> List.collect id
+                            | Lexel.Nest n -> n.Tree |> List.collect id)
+                        |> List.map (fun n -> n.Label.Trim().ToLowerInvariant())
+                        |> List.filter (fun s -> s <> "")
+                        |> Set.ofList
+                    let currentLabels =
+                        try Lexel.processFullString model.SrcOfTrth |> extractLabels
+                        with _ -> Set.empty
+                    let newLabels = extractLabels parsedBlocks
+                    let overlapRatio =
+                        if currentLabels.IsEmpty then 1.0
+                        else
+                            let shared = Set.intersect currentLabels newLabels |> Set.count
+                            float shared / float currentLabels.Count
+                    if overlapRatio < 0.25 then
+                        { model with
+                            IsGeneratingSyntax = false
+                            DescribeDownloadProgress = None
+                            DescribeError = None
+                            PendingConfirm = Some (ConfirmAction.ReplaceWithGeneratedSyntax processed)
+                        }, Cmd.none
+                    else
+                        { model with
+                            IsGeneratingSyntax = false
+                            DescribeDownloadProgress = None
+                            DescribeError = None
+                            PendingConfirm = None
+                        }, Cmd.ofMsg (ApplyGeneratedSyntax processed)
             with _ ->
-                { model with IsGeneratingSyntax = false; DescribeError = Some "Generated syntax was invalid. Please try rephrasing." }, Cmd.none
+                { model with IsGeneratingSyntax = false; DescribeDownloadProgress = None; DescribeError = Some "Generated syntax was invalid. Please try rephrasing." }, Cmd.none
+
+    | ApplyGeneratedSyntax processed ->
+        let cleanModel =
+            { model with
+                IsGeneratingSyntax = false
+                DescribeDownloadProgress = None
+                DescribeError = None
+                PendingConfirm = None
+            }
+        let synced = PageHelpers.syncSyntaxToModel processed cleanModel
+        match synced.ParseError with
+        | true ->
+            { cleanModel with DescribeError = Some "Generated syntax was invalid. Please try rephrasing." }, Cmd.none
+        | false ->
+            let m = pushUndo synced |> applyAlterationSuffix js
+            let currentInner = getInnerPolygonEditor m.PolygonEditor
+            let newState = FileManager.importFromHyw processed currentInner
+            let finalPoly = getInnerPolygonEditor newState
+            let newExport = syncPolygonState finalPoly
+            let newSqns = Lexel.extractSequences processed
+            let newDerived = Cache.deriveFromSource processed newSqns newExport m.Tree.ActiveLevel
+            FileManager.sync js processed m.ActivePanel
+            { m with
+                SrcOfTrth = processed
+                LastValidTree = m.Tree
+                Derived = newDerived
+                PolygonEditor = newState
+                PolygonExport = newExport
+                Sequences = newSqns
+                LayoutCache = Map.empty
+                NeedsHyweave = true
+                EditorMode = Interactive
+            }, Cmd.none
 
     | SetBatchFinished ->
         Haptics.trigger js HapticPattern.Success

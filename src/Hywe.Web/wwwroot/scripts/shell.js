@@ -689,7 +689,147 @@ window.recordToHynteract = async (apiUri, payload) => {
     }
 };
 
-window.generateFromHynteract = async (apiUri, prompt) => {
+const HYWE_SYSTEM_PROMPT = `You translate architectural layout descriptions (from vague to detailed) into valid HYWE syntax.
+
+Rules:
+1. Output ONLY raw HYWE syntax on a single line (no markdown, no code fences, no explanation).
+2. Each level starts with a marker and attributes:
+   L0(Q=VRCCNE/L=0/W=30/H=20)...
+   Use L1(Q=VRCCNE/L=1/W=30/H=20)... for upper floors when multi-story is mentioned.
+3. Inside each level, nodes are hierarchical tuples: (id/area/Label) or (id/area/Label/height).
+   - id is a dot-separated path starting from 1 (e.g. 1, 1.1, 1.2, 1.1.1, 1.2.1).
+   - area is a positive integer representing relative room weight (typically 4 to 30).
+   - Label is a concise alphanumeric/space room name without slashes or parentheses.
+4. Use N0(Q=VRCCNE/L=0/B=L0.1)(1/area/SubRoom)... only when sub-spaces are explicitly nested inside a host room.
+5. If CURRENT HYWE SYNTAX is provided and the user asks to modify, add, resize, rename, or remove spaces, preserve the existing levels, attributes, and untouched rooms while applying their requested changes. If the user asks for a completely different building/layout, generate a fresh layout.
+6. When the prompt is DETAILED, extract the exact rooms, areas, hierarchy, floors, and site W/H dimensions.
+6. When the prompt is VAGUE, infer a realistic architectural program, logical circulation hierarchy, and balanced integer areas to fill in the blanks.
+
+Examples:
+Prompt: "Simple house with entry leading to living room and kitchen"
+Output: L0(Q=VRCCNE/L=0/W=30/H=20)(1/8/Entry)(1.1/20/Living)(1.2/12/Kitchen)
+
+Prompt: "Two story residence, ground floor living and dining with kitchen off dining, upper floor master suite with bath and two bedrooms"
+Output: L0(Q=VRCCNE/L=0/W=30/H=20)(1/18/Living)(1.1/12/Dining)(1.1.1/10/Kitchen)L1(Q=VRCCNE/L=1/W=30/H=20)(1/16/MasterBed)(1.1/6/Ensuite)(1.2/12/Bedroom1)(1.3/12/Bedroom2)`;
+
+function buildUserPromptWithContext(prompt, currentSyntax) {
+    const cleanCurrent = (currentSyntax || "").trim();
+    if (!cleanCurrent) return prompt;
+    return `Current HYWE syntax:\n${cleanCurrent}\n\nUser request:\n${prompt}`;
+}
+
+const CHROME_AI_OPTIONS = {
+    expectedInputs: [{ type: 'text', languages: ['en'] }],
+    expectedOutputs: [{ type: 'text', languages: ['en'] }]
+};
+
+window.isChromeBuiltInAiAvailable = async () => {
+    if (typeof LanguageModel !== 'undefined' && typeof LanguageModel.availability === 'function') {
+        try {
+            const availability = await LanguageModel.availability(CHROME_AI_OPTIONS);
+            if (availability !== 'unavailable') return true;
+        } catch (_) { }
+    }
+    if (typeof navigator !== 'undefined' && 'gpu' in navigator && !/Mobi|Android/i.test(navigator.userAgent)) {
+        try {
+            const adapter = await navigator.gpu.requestAdapter();
+            return adapter !== null;
+        } catch (_) { }
+    }
+    return false;
+};
+
+async function tryChromeBuiltInAI(prompt, dotNetRef, currentSyntax) {
+    if (typeof LanguageModel === 'undefined' || typeof LanguageModel.availability !== 'function') {
+        return null;
+    }
+    try {
+        const availability = await LanguageModel.availability(CHROME_AI_OPTIONS);
+        if (availability === 'unavailable') {
+            return null;
+        }
+        const isDownloading = availability !== 'available';
+        const session = await LanguageModel.create({
+            ...CHROME_AI_OPTIONS,
+            initialPrompts: [{ role: 'system', content: HYWE_SYSTEM_PROMPT }],
+            monitor(m) {
+                if (!isDownloading) return;
+                m.addEventListener('downloadprogress', (e) => {
+                    if (e.total > 0) {
+                        const pct = Math.min(100, Math.max(0, Math.round((e.loaded / e.total) * 100)));
+                        console.info(`Hywe Built-in AI download: ${pct}%`);
+                        if (dotNetRef) {
+                            dotNetRef.invokeMethodAsync('OnDownloadProgress', pct >= 100 ? null : pct).catch(() => {});
+                        }
+                    }
+                });
+            }
+        });
+        try {
+            const fullPrompt = buildUserPromptWithContext(prompt, currentSyntax);
+            const raw = await session.prompt(fullPrompt);
+            const syntax = (raw || "").replace(/^```[a-zA-Z]*\s*|\s*```$/g, "").trim();
+            return syntax || null;
+        } finally {
+            if (typeof session.destroy === 'function') {
+                session.destroy();
+            }
+        }
+    } catch (e) {
+        console.warn("Chrome Built-in AI unavailable or failed, falling back to Hynteract:", e);
+        return null;
+    }
+}
+
+let _webLlmEngine = null;
+const WEBLLM_MODEL_ID = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
+
+async function tryWebLLM(prompt, dotNetRef, currentSyntax) {
+    if (typeof navigator === 'undefined' || !('gpu' in navigator)) {
+        return null;
+    }
+    try {
+        if (!_webLlmEngine) {
+            const webllm = await import("https://esm.run/@mlc-ai/web-llm");
+            _webLlmEngine = await webllm.CreateMLCEngine(WEBLLM_MODEL_ID, {
+                initProgressCallback: (report) => {
+                    const pct = Math.min(100, Math.max(0, Math.round((report.progress || 0) * 100)));
+                    console.info(`Hywe WebLLM (${WEBLLM_MODEL_ID}): ${pct}%`);
+                    if (dotNetRef) {
+                        dotNetRef.invokeMethodAsync('OnDownloadProgress', pct >= 100 ? null : pct).catch(() => {});
+                    }
+                }
+            });
+        }
+        const fullPrompt = buildUserPromptWithContext(prompt, currentSyntax);
+        const reply = await _webLlmEngine.chat.completions.create({
+            messages: [
+                { role: "system", content: HYWE_SYSTEM_PROMPT },
+                { role: "user", content: fullPrompt }
+            ],
+            temperature: 0.2,
+            max_tokens: 512
+        });
+        const raw = reply?.choices?.[0]?.message?.content || "";
+        const syntax = raw.replace(/^```[a-zA-Z]*\s*|\s*```$/g, "").trim();
+        return syntax || null;
+    } catch (e) {
+        console.warn("WebLLM unavailable or failed, falling back to Hynteract:", e);
+        return null;
+    }
+}
+
+window.generateFromHynteract = async (apiUri, prompt, dotNetRef = null, currentSyntax = "") => {
+    const localSyntax = await tryChromeBuiltInAI(prompt, dotNetRef, currentSyntax)
+        || await tryWebLLM(prompt, dotNetRef, currentSyntax);
+    if (localSyntax) {
+        return {
+            ok: true,
+            syntax: localSyntax,
+            error: ""
+        };
+    }
+
     try {
         const response = await fetch(apiUri, {
             method: 'POST',
@@ -697,7 +837,7 @@ window.generateFromHynteract = async (apiUri, prompt) => {
                 'Content-Type': 'application/json',
                 'X-Hywe-Key': 'hywe-hynteract'
             },
-            body: JSON.stringify({ prompt })
+            body: JSON.stringify({ prompt, currentSyntax })
         });
         const rawText = await response.text();
         let parsed = {};
