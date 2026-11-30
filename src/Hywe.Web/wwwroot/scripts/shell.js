@@ -724,19 +724,15 @@ const CHROME_AI_OPTIONS = {
 };
 
 window.isChromeBuiltInAiAvailable = async () => {
-    if (typeof LanguageModel !== 'undefined' && typeof LanguageModel.availability === 'function') {
-        try {
-            const availability = await LanguageModel.availability(CHROME_AI_OPTIONS);
-            if (availability !== 'unavailable') return true;
-        } catch (_) { }
+    if (typeof LanguageModel === 'undefined' || typeof LanguageModel.availability !== 'function') {
+        return false;
     }
-    if (typeof navigator !== 'undefined' && 'gpu' in navigator && !/Mobi|Android/i.test(navigator.userAgent)) {
-        try {
-            const adapter = await navigator.gpu.requestAdapter();
-            return adapter !== null;
-        } catch (_) { }
+    try {
+        const availability = await LanguageModel.availability(CHROME_AI_OPTIONS);
+        return availability !== 'unavailable';
+    } catch (_) {
+        return false;
     }
-    return false;
 };
 
 async function tryChromeBuiltInAI(prompt, dotNetRef, currentSyntax) {
@@ -781,47 +777,8 @@ async function tryChromeBuiltInAI(prompt, dotNetRef, currentSyntax) {
     }
 }
 
-let _webLlmEngine = null;
-const WEBLLM_MODEL_ID = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
-
-async function tryWebLLM(prompt, dotNetRef, currentSyntax) {
-    if (typeof navigator === 'undefined' || !('gpu' in navigator)) {
-        return null;
-    }
-    try {
-        if (!_webLlmEngine) {
-            const webllm = await import("https://esm.run/@mlc-ai/web-llm");
-            _webLlmEngine = await webllm.CreateMLCEngine(WEBLLM_MODEL_ID, {
-                initProgressCallback: (report) => {
-                    const pct = Math.min(100, Math.max(0, Math.round((report.progress || 0) * 100)));
-                    console.info(`Hywe WebLLM (${WEBLLM_MODEL_ID}): ${pct}%`);
-                    if (dotNetRef) {
-                        dotNetRef.invokeMethodAsync('OnDownloadProgress', pct >= 100 ? null : pct).catch(() => {});
-                    }
-                }
-            });
-        }
-        const fullPrompt = buildUserPromptWithContext(prompt, currentSyntax);
-        const reply = await _webLlmEngine.chat.completions.create({
-            messages: [
-                { role: "system", content: HYWE_SYSTEM_PROMPT },
-                { role: "user", content: fullPrompt }
-            ],
-            temperature: 0.2,
-            max_tokens: 512
-        });
-        const raw = reply?.choices?.[0]?.message?.content || "";
-        const syntax = raw.replace(/^```[a-zA-Z]*\s*|\s*```$/g, "").trim();
-        return syntax || null;
-    } catch (e) {
-        console.warn("WebLLM unavailable or failed, falling back to Hynteract:", e);
-        return null;
-    }
-}
-
 window.generateFromHynteract = async (apiUri, prompt, dotNetRef = null, currentSyntax = "") => {
-    const localSyntax = await tryChromeBuiltInAI(prompt, dotNetRef, currentSyntax)
-        || await tryWebLLM(prompt, dotNetRef, currentSyntax);
+    const localSyntax = await tryChromeBuiltInAI(prompt, dotNetRef, currentSyntax);
     if (localSyntax) {
         return {
             ok: true,
