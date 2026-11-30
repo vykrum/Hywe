@@ -689,7 +689,78 @@ window.recordToHynteract = async (apiUri, payload) => {
     }
 };
 
+const HYWE_SYSTEM_PROMPT = `You translate architectural layout descriptions (from vague to detailed) into valid HYWE syntax.
+
+Rules:
+1. Output ONLY raw HYWE syntax on a single line (no markdown, no code fences, no explanation).
+2. Each level starts with a marker and attributes:
+   L0(Q=VRCCNE/L=0/W=30/H=20)...
+   Use L1(Q=VRCCNE/L=1/W=30/H=20)... for upper floors when multi-story is mentioned.
+3. Inside each level, nodes are hierarchical tuples: (id/area/Label) or (id/area/Label/height).
+   - id is a dot-separated path starting from 1 (e.g. 1, 1.1, 1.2, 1.1.1, 1.2.1).
+   - area is a positive integer representing relative room weight (typically 4 to 30).
+   - Label is a concise alphanumeric/space room name without slashes or parentheses.
+4. Use N0(Q=VRCCNE/L=0/B=L0.1)(1/area/SubRoom)... only when sub-spaces are explicitly nested inside a host room.
+5. When the prompt is DETAILED, extract the exact rooms, areas, hierarchy, floors, and site W/H dimensions.
+6. When the prompt is VAGUE, infer a realistic architectural program, logical circulation hierarchy, and balanced integer areas to fill in the blanks.
+
+Examples:
+Prompt: "Simple house with entry leading to living room and kitchen"
+Output: L0(Q=VRCCNE/L=0/W=30/H=20)(1/8/Entry)(1.1/20/Living)(1.2/12/Kitchen)
+
+Prompt: "Two story residence, ground floor living and dining with kitchen off dining, upper floor master suite with bath and two bedrooms"
+Output: L0(Q=VRCCNE/L=0/W=30/H=20)(1/18/Living)(1.1/12/Dining)(1.1.1/10/Kitchen)L1(Q=VRCCNE/L=1/W=30/H=20)(1/16/MasterBed)(1.1/6/Ensuite)(1.2/12/Bedroom1)(1.3/12/Bedroom2)`;
+
+async function tryChromeBuiltInAI(prompt) {
+    if (typeof LanguageModel === 'undefined' || typeof LanguageModel.availability !== 'function') {
+        return null;
+    }
+    try {
+        const lmOptions = {
+            expectedInputs: [{ type: 'text', languages: ['en'] }],
+            expectedOutputs: [{ type: 'text', languages: ['en'] }]
+        };
+        const availability = await LanguageModel.availability(lmOptions);
+        if (availability === 'unavailable') {
+            return null;
+        }
+        const session = await LanguageModel.create({
+            ...lmOptions,
+            initialPrompts: [{ role: 'system', content: HYWE_SYSTEM_PROMPT }],
+            monitor(m) {
+                m.addEventListener('downloadprogress', (e) => {
+                    if (e.total > 0) {
+                        const pct = ((e.loaded / e.total) * 100).toFixed(0);
+                        console.info(`Hywe Built-in AI download: ${pct}%`);
+                    }
+                });
+            }
+        });
+        try {
+            const raw = await session.prompt(prompt);
+            const syntax = (raw || "").replace(/^```[a-zA-Z]*\s*|\s*```$/g, "").trim();
+            return syntax || null;
+        } finally {
+            if (typeof session.destroy === 'function') {
+                session.destroy();
+            }
+        }
+    } catch (e) {
+        console.warn("Chrome Built-in AI unavailable or failed, falling back to Hynteract:", e);
+        return null;
+    }
+}
+
 window.generateFromHynteract = async (apiUri, prompt) => {
+    const localSyntax = await tryChromeBuiltInAI(prompt);
+    if (localSyntax) {
+        return {
+            ok: true,
+            syntax: localSyntax,
+            error: ""
+        };
+    }
+
     try {
         const response = await fetch(apiUri, {
             method: 'POST',
