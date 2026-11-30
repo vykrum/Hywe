@@ -361,25 +361,6 @@ let private viewEditorPanel (model: Model) (dispatch: Message -> unit) =
                 attr.disabled model.IsGeneratingSyntax
                 on.input (fun e -> dispatch (SetDescribePrompt (unbox<string> e.Value)))
             }
-            div {
-                attr.style "display: flex; align-items: center; gap: 8px; justify-content: flex-end;"
-                button {
-                    attr.``class`` (if model.IsDescribeRecording then "hywe-btn active-recording" else "hywe-btn")
-                    attr.style "display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;"
-                    attr.title "Dictate layout description using microphone"
-                    attr.disabled (model.IsGeneratingSyntax || model.IsDescribeRecording)
-                    on.click (fun _ -> dispatch StartDescribeVoiceCapture)
-                    text (if model.IsDescribeRecording then "Listening..." else "Voice")
-                }
-                button {
-                    attr.``class`` "hywe-btn"
-                    attr.style "display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; font-weight: 500;"
-                    attr.title "Generate Hywe syntax and node graph from description"
-                    attr.disabled (model.IsGeneratingSyntax || String.IsNullOrWhiteSpace model.DescribePrompt)
-                    on.click (fun _ -> dispatch GenerateSyntaxFromPrompt)
-                    text (if model.IsGeneratingSyntax then "Generating..." else "Generate Layout Graph")
-                }
-            }
             if model.IsGeneratingSyntax then
                 div {
                     attr.id "hywe-describe-progress"
@@ -428,6 +409,22 @@ let private viewEditorPanel (model: Model) (dispatch: Message -> unit) =
             | None ->
                 NodeTree.viewTreeEditor model.Tree [||] (TreeMsg >> dispatch)
         }
+
+let private viewGenerateButton (model: Model) (dispatch: Message -> unit) =
+    div {
+        attr.``class`` "hyweave-container"
+        button {
+            attr.id "hywe-hyweave"
+            attr.``class`` (if model.IsGeneratingSyntax then "hywe-btn hyWeaveButton stop-state" else "hywe-btn hyWeaveButton")
+            attr.disabled (model.IsGeneratingSyntax || String.IsNullOrWhiteSpace model.DescribePrompt)
+            on.click (fun _ -> dispatch GenerateSyntaxFromPrompt)
+            if model.IsGeneratingSyntax then
+                span { attr.key "gen-spinner"; attr.``class`` "spinner" }
+                span { attr.key "gen-lbl"; attr.``class`` "hyweave-main-text"; text "G E N E R A T I N G . . ." }
+            else
+                span { attr.key "gen-main-txt"; attr.``class`` "hyweave-main-text"; text "G E N E R A T E" }
+        }
+    }
 
 let private viewHyweButton (model: Model) (dispatch: Message -> unit) =
     let syntaxAltered = model.NeedsHyweave && not model.IsHyweaving
@@ -701,15 +698,30 @@ let private viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRu
                 attr.id "hywe-tree-panel"
                 attr.style "display: flex; flex-direction: column; align-items: center; width: 100%; gap: 10px; position: relative;"
                 
-                if model.EditorMode = Interactive then
+                if model.EditorMode = Interactive || model.EditorMode = Describe then
                     let voiceRight = if model.IsDescribeAvailable then "82px" else "48px"
+                    let isVoiceActive =
+                        match model.EditorMode with
+                        | Describe -> model.IsDescribeRecording
+                        | _ -> model.IsTreeVoiceRecording
+                    let isVoiceDisabled =
+                        match model.EditorMode with
+                        | Describe -> model.IsGeneratingSyntax || model.IsDescribeRecording
+                        | _ -> model.IsTreeVoiceRecording
+                    let voiceTitle =
+                        match model.EditorMode with
+                        | Describe -> "Dictate layout description using microphone"
+                        | _ -> "Voice Edit Tree (e.g. 'add bedroom 15', 'move kitchen to living', 'elevate study', 'nest bath')"
                     button {
                         attr.id "tree-floating-voice-btn"
-                        attr.``class`` (if model.IsTreeVoiceRecording then "hywe-btn tree-floating-toggle-btn active-recording" else "hywe-btn tree-floating-toggle-btn")
+                        attr.``class`` (if isVoiceActive then "hywe-btn tree-floating-toggle-btn active-recording" else "hywe-btn tree-floating-toggle-btn")
                         attr.style (sprintf "right: %s;" voiceRight)
-                        attr.title "Voice Edit Tree (e.g. 'add bedroom 15', 'move kitchen to living', 'elevate study', 'nest bath')"
-                        attr.disabled model.IsTreeVoiceRecording
-                        on.click (fun _ -> dispatch StartTreeVoiceCommand)
+                        attr.title voiceTitle
+                        attr.disabled isVoiceDisabled
+                        on.click (fun _ ->
+                            match model.EditorMode with
+                            | Describe -> dispatch StartDescribeVoiceCapture
+                            | _ -> dispatch StartTreeVoiceCommand)
                         iconMicBtn
                     }
                 else empty()
@@ -746,7 +758,10 @@ let private viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRu
                         }
                     | None -> empty()
                 else empty()
-                viewHyweButton model dispatch
+                if model.EditorMode = Describe then
+                    viewGenerateButton model dispatch
+                else
+                    viewHyweButton model dispatch
             }
 
         | BoundaryPanel -> empty()

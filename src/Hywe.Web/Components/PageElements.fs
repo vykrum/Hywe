@@ -97,7 +97,7 @@ let drawBoundaryIcon (isBound: bool) =
 let drawMenuIcon path =
     svg {
         "viewBox" => "0 0 24 24"
-        attr.style "width: 14px !important; height: 14px !important; fill: none !important; stroke: #555 !important; stroke-width: 1.5 !important; stroke-linecap: round; stroke-linejoin: round;"
+        attr.style "width: 14px !important; height: 14px !important; fill: none !important; stroke: currentColor !important; stroke-width: 1.5 !important; stroke-linecap: round; stroke-linejoin: round;"
         elt "path" { "d" => path }
     }
 
