@@ -17,6 +17,10 @@ open Hywe.Core
 open FileManager
 open Hywe.Web
 
+type DescribeProgressBridge(onProgress: int -> unit) =
+    [<JSInvokable>]
+    member _.OnDownloadProgress(pct: int) = onProgress pct
+
 // Active Patterns & Pure Helpers
 
 /// <summary>
@@ -189,6 +193,7 @@ let initModel =
         DescribePrompt = ""
         IsGeneratingSyntax = false
         IsDescribeRecording = false
+        DescribeDownloadProgress = None
         DescribeError = None
         PolygonExport = initialPolygonExport
         BatchProgress = 0
@@ -1069,6 +1074,9 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
     | SetDescribePrompt prompt ->
         { model with DescribePrompt = prompt; DescribeError = None }, Cmd.none
 
+    | SetDescribeDownloadProgress pct ->
+        { model with DescribeDownloadProgress = pct }, Cmd.none
+
     | StartDescribeVoiceCapture ->
         let cmd =
             Cmd.OfAsync.perform (fun () ->
@@ -1086,34 +1094,47 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         if String.IsNullOrWhiteSpace prompt then
             { model with DescribeError = Some "Please enter or speak a layout description first." }, Cmd.none
         else
-            let callApi () = async {
-                let! res =
-                    js.InvokeAsync<System.Text.Json.JsonElement>(
-                        "generateFromHynteract",
-                        "https://hynteract.vercel.app/api/generate",
-                        prompt
-                    ).AsTask() |> Async.AwaitTask
-                let ok = res.GetProperty("ok").GetBoolean()
-                let syntax = res.GetProperty("syntax").GetString()
-                let err = res.GetProperty("error").GetString()
-                return (ok, syntax, err)
-            }
-            { model with IsGeneratingSyntax = true; DescribeError = None },
-            Cmd.OfAsync.either callApi ()
-                (fun (ok, syntax, err) -> GenerateSyntaxResult (ok, syntax, err))
-                (fun ex -> GenerateSyntaxResult (false, "", ex.Message))
+            let runCmd : Cmd<Message> = [
+                fun dispatch ->
+                    let bridge =
+                        { new System.Object() with
+                            override _.ToString() = "DescribeProgressBridge" }
+                    ignore bridge
+                    async {
+                        let mutable refOpt : DotNetObjectReference<DescribeProgressBridge> option = None
+                        try
+                            let b = DescribeProgressBridge(fun pct -> dispatch (SetDescribeDownloadProgress (Some pct)))
+                            let r = DotNetObjectReference.Create(b)
+                            refOpt <- Some r
+                            let! res =
+                                js.InvokeAsync<System.Text.Json.JsonElement>(
+                                    "generateFromHynteract",
+                                    "https://hynteract.vercel.app/api/generate",
+                                    prompt,
+                                    r
+                                ).AsTask() |> Async.AwaitTask
+                            let ok = res.GetProperty("ok").GetBoolean()
+                            let syntax = res.GetProperty("syntax").GetString()
+                            let err = res.GetProperty("error").GetString()
+                            dispatch (GenerateSyntaxResult (ok, syntax, err))
+                        with ex ->
+                            dispatch (GenerateSyntaxResult (false, "", ex.Message))
+                        match refOpt with Some r -> r.Dispose() | None -> ()
+                    } |> Async.StartImmediate
+            ]
+            { model with IsGeneratingSyntax = true; DescribeDownloadProgress = None; DescribeError = None }, runCmd
 
     | GenerateSyntaxResult (ok, rawSyntax, err) ->
         if not ok || String.IsNullOrWhiteSpace rawSyntax then
             let errMsg = if String.IsNullOrWhiteSpace err then "No syntax was returned." else err
-            { model with IsGeneratingSyntax = false; DescribeError = Some errMsg }, Cmd.none
+            { model with IsGeneratingSyntax = false; DescribeDownloadProgress = None; DescribeError = Some errMsg }, Cmd.none
         else
             try
                 let clean = rawSyntax.Trim()
                 let processed = Serialization.preprocessCode clean
                 let parsedBlocks = Lexel.processFullString processed
                 if parsedBlocks.IsEmpty then
-                    { model with IsGeneratingSyntax = false; DescribeError = Some "Generated syntax could not be parsed. Please try rephrasing." }, Cmd.none
+                    { model with IsGeneratingSyntax = false; DescribeDownloadProgress = None; DescribeError = Some "Generated syntax could not be parsed. Please try rephrasing." }, Cmd.none
                 else
                     let m = pushUndo model |> applyAlterationSuffix js
                     let newTree = Serialization.initModel processed
@@ -1136,11 +1157,12 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                         ParseError = false
                         NeedsHyweave = true
                         IsGeneratingSyntax = false
+                        DescribeDownloadProgress = None
                         DescribeError = None
                         EditorMode = Interactive
                     }, Cmd.none
             with _ ->
-                { model with IsGeneratingSyntax = false; DescribeError = Some "Generated syntax was invalid. Please try rephrasing." }, Cmd.none
+                { model with IsGeneratingSyntax = false; DescribeDownloadProgress = None; DescribeError = Some "Generated syntax was invalid. Please try rephrasing." }, Cmd.none
 
     | SetBatchFinished ->
         Haptics.trigger js HapticPattern.Success

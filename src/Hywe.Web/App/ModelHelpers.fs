@@ -379,6 +379,29 @@ let private viewEditorPanel (model: Model) (dispatch: Message -> unit) =
                     text (if model.IsGeneratingSyntax then "Generating..." else "Generate Layout Graph")
                 }
             }
+            if model.IsGeneratingSyntax then
+                div {
+                    attr.id "hywe-describe-progress"
+                    attr.style "display: flex; flex-direction: column; gap: 4px; padding: 4px 2px;"
+                    match model.DescribeDownloadProgress with
+                    | Some pct ->
+                        div {
+                            attr.style "font-size: 0.8rem; opacity: 0.85;"
+                            text (sprintf "Downloading Chrome Built-in AI to cache: %d%%" pct)
+                        }
+                        div {
+                            attr.style "width: 100%; height: 4px; background: rgba(128,128,128,0.25); border-radius: 2px; overflow: hidden;"
+                            div {
+                                attr.style (sprintf "width: %d%%; height: 100%%; background: var(--color-primary, #333); transition: width 0.2s ease;" pct)
+                            }
+                        }
+                    | None ->
+                        div {
+                            attr.style "font-size: 0.8rem; opacity: 0.75;"
+                            text "Generating layout syntax..."
+                        }
+                }
+            else empty()
             match model.DescribeError with
             | Some err ->
                 div {

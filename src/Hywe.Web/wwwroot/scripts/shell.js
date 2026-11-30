@@ -711,7 +711,7 @@ Output: L0(Q=VRCCNE/L=0/W=30/H=20)(1/8/Entry)(1.1/20/Living)(1.2/12/Kitchen)
 Prompt: "Two story residence, ground floor living and dining with kitchen off dining, upper floor master suite with bath and two bedrooms"
 Output: L0(Q=VRCCNE/L=0/W=30/H=20)(1/18/Living)(1.1/12/Dining)(1.1.1/10/Kitchen)L1(Q=VRCCNE/L=1/W=30/H=20)(1/16/MasterBed)(1.1/6/Ensuite)(1.2/12/Bedroom1)(1.3/12/Bedroom2)`;
 
-async function tryChromeBuiltInAI(prompt) {
+async function tryChromeBuiltInAI(prompt, dotNetRef) {
     if (typeof LanguageModel === 'undefined' || typeof LanguageModel.availability !== 'function') {
         return null;
     }
@@ -730,8 +730,11 @@ async function tryChromeBuiltInAI(prompt) {
             monitor(m) {
                 m.addEventListener('downloadprogress', (e) => {
                     if (e.total > 0) {
-                        const pct = ((e.loaded / e.total) * 100).toFixed(0);
+                        const pct = Math.min(100, Math.max(0, Math.round((e.loaded / e.total) * 100)));
                         console.info(`Hywe Built-in AI download: ${pct}%`);
+                        if (dotNetRef) {
+                            dotNetRef.invokeMethodAsync('OnDownloadProgress', pct).catch(() => {});
+                        }
                     }
                 });
             }
@@ -751,8 +754,8 @@ async function tryChromeBuiltInAI(prompt) {
     }
 }
 
-window.generateFromHynteract = async (apiUri, prompt) => {
-    const localSyntax = await tryChromeBuiltInAI(prompt);
+window.generateFromHynteract = async (apiUri, prompt, dotNetRef = null) => {
+    const localSyntax = await tryChromeBuiltInAI(prompt, dotNetRef);
     if (localSyntax) {
         return {
             ok: true,

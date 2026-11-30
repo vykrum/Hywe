@@ -339,6 +339,7 @@ type Model =
         DescribePrompt : string
         IsGeneratingSyntax : bool
         IsDescribeRecording : bool
+        DescribeDownloadProgress : int option
         DescribeError : string option
         PolygonExport: PolygonExportData
         BatchProgress: int
@@ -468,6 +469,7 @@ type Message =
     | ToggleEditorMode
     | SetEditorMode of EditorMode
     | SetDescribePrompt of string
+    | SetDescribeDownloadProgress of int option
     | StartDescribeVoiceCapture
     | OnDescribeVoiceResult
     | GenerateSyntaxFromPrompt
