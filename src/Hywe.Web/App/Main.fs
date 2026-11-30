@@ -97,6 +97,11 @@ type MyApp() =
                 Cmd.OfAsync.perform (fun () -> async { do! Async.Sleep 1000 }) () (fun _ -> TransitionToIntro)
                 Cmd.OfAsync.perform (fun () -> async { do! Async.Sleep 3000 }) () (fun _ -> TransitionToMain)
                 Cmd.OfAsync.perform (fun () -> async { updateMetadata this.JSRuntime; return () }) () (fun _ -> NoOp)
+                Cmd.OfAsync.perform (fun () -> async {
+                    try
+                        return! this.JSRuntime.InvokeAsync<bool>("isChromeBuiltInAiAvailable").AsTask() |> Async.AwaitTask
+                    with _ -> return false
+                }) () SetDescribeAvailable
             ])
             (fun msg model -> update this.JSRuntime msg model)
             (fun model dispatch -> 

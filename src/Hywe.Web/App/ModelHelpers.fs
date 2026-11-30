@@ -387,7 +387,7 @@ let private viewEditorPanel (model: Model) (dispatch: Message -> unit) =
                     | Some pct ->
                         div {
                             attr.style "font-size: 0.8rem; opacity: 0.85;"
-                            text (sprintf "Downloading Chrome Built-in AI to cache: %d%%" pct)
+                            text (sprintf "Downloading AI model to cache: %d%%" pct)
                         }
                         div {
                             attr.style "width: 100%; height: 4px; background: rgba(128,128,128,0.25); border-radius: 2px; overflow: hidden;"
@@ -700,16 +700,18 @@ let private viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRu
                 attr.id "hywe-tree-panel"
                 attr.style "display: flex; flex-direction: column; align-items: center; width: 100%; gap: 10px; position: relative;"
                 
-                button {
-                    attr.id "tree-floating-describe-btn"
-                    attr.``class`` (if model.EditorMode = Describe then "hywe-btn tree-floating-toggle-btn active" else "hywe-btn tree-floating-toggle-btn")
-                    attr.style "right: 48px;"
-                    attr.title (if model.EditorMode = Describe then "Back to Interactive Node Graph" else "Describe Layout (Voice or Text)")
-                    on.click (fun _ ->
-                        let nextMode = if model.EditorMode = Describe then Interactive else Describe
-                        dispatch (SetEditorMode nextMode))
-                    iconDescribeBtn
-                }
+                if model.IsDescribeAvailable then
+                    button {
+                        attr.id "tree-floating-describe-btn"
+                        attr.``class`` (if model.EditorMode = Describe then "hywe-btn tree-floating-toggle-btn active" else "hywe-btn tree-floating-toggle-btn")
+                        attr.style "right: 48px;"
+                        attr.title (if model.EditorMode = Describe then "Back to Interactive Node Graph" else "Describe Layout (Voice or Text)")
+                        on.click (fun _ ->
+                            let nextMode = if model.EditorMode = Describe then Interactive else Describe
+                            dispatch (SetEditorMode nextMode))
+                        iconDescribeBtn
+                    }
+                else empty()
 
                 button {
                     attr.id "tree-floating-mode-btn"
