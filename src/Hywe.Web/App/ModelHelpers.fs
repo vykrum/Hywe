@@ -15,7 +15,8 @@ open Overlays
 
 // View helpers
 let private iconSwitchNode model = drawMenuIcon (match model.EditorMode with Syntax | Describe -> pathSwitchNode | Interactive -> pathSwitchCode)
-let private iconDescribeBtn      = drawMenuIcon "M12 2a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3zm7 10a1 1 0 0 1 2 0 9 9 0 0 1-8 8.94V23h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-2.06A9 9 0 0 1 3 12a1 1 0 1 1 2 0 7 7 0 0 0 14 0z"
+let private iconDescribeBtn      = drawMenuIcon "M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2ZM5 3L5.9 5.1L8 6L5.9 6.9L5 9L4.1 6.9L2 6L4.1 5.1L5 3ZM19 15L19.9 17.1L22 18L19.9 18.9L19 21L18.1 18.9L16 18L18.1 17.1L19 15Z"
+let private iconMicBtn           = drawMenuIcon "M12 2a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3zm7 10a1 1 0 0 1 2 0 9 9 0 0 1-8 8.94V23h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-2.06A9 9 0 0 1 3 12a1 1 0 1 1 2 0 7 7 0 0 0 14 0z"
 let private iconSave             = drawMenuIcon pathSave
 let private iconLoad             = drawMenuIcon pathLoad
 let private iconShare model      = drawMenuIcon pathShare
@@ -700,12 +701,25 @@ let private viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRu
                 attr.id "hywe-tree-panel"
                 attr.style "display: flex; flex-direction: column; align-items: center; width: 100%; gap: 10px; position: relative;"
                 
+                if model.EditorMode = Interactive then
+                    let voiceRight = if model.IsDescribeAvailable then "82px" else "48px"
+                    button {
+                        attr.id "tree-floating-voice-btn"
+                        attr.``class`` (if model.IsTreeVoiceRecording then "hywe-btn tree-floating-toggle-btn active-recording" else "hywe-btn tree-floating-toggle-btn")
+                        attr.style (sprintf "right: %s;" voiceRight)
+                        attr.title "Voice Edit Tree (e.g. 'add bedroom 15', 'move kitchen to living', 'elevate study', 'nest bath')"
+                        attr.disabled model.IsTreeVoiceRecording
+                        on.click (fun _ -> dispatch StartTreeVoiceCommand)
+                        iconMicBtn
+                    }
+                else empty()
+
                 if model.IsDescribeAvailable then
                     button {
                         attr.id "tree-floating-describe-btn"
                         attr.``class`` (if model.EditorMode = Describe then "hywe-btn tree-floating-toggle-btn active" else "hywe-btn tree-floating-toggle-btn")
                         attr.style "right: 48px;"
-                        attr.title (if model.EditorMode = Describe then "Back to Interactive Node Graph" else "Describe Layout (Voice or Text)")
+                        attr.title (if model.EditorMode = Describe then "Back to Interactive Node Graph" else "AI Describe Layout (Voice or Text)")
                         on.click (fun _ ->
                             let nextMode = if model.EditorMode = Describe then Interactive else Describe
                             dispatch (SetEditorMode nextMode))
@@ -722,6 +736,16 @@ let private viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRu
                 }
 
                 viewEditorPanel model dispatch
+                if model.EditorMode = Interactive then
+                    match model.TreeVoiceStatus with
+                    | Some status ->
+                        div {
+                            attr.id "tree-voice-status"
+                            attr.style "font-size: 0.78rem; color: #555; padding: 2px 10px; opacity: 0.9;"
+                            text status
+                        }
+                    | None -> empty()
+                else empty()
                 viewHyweButton model dispatch
             }
 

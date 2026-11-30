@@ -341,6 +341,8 @@ type Model =
         IsGeneratingSyntax : bool
         IsDescribeRecording : bool
         IsDescribeAvailable : bool
+        IsTreeVoiceRecording : bool
+        TreeVoiceStatus : string option
         DescribeDownloadProgress : int option
         DescribeError : string option
         PolygonExport: PolygonExportData
@@ -475,6 +477,8 @@ type Message =
     | SetDescribeDownloadProgress of int option
     | StartDescribeVoiceCapture
     | OnDescribeVoiceResult
+    | StartTreeVoiceCommand
+    | TreeVoiceCommandResult of string
     | GenerateSyntaxFromPrompt
     | GenerateSyntaxResult of ok: bool * syntax: string * error: string
     | ApplyGeneratedSyntax of syntax: string

@@ -195,6 +195,8 @@ let initModel =
         IsGeneratingSyntax = false
         IsDescribeRecording = false
         IsDescribeAvailable = false
+        IsTreeVoiceRecording = false
+        TreeVoiceStatus = None
         DescribeDownloadProgress = None
         DescribeError = None
         PolygonExport = initialPolygonExport
@@ -1093,6 +1095,42 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
 
     | OnDescribeVoiceResult ->
         { model with IsDescribeRecording = false }, Cmd.none
+
+    | StartTreeVoiceCommand ->
+        { model with IsTreeVoiceRecording = true; TreeVoiceStatus = Some "Listening for tree command..." },
+        Cmd.OfAsync.perform (fun () -> VoiceTreeCommands.recognizeSpeechOnce js) () TreeVoiceCommandResult
+
+    | TreeVoiceCommandResult transcript ->
+        let m = { model with IsTreeVoiceRecording = false }
+        match VoiceTreeCommands.applyVoiceCommand transcript m.Tree with
+        | VoiceTreeCommands.TreeUpdated (newSubModel, feedback, true) ->
+            let mUndo = pushUndo m |> applyAlterationSuffix js
+            let newOutput = serializeModelTree newSubModel mUndo.Sequences mUndo.PolygonExport
+            let currentLevel = max 0 newSubModel.ActiveLevel
+            let newDerived = Cache.deriveFromSource newOutput mUndo.Sequences mUndo.PolygonExport currentLevel
+            FileManager.sync js newOutput mUndo.ActivePanel
+            Haptics.trigger js HapticPattern.Success
+            { mUndo with
+                Tree = newSubModel
+                LastValidTree = newSubModel
+                SrcOfTrth = newOutput
+                Derived = newDerived
+                LayoutCache = Map.empty
+                NeedsHyweave = true
+                TreeVoiceStatus = Some feedback
+            }, Cmd.none
+        | VoiceTreeCommands.TreeUpdated (newSubModel, feedback, false) ->
+            Haptics.trigger js HapticPattern.Select
+            { m with Tree = newSubModel; TreeVoiceStatus = Some feedback }, Cmd.none
+        | VoiceTreeCommands.TriggerUndo ->
+            { m with TreeVoiceStatus = Some "Undo" }, Cmd.ofMsg Undo
+        | VoiceTreeCommands.TriggerRedo ->
+            { m with TreeVoiceStatus = Some "Redo" }, Cmd.ofMsg Redo
+        | VoiceTreeCommands.TriggerWeave ->
+            { m with TreeVoiceStatus = Some "Weaving layout..." }, Cmd.ofMsg StartHyweave
+        | VoiceTreeCommands.VoiceError err ->
+            Haptics.trigger js HapticPattern.Warning
+            { m with TreeVoiceStatus = Some err }, Cmd.none
 
     | GenerateSyntaxFromPrompt ->
         let prompt = model.DescribePrompt.Trim()
