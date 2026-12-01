@@ -723,18 +723,6 @@ const CHROME_AI_OPTIONS = {
     expectedOutputs: [{ type: 'text', languages: ['en'] }]
 };
 
-window.isChromeBuiltInAiAvailable = async () => {
-    if (typeof LanguageModel === 'undefined' || typeof LanguageModel.availability !== 'function') {
-        return false;
-    }
-    try {
-        const availability = await LanguageModel.availability(CHROME_AI_OPTIONS);
-        return availability !== 'unavailable';
-    } catch (_) {
-        return false;
-    }
-};
-
 async function tryChromeBuiltInAI(prompt, dotNetRef, currentSyntax) {
     if (typeof LanguageModel === 'undefined' || typeof LanguageModel.availability !== 'function') {
         return null;

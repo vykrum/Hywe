@@ -194,7 +194,6 @@ let initModel =
         DescribePrompt = ""
         IsGeneratingSyntax = false
         IsDescribeRecording = false
-        IsDescribeAvailable = false
         IsTreeVoiceRecording = false
         TreeVoiceStatus = None
         DescribeDownloadProgress = None
@@ -1077,9 +1076,6 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
 
     | SetDescribePrompt prompt ->
         { model with DescribePrompt = prompt; DescribeError = None }, Cmd.none
-
-    | SetDescribeAvailable available ->
-        { model with IsDescribeAvailable = available }, Cmd.none
 
     | SetDescribeDownloadProgress pct ->
         { model with DescribeDownloadProgress = pct }, Cmd.none

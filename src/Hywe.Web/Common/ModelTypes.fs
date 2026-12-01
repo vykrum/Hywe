@@ -340,7 +340,6 @@ type Model =
         DescribePrompt : string
         IsGeneratingSyntax : bool
         IsDescribeRecording : bool
-        IsDescribeAvailable : bool
         IsTreeVoiceRecording : bool
         TreeVoiceStatus : string option
         DescribeDownloadProgress : int option
@@ -473,7 +472,6 @@ type Message =
     | ToggleEditorMode
     | SetEditorMode of EditorMode
     | SetDescribePrompt of string
-    | SetDescribeAvailable of bool
     | SetDescribeDownloadProgress of int option
     | StartDescribeVoiceCapture
     | OnDescribeVoiceResult
