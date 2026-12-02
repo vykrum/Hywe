@@ -29,6 +29,8 @@ The geometric and topological computation engine.
 The client-side UI, rendering pipelines, and Bolero/Elmish runtime environment.
 *   [Main.fs](src/Hywe.Web/App/Main.fs): The primary application controller holding the Elmish Model-View-Update (MVU) loops.
 *   [NodeTree.fs](src/Hywe.Web/Panels/NodeTree.fs): Interactive tree editor sidebar.
+*   [VoiceTreeVocabulary.fs](src/Hywe.Web/Panels/VoiceTreeVocabulary.fs) & [VoiceTreeCommands.fs](src/Hywe.Web/Panels/VoiceTreeCommands.fs): Zero-LLM deterministic voice command parser and extensible synonym vocabulary for editing the interactive tree (`add`, `create child`, `move`, `make X a child of Y`, `rename`, `resize`, `height`, `elevate`, `nest`, `delete`, `select`, `undo`/`redo`, `weave`).
+*   **AI Describe Mode** ([ModelHelpers.fs](src/Hywe.Web/App/ModelHelpers.fs), [shell.js](src/Hywe.Web/wwwroot/scripts/shell.js)): Context-aware natural-language layout generation (vague to detailed) using Chrome Built-in AI (`LanguageModel`) locally when available, with automatic fallback to `Hynteract` (`/api/generate`).
 *   [Boundary.fs](src/Hywe.Web/Panels/Boundary.fs): Drawing canvas for complex, custom 2D site boundary polygons.
 *   [Layout.fs](src/Hywe.Web/Panels/Layout.fs): Combines modular panels and manages core viewport logic.
 *   [Graphics.fs](src/Hywe.Web/Rendering/Graphics.fs): Renders procedural 2D plans in the browser using SVG vector graphics.

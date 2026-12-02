@@ -448,7 +448,7 @@ let viewAboutModal (model: Model) (dispatch: Message -> unit) =
                         p { text "Express architectural intent through hierarchical structure, spatial relationships, sequence, boundaries, and constraints." }
                         p {
                             attr.style "margin-top: 8px; color: #777; font-size: 12px;"
-                            text "Intent can be constructed visually or represented through HYWE's compact spatial syntax."
+                            text "Intent can be constructed visually, edited via voice commands, described in natural language (AI Describe), or represented through HYWE's compact spatial syntax."
                         }
                     }
                     div {
