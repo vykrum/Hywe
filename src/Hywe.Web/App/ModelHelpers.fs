@@ -15,7 +15,7 @@ open Overlays
 
 // View helpers
 let private iconSwitchNode model = drawMenuIcon (match model.EditorMode with Syntax | Describe -> pathSwitchNode | Interactive -> pathSwitchCode)
-let private iconDescribeBtn      = drawMenuIcon "M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2ZM5 3L5.9 5.1L8 6L5.9 6.9L5 9L4.1 6.9L2 6L4.1 5.1L5 3ZM19 15L19.9 17.1L22 18L19.9 18.9L19 21L18.1 18.9L16 18L18.1 17.1L19 15Z"
+let private iconDescribeBtn      = drawMenuIcon "M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"
 let private iconMicBtn           = drawMenuIcon "M12 2a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3zm7 10a1 1 0 0 1 2 0 9 9 0 0 1-8 8.94V23h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-2.06A9 9 0 0 1 3 12a1 1 0 1 1 2 0 7 7 0 0 0 14 0z"
 let private iconSave             = drawMenuIcon pathSave
 let private iconLoad             = drawMenuIcon pathLoad
@@ -339,7 +339,7 @@ let private viewEditorPanel (model: Model) (dispatch: Message -> unit) =
     | Syntax ->
         div {
             attr.id "hywe-input-syntax"
-            attr.style "width: 100%; display: flex; flex-direction: column; align-items: center; box-sizing: border-box; padding: 28px 10px 5px 30px;"
+            attr.style "width: 100%; display: flex; flex-direction: column; align-items: center; box-sizing: border-box; padding: 10px 42px 5px 14px;"
             textarea {
                 attr.``class`` "hyweSyntax"
                 attr.style "min-height: 250px; width: 100%;"
@@ -351,7 +351,7 @@ let private viewEditorPanel (model: Model) (dispatch: Message -> unit) =
     | Describe ->
         div {
             attr.id "hywe-input-describe"
-            attr.style "width: 100%; display: flex; flex-direction: column; align-items: stretch; box-sizing: border-box; padding: 32px 14px 8px 14px; gap: 10px;"
+            attr.style "width: 100%; display: flex; flex-direction: column; align-items: stretch; box-sizing: border-box; padding: 10px 42px 8px 14px; gap: 10px;"
             textarea {
                 attr.id "hywe-describe-input"
                 attr.``class`` "hyweSyntax"
@@ -698,50 +698,56 @@ let private viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRu
                 attr.id "hywe-tree-panel"
                 attr.style "display: flex; flex-direction: column; align-items: center; width: 100%; gap: 10px; position: relative;"
                 
-                if model.EditorMode = Interactive || model.EditorMode = Describe then
-                    let isVoiceActive =
-                        match model.EditorMode with
-                        | Describe -> model.IsDescribeRecording
-                        | _ -> model.IsTreeVoiceRecording
-                    let isVoiceDisabled =
-                        match model.EditorMode with
-                        | Describe -> model.IsGeneratingSyntax || model.IsDescribeRecording
-                        | _ -> model.IsTreeVoiceRecording
-                    let voiceTitle =
-                        match model.EditorMode with
-                        | Describe -> "Dictate layout description using microphone"
-                        | _ -> "Voice Edit Tree (e.g. 'add bedroom 15', 'move kitchen to living', 'elevate study', 'nest bath')"
+                div {
+                    attr.id "tree-mode-toolbar"
+                    attr.style "position: absolute; top: 36px; right: 14px; z-index: 25; display: flex; flex-direction: column; align-items: center; gap: 6px;"
+
                     button {
-                        attr.id "tree-floating-voice-btn"
-                        attr.``class`` (if isVoiceActive then "hywe-btn tree-floating-toggle-btn active-recording" else "hywe-btn tree-floating-toggle-btn")
-                        attr.style "right: 82px;"
-                        attr.title voiceTitle
-                        attr.disabled isVoiceDisabled
-                        on.click (fun _ ->
-                            match model.EditorMode with
-                            | Describe -> dispatch StartDescribeVoiceCapture
-                            | _ -> dispatch StartTreeVoiceCommand)
-                        iconMicBtn
+                        attr.id "tree-floating-mode-btn"
+                        attr.``class`` (if model.EditorMode = Syntax then "hywe-btn active" else "hywe-btn")
+                        attr.style "padding: 4px;"
+                        attr.title (match model.EditorMode with Syntax | Describe -> "Switch to Interactive Node Graph" | Interactive -> "Switch to DSL Code Editor")
+                        on.click (fun _ -> dispatch ToggleEditorMode)
+                        iconSwitchNode model
                     }
-                else empty()
 
-                button {
-                    attr.id "tree-floating-describe-btn"
-                    attr.``class`` (if model.EditorMode = Describe then "hywe-btn tree-floating-toggle-btn active" else "hywe-btn tree-floating-toggle-btn")
-                    attr.style "right: 48px;"
-                    attr.title (if model.EditorMode = Describe then "Back to Interactive Node Graph" else "AI Describe Layout (Voice or Text)")
-                    on.click (fun _ ->
-                        let nextMode = if model.EditorMode = Describe then Interactive else Describe
-                        dispatch (SetEditorMode nextMode))
-                    iconDescribeBtn
-                }
+                    button {
+                        attr.id "tree-floating-describe-btn"
+                        attr.``class`` (if model.EditorMode = Describe then "hywe-btn active" else "hywe-btn")
+                        attr.style "padding: 4px;"
+                        attr.title (if model.EditorMode = Describe then "Back to Interactive Node Graph" else "AI Describe Layout (Voice or Text)")
+                        on.click (fun _ ->
+                            let nextMode = if model.EditorMode = Describe then Interactive else Describe
+                            dispatch (SetEditorMode nextMode))
+                        iconDescribeBtn
+                    }
 
-                button {
-                    attr.id "tree-floating-mode-btn"
-                    attr.``class`` "hywe-btn tree-floating-toggle-btn"
-                    attr.title (match model.EditorMode with Syntax | Describe -> "Switch to Interactive Node Graph" | Interactive -> "Switch to DSL Code Editor")
-                    on.click (fun _ -> dispatch ToggleEditorMode)
-                    iconSwitchNode model
+                    if model.EditorMode = Interactive || model.EditorMode = Describe then
+                        let isVoiceActive =
+                            match model.EditorMode with
+                            | Describe -> model.IsDescribeRecording
+                            | _ -> model.IsTreeVoiceRecording
+                        let isVoiceDisabled =
+                            match model.EditorMode with
+                            | Describe -> model.IsGeneratingSyntax || model.IsDescribeRecording
+                            | _ -> model.IsTreeVoiceRecording
+                        let voiceTitle =
+                            match model.EditorMode with
+                            | Describe -> "Dictate layout description using microphone"
+                            | _ -> "Voice Edit Tree (e.g. 'add bedroom 15', 'move kitchen to living', 'elevate study', 'nest bath')"
+                        button {
+                            attr.id "tree-floating-voice-btn"
+                            attr.``class`` (if isVoiceActive then "hywe-btn active-recording" else "hywe-btn")
+                            attr.style "padding: 4px;"
+                            attr.title voiceTitle
+                            attr.disabled isVoiceDisabled
+                            on.click (fun _ ->
+                                match model.EditorMode with
+                                | Describe -> dispatch StartDescribeVoiceCapture
+                                | _ -> dispatch StartTreeVoiceCommand)
+                            iconMicBtn
+                        }
+                    else empty()
                 }
 
                 viewEditorPanel model dispatch
