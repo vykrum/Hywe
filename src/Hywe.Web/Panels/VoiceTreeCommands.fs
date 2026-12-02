@@ -107,29 +107,74 @@ let private tryMatch (pattern: string) (input: string) : Match option =
     let m = Regex.Match(input, pattern, RegexOptions.IgnoreCase)
     if m.Success then Some m else None
 
+let private toAlternation (words: string list) =
+    words
+    |> List.sortByDescending (fun w -> w.Length)
+    |> List.map Regex.Escape
+    |> String.concat "|"
+
+let private normalizeSpokenNumbers (text: string) =
+    let tens = [ "twenty", 20; "thirty", 30; "forty", 40; "fifty", 50; "sixty", 60; "seventy", 70; "eighty", 80; "ninety", 90 ]
+    let units = [ "one", 1; "two", 2; "three", 3; "four", 4; "five", 5; "six", 6; "seven", 7; "eight", 8; "nine", 9 ]
+    let withCompounds =
+        (text, tens)
+        ||> List.fold (fun acc (tWord, tVal) ->
+            (acc, units)
+            ||> List.fold (fun inner (uWord, uVal) ->
+                Regex.Replace(inner, sprintf @"\b%s[\s-]+%s\b" tWord uWord, string (tVal + uVal), RegexOptions.IgnoreCase)))
+    (withCompounds, VoiceTreeVocabulary.numberWords)
+    ||> List.fold (fun acc (word, num) ->
+        Regex.Replace(acc, sprintf @"\b%s\b" (Regex.Escape word), string num, RegexOptions.IgnoreCase))
+
+let private preprocessTranscript (transcript: string) =
+    let cleaned = Regex.Replace(transcript.Trim(), @"[.,!?]+$", "").Trim().ToLowerInvariant()
+    let corrected =
+        (cleaned, VoiceTreeVocabulary.speechCorrections)
+        ||> List.fold (fun acc (bad, good) ->
+            Regex.Replace(acc, sprintf @"\b%s\b" (Regex.Escape bad), good, RegexOptions.IgnoreCase))
+    let withoutLeading =
+        let pattern = sprintf @"^(?:%s)\s+" (toAlternation VoiceTreeVocabulary.leadingFillers)
+        Regex.Replace(corrected, pattern, "", RegexOptions.IgnoreCase)
+    let withoutNoise =
+        let pattern = sprintf @"\b(?:%s)\b" (toAlternation VoiceTreeVocabulary.noiseWords)
+        Regex.Replace(withoutLeading, pattern, " ", RegexOptions.IgnoreCase)
+    withoutNoise
+    |> normalizeSpokenNumbers
+    |> normalizeName
+
 /// Parses a spoken command deterministically and applies it to the SubModel.
 let applyVoiceCommand (transcript: string) (model: SubModel) : VoiceTreeResult =
     let clean = Regex.Replace(transcript.Trim(), @"[.,!?]+$", "").Trim()
-    let lower = normalizeName clean
+    let lower = preprocessTranscript transcript
 
     if String.IsNullOrWhiteSpace lower then
         VoiceError "No speech detected. Try again."
     elif lower = "__unsupported__" then
         VoiceError "Speech recognition is not supported in this browser."
-    elif lower = "undo" then
+    elif VoiceTreeVocabulary.undoWords |> List.contains lower then
         TriggerUndo
-    elif lower = "redo" then
+    elif VoiceTreeVocabulary.redoWords |> List.contains lower then
         TriggerRedo
-    elif lower = "weave" || lower = "hyweave" || lower = "generate layout" || lower = "render" then
+    elif VoiceTreeVocabulary.weaveWords |> List.contains lower then
         TriggerWeave
-    elif lower = "exit nest" || lower = "back to level" then
+    elif VoiceTreeVocabulary.exitNestWords |> List.contains lower then
         let nextModel = { model with ActiveNest = None; ActiveMenuId = None; SelectedNodeId = None } |> Coloring.colorModel
         TreeUpdated (nextModel, sprintf "Switched to Level %d" model.ActiveLevel, false)
     else
         let tree = getCurrentTree model
+        let lvlAlt = toAlternation VoiceTreeVocabulary.levelWords
+        let selAlt = toAlternation VoiceTreeVocabulary.selectWords
+        let elvAlt = toAlternation VoiceTreeVocabulary.elevateWords
+        let nestAlt = toAlternation VoiceTreeVocabulary.nestWords
+        let moveAlt = toAlternation VoiceTreeVocabulary.moveWords
+        let delAlt = toAlternation VoiceTreeVocabulary.deleteWords
+        let renAlt = toAlternation VoiceTreeVocabulary.renameWords
+        let hgtAlt = toAlternation VoiceTreeVocabulary.heightWords
+        let rszAlt = toAlternation VoiceTreeVocabulary.resizeWords
+        let addAlt = toAlternation VoiceTreeVocabulary.addWords
 
         // 1. Switch level: "level 1" / "floor 0"
-        match tryMatch @"^(?:level|floor)\s+(\d+)$" lower with
+        match tryMatch (sprintf @"^(?:%s)\s+(\d+)$" lvlAlt) lower with
         | Some m ->
             let lvl = int m.Groups.[1].Value
             if model.Levels.ContainsKey lvl then
@@ -155,7 +200,7 @@ let applyVoiceCommand (transcript: string) (model: SubModel) : VoiceTreeResult =
         | None ->
 
         // 3. Select node: "select <name>"
-        match tryMatch @"^select\s+(.+)$" lower with
+        match tryMatch (sprintf @"^(?:%s)\s+(.+)$" selAlt) lower with
         | Some m ->
             let targetName = m.Groups.[1].Value
             match findNodeByNameOrSelected (Some targetName) model with
@@ -166,7 +211,7 @@ let applyVoiceCommand (transcript: string) (model: SubModel) : VoiceTreeResult =
         | None ->
 
         // 4. Elevate node: "elevate <name>" or "elevate"
-        match tryMatch @"^elevate(?:\s+(.+))?$" lower with
+        match tryMatch (sprintf @"^(?:%s)(?:\s+(.+))?$" elvAlt) lower with
         | Some m ->
             let targetOpt = if m.Groups.[1].Success then Some m.Groups.[1].Value else None
             match findNodeByNameOrSelected targetOpt model with
@@ -178,7 +223,7 @@ let applyVoiceCommand (transcript: string) (model: SubModel) : VoiceTreeResult =
         | None ->
 
         // 5. Nest node: "nest [into] <name>" or "nest"
-        match tryMatch @"^nest(?:\s+(?:into|inside|under)?\s*(.+))?$" lower with
+        match tryMatch (sprintf @"^(?:%s)(?:\s+(?:into|inside|under)?\s*(.+))?$" nestAlt) lower with
         | Some m ->
             let targetOpt = if m.Groups.[1].Success && not (String.IsNullOrWhiteSpace m.Groups.[1].Value) then Some m.Groups.[1].Value else None
             match findNodeByNameOrSelected targetOpt model with
@@ -190,9 +235,9 @@ let applyVoiceCommand (transcript: string) (model: SubModel) : VoiceTreeResult =
         | None ->
 
         // 6. Move / Reparent node: "move <src> (before|after|to|under|into) <target>"
-        //    or "make <src> a child of <target>" / "put <src> under <target>"
-        match tryMatch @"^(?:move|put)\s+(.+?)\s+(before|after|to|under|into|inside|as\s+(?:a\s+)?child\s+of)\s+(.+)$" lower
-              |> Option.orElseWith (fun () -> tryMatch @"^(?:make|set)\s+(.+?)\s+(?:as\s+)?(?:a\s+)?(child\s+of)\s+(.+)$" lower) with
+        //    or "make <src> child of <target>"
+        match tryMatch (sprintf @"^(?:%s)\s+(.+?)\s+(before|after|to|under|into|inside|as\s+child\s+of)\s+(.+)$" moveAlt) lower
+              |> Option.orElseWith (fun () -> tryMatch @"^(?:make|set)\s+(.+?)\s+(?:as\s+)?(child\s+of)\s+(.+)$" lower) with
         | Some m ->
             let srcName = m.Groups.[1].Value
             let prep = m.Groups.[2].Value.ToLowerInvariant()
@@ -232,7 +277,7 @@ let applyVoiceCommand (transcript: string) (model: SubModel) : VoiceTreeResult =
         | None ->
 
         // 7. Delete node: "delete <name>" / "remove <name>"
-        match tryMatch @"^(?:delete|remove)(?:\s+(.+))?$" lower with
+        match tryMatch (sprintf @"^(?:%s)(?:\s+(.+))?$" delAlt) lower with
         | Some m ->
             let targetOpt = if m.Groups.[1].Success then Some m.Groups.[1].Value else None
             match findNodeByNameOrSelected targetOpt model with
@@ -244,7 +289,7 @@ let applyVoiceCommand (transcript: string) (model: SubModel) : VoiceTreeResult =
         | None ->
 
         // 8. Rename node: "rename <old> to <new>" or "rename [to] <new>"
-        match tryMatch @"^rename\s+(?:(.+?)\s+to\s+)?(.+)$" lower with
+        match tryMatch (sprintf @"^(?:%s)\s+(?:(.+?)\s+to\s+)?(.+)$" renAlt) lower with
         | Some m ->
             let oldOpt = if m.Groups.[1].Success then Some m.Groups.[1].Value else None
             let newName = toTitleCase m.Groups.[2].Value
@@ -257,7 +302,7 @@ let applyVoiceCommand (transcript: string) (model: SubModel) : VoiceTreeResult =
         | None ->
 
         // 9. Set height / extrusion: "set height of <name> to <val>" / "extrude <name> to <val>" / "height <val>"
-        match tryMatch @"^(?:(?:set\s+)?height(?:\s+of)?|extrude)\s+(?:(.+?)\s+(?:to\s+)?)?(\d+(?:\.\d+)?)$" lower with
+        match tryMatch (sprintf @"^(?:%s)(?:\s+of)?\s+(?:(.+?)\s+(?:to\s+)?)?(\d+(?:\.\d+)?)$" hgtAlt) lower with
         | Some m ->
             let targetOpt = if m.Groups.[1].Success && not (String.IsNullOrWhiteSpace m.Groups.[1].Value) then Some m.Groups.[1].Value else None
             let hVal = max 0.1 (float m.Groups.[2].Value)
@@ -270,7 +315,7 @@ let applyVoiceCommand (transcript: string) (model: SubModel) : VoiceTreeResult =
         | None ->
 
         // 10. Resize / weight: "resize <name> to <w>" / "set <name> to <w>" / "make <name> <w>"
-        match tryMatch @"^(?:resize|set|make|weight)\s+(?:(.+?)\s+(?:to\s+)?)?(\d+(?:\.\d+)?)$" lower with
+        match tryMatch (sprintf @"^(?:%s)\s+(?:(.+?)\s+(?:to\s+)?)?(\d+(?:\.\d+)?)$" rszAlt) lower with
         | Some m ->
             let targetOpt = if m.Groups.[1].Success && not (String.IsNullOrWhiteSpace m.Groups.[1].Value) then Some m.Groups.[1].Value else None
             let wStr = (int (Math.Round(float m.Groups.[2].Value))).ToString()
@@ -283,9 +328,7 @@ let applyVoiceCommand (transcript: string) (model: SubModel) : VoiceTreeResult =
         | None ->
 
         // 11. Create / Add child(ren):
-        //     "create child [under/of <parent>]" / "add child [under/of <parent>]"
-        //     "add|create [count] <name> [weight] [to/under/of <parent>]"
-        match tryMatch @"^(?:create|add)\s+(?:(\d+)\s+)?(?:a\s+)?(?:child(?:ren)?)(?:\s+(?:named|called)\s+(.+?))?(?:\s+(?:of\s+size\s+|weight\s+)(\d+))?(?:\s+(?:to|under|in|into|of|for)\s+(.+))?$" lower with
+        match tryMatch (sprintf @"^(?:%s)\s+(?:(\d+)\s+)?(?:child(?:ren)?)(?:\s+(?:named|called)\s+(.+?))?(?:\s+(?:of\s+size\s+|weight\s+)(\d+))?(?:\s+(?:to|under|in|into|of|for)\s+(.+))?$" addAlt) lower with
         | Some m ->
             let count = if m.Groups.[1].Success then min 10 (max 1 (int m.Groups.[1].Value)) else 1
             let rawName = if m.Groups.[2].Success && not (String.IsNullOrWhiteSpace m.Groups.[2].Value) then toTitleCase m.Groups.[2].Value else "Room"
@@ -308,7 +351,7 @@ let applyVoiceCommand (transcript: string) (model: SubModel) : VoiceTreeResult =
                 TreeUpdated (finalModel, msg, true)
         | None ->
 
-        match tryMatch @"^(?:add|create)\s+(?:(\d+)\s+)?(.+?)(?:\s+(?:of\s+)?(\d+))?(?:\s+(?:as\s+(?:a\s+)?child\s+of|to|under|in|into)\s+(.+))?$" lower with
+        match tryMatch (sprintf @"^(?:%s)\s+(?:(\d+)\s+)?(.+?)(?:\s+(?:of\s+)?(\d+))?(?:\s+(?:as\s+child\s+of|to|under|in|into)\s+(.+))?$" addAlt) lower with
         | Some m ->
             let count = if m.Groups.[1].Success then min 10 (max 1 (int m.Groups.[1].Value)) else 1
             let rawName = toTitleCase m.Groups.[2].Value
