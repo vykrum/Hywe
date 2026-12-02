@@ -31,6 +31,7 @@
 		<Compile Include="Panels/NodeActions.fs" />
 		<Compile Include="Components/NodeElement.fs" />
 		<Compile Include="Panels/NodeTree.fs" />
+		<Compile Include="Panels/VoiceTreeVocabulary.fs" />
 		<Compile Include="Panels/VoiceTreeCommands.fs" />
 
 		<!-- State & Model Types -->
