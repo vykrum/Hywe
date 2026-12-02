@@ -38,7 +38,7 @@ $$\text{Programmatic Intent} \longrightarrow \text{Relational Topology} \longrig
 
 ## The 30-Second Workflow
 
-1. **Declare Intent**: Construct an architectural hierarchy in the Interactive Node Tree or via compact syntax `(1/15/Lobby)`.
+1. **Declare Intent**: Construct an architectural hierarchy in the Interactive Node Tree (via direct manipulation or **Voice Commands**), describe it in natural language (**AI Describe**, text or voice), or author compact syntax `(1/15/Lobby)`.
 2. **Define Constraints**: Sketch site boundaries or internal courtyard/void islands in the Polygon Boundary Editor.
 3. **Generate Configurations**: The engine sweeps through 24 canonical sequence operators, computing bit-exact planar packings and 3D massings.
 4. **Evaluate & Export**: Inspect quantitative compactness, verified adjacency matrices, and export vector SVGs, multi-page PDF dossiers, or dataset records.
