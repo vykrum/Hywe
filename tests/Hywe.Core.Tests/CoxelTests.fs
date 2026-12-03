@@ -144,3 +144,13 @@ module CoxelTests =
         |> Array.iter (fun r ->
             Assert.NotEmpty(r.Hxls)
             Assert.True(Coxel.isConnected r.Seqn r))
+
+    [<Fact>]
+    let ``generateMultiLevelLayout places all 15 rooms including deep enclosed Bath-2`` () =
+        let spec = "L0(Q=VRCCEE/L=0/W=30/H=30/X=0/E=0/B=0/O=0,0,30,0,30,30,0,30/I=/T=3)(1/12/Foyer)(1.1/12/Living)(1.1.1/18/Dining)(1.1.1.1/15/Kitchen)(1.1.1.1.1/6/Utility)(1.1.1.2/14/Bed-1)(1.1.1.2.1/8/Bath-1)(1.1.1.3/18/Bed-2)(1.1.1.3.1/10/Closet-2)(1.1.1.3.1.1/10/Bath-2)(1.1.1.4/18/Bed-3)(1.1.1.4.1/10/Bath-3)(1.1.1.4.2/11/Closet-3)(1.1.2/12/Staircase)(1.2/12/Study)"
+        let rooms, _, _, _ = Zaxel.generateMultiLevelLayout spec "0,0" [||] None None None
+        Assert.Equal(15, rooms.Length)
+        rooms
+        |> Array.iter (fun r ->
+            Assert.NotEmpty(r.Hxls)
+            Assert.True(Coxel.isConnected r.Seqn r))
