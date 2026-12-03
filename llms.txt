@@ -16,11 +16,11 @@ HYWE (pronounced /haɪv/, like "hive") treats spatial planning as a function of 
 
 The HYWE ecosystem consists of three distinct, non-overlapping components that form a closed-loop data curation and design pipeline:
 
-### 1. [HYWE Engine](https://github.com/vykrum/Hywe) (Core Engine)
-* **Role**: Deterministic layout geometry and topological resolution.
-* **Stack**: Written in F#; compiled to WebAssembly via Bolero (running entirely client-side).
-* **Outputs**: Real-time interactive SVG (2D layouts), WebGPU (3D volumetric massing), and topological token strings.
-* **Access**: Open source; live design environment accessible at [hywe.in](https://hywe.in/).
+### 1. [HYWE Engine](https://github.com/vykrum/Hywe) (`Hywe.Core` & `Hywe.Web`)
+* **Role**: Deterministic spatial compiler and topological resolution engine.
+* **Stack**: Zero-dependency F# library (`Hywe.Core`, targeting `.NET 8.0` / `.NET 10.0` via [NuGet](https://www.nuget.org/packages/Hywe.Core)) for headless pipelines, CLI tools, and .NET/CAD interop; compiled to WebAssembly via Bolero for the `Hywe.Web` browser sandbox.
+* **Outputs**: Discrete lattice coordinates, adjacency matrices, real-time interactive SVG (2D layouts), WebGPU (3D volumetric massing), and topological token strings.
+* **Access**: Open source (MIT); live browser sandbox at [hywe.in](https://hywe.in/).
 * **Local Reference**: [llms-full.txt](llms-full.txt) (Detailed engine architecture, module structure, and functional F# pipeline).
 
 ### 2. Hynteract (Ecosystem Data Layer)
@@ -30,10 +30,10 @@ The HYWE ecosystem consists of three distinct, non-overlapping components that f
 * **Access & Security**: Open-source repository (`github.com/vykrum/Hynteract`); ingestion endpoint protected via secure API key (`X-Hywe-Key`).
 * **Operational Flow**: Receives `HYWE Syntax` from client sessions, pairs it with validated linguistic descriptions and session metadata, and commits structured JSON Lines (`.jsonl`) to Hugging Face.
 
-### 3. [HYWE Spatial Dataset](https://huggingface.co/datasets/vykrum/hywe-spatial-dataset) (Spatial Dataset)
+### 3. [HYWE Spatial Dataset](https://huggingface.co/datasets/vykrum/hywe-spatial-dataset) (Spatial Dataset & Benchmark)
 * **Role**: Public repository of synthetic architectural programming states and deterministic spatial configurations.
 * **Format**: Structured `.jsonl` database files mapping design intent, spatial boundaries, and F#-resolved layouts across 24 canonical sequence sweeps.
-* **Usage**: Provides a clean, highly curated, and token-efficient dataset for spatial reasoning and custom generative models in spatial planning and AEC domains.
+* **Usage**: Provides a clean, token-efficient corpus and deterministic verification benchmark (paired with `Hywe.Core`) for evaluating spatial reasoning, topology satisfaction, and generative models in spatial planning and AEC domains.
 
 ---
 
