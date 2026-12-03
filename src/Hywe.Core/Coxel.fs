@@ -440,111 +440,190 @@ module Coxel =
 
             adjust raw diff
 
-    let private growToBranchBudget (sqn: Sqn) (elv: int) (occSet: System.Collections.Frozen.FrozenSet<Hxl>) (host: Cxl) (children: Cxl[]) (targets: int[]) (allowOvergrow: bool) =
-        let hostSet = Array.append [| host.Base |] host.Hxls |> toAVSet elv
-        let totalBudget = Array.sum targets
-        let initialLocal =
-            children
-            |> Array.collect (fun c -> Array.append [| c.Base |] c.Hxls)
-            |> toAVSet elv
-            |> Set.union hostSet
+    type private SpatialLedger = {
+        OccSet: System.Collections.Frozen.FrozenSet<Hxl>
+        Owners: Map<Hxl, int>
+        Buckets: Map<int, Set<Hxl>>
+        Bases: Map<int, Hxl>
+    }
 
-        let rec step (cur: Cxl[]) (localClaimed: Set<Hxl>) (stepsLeft: int) =
-            let curTotal = cur |> Array.sumBy (fun c -> c.Hxls.Length)
-            match stepsLeft <= 0 || (allowOvergrow && curTotal >= totalBudget) with
+    let private isConnectedSet (sqn: Sqn) (elv: int) (start: Hxl) (cellSet: Set<Hxl>) : bool =
+        match Set.count cellSet <= 1 with
+        | true -> true
+        | false ->
+            let rec bfs (frontier: Hxl[]) (visited: Set<Hxl>) =
+                match Array.isEmpty frontier with
+                | true -> visited.Count = cellSet.Count
+                | false ->
+                    let next =
+                        frontier
+                        |> Array.collect (fun h -> (adjacent sqn h) |> Array.tail)
+                        |> Array.map (normalizeAV elv)
+                        |> Array.distinct
+                        |> Array.filter (fun n -> Set.contains n cellSet && not (Set.contains n visited))
+                    bfs next (next |> Array.fold (fun acc n -> Set.add n acc) visited)
+            let anchor = match Set.contains start cellSet with true -> start | false -> Set.minElement cellSet
+            bfs [| anchor |] (Set.singleton anchor)
+
+    let private ledgerOfCxls (elv: int) (occSet: System.Collections.Frozen.FrozenSet<Hxl>) (cxls: Cxl[]) : SpatialLedger =
+        let addOwner (owners: Map<Hxl, int>, buckets: Map<int, Set<Hxl>>, bases: Map<int, Hxl>) (idx: int, cxl: Cxl) =
+            let baseAv = normalizeAV elv cxl.Base
+            let candidates =
+                Array.append [| baseAv |] (cxl.Hxls |> Array.map (normalizeAV elv))
+                |> Array.distinct
+                |> Array.filter (fun h -> not (Map.containsKey h owners))
+            let nextOwners = candidates |> Array.fold (fun m h -> Map.add h idx m) owners
+            let bucket = Set.ofArray candidates
+            let chosenBase =
+                match Set.contains baseAv bucket with
+                | true -> baseAv
+                | false -> candidates |> Array.tryHead |> Option.defaultValue baseAv
+            nextOwners, Map.add idx bucket buckets, Map.add idx chosenBase bases
+
+        let owners, buckets, bases =
+            cxls
+            |> Array.indexed
+            |> Array.fold addOwner (Map.empty, Map.empty, Map.empty)
+        { OccSet = occSet; Owners = owners; Buckets = buckets; Bases = bases }
+
+    let private ledgerCellCount (ledger: SpatialLedger) (idx: int) =
+        ledger.Buckets |> Map.tryFind idx |> Option.map Set.count |> Option.defaultValue 0
+
+    let private ledgerTotalCount (ledger: SpatialLedger) =
+        ledger.Owners.Count
+
+    let private isCellFreeInLedger (ledger: SpatialLedger) (hostSet: Set<Hxl>) (cell: Hxl) =
+        not (ledger.OccSet.Contains(cell)) &&
+        not (Set.contains cell hostSet) &&
+        not (Map.containsKey cell ledger.Owners)
+
+    let private claimLedgerCell (ledger: SpatialLedger) (ownerIdx: int) (cell: Hxl) : SpatialLedger option =
+        match ledger.OccSet.Contains(cell) || Map.containsKey cell ledger.Owners with
+        | true -> None
+        | false ->
+            let bucket = ledger.Buckets |> Map.tryFind ownerIdx |> Option.defaultValue Set.empty |> Set.add cell
+            let baseCell = ledger.Bases |> Map.tryFind ownerIdx |> Option.defaultValue cell
+            Some {
+                ledger with
+                    Owners = Map.add cell ownerIdx ledger.Owners
+                    Buckets = Map.add ownerIdx bucket ledger.Buckets
+                    Bases = Map.add ownerIdx baseCell ledger.Bases
+            }
+
+    let private transferLedgerCell (sqn: Sqn) (elv: int) (ledger: SpatialLedger) (fromIdx: int) (toIdx: int) (cell: Hxl) : SpatialLedger option =
+        match fromIdx <> toIdx && Map.tryFind cell ledger.Owners = Some fromIdx with
+        | false -> None
+        | true ->
+            let fromBucket = ledger.Buckets |> Map.tryFind fromIdx |> Option.defaultValue Set.empty
+            let toBucket = ledger.Buckets |> Map.tryFind toIdx |> Option.defaultValue Set.empty
+            let fromBase = ledger.Bases |> Map.tryFind fromIdx |> Option.defaultValue cell
+            let toBase = ledger.Bases |> Map.tryFind toIdx |> Option.defaultValue cell
+            match cell <> fromBase && fromBucket.Count > 1 && not (Set.contains cell toBucket) with
+            | false -> None
+            | true ->
+                let nextFrom = Set.remove cell fromBucket
+                let nextTo = Set.add cell toBucket
+                match isConnectedSet sqn elv fromBase nextFrom && isConnectedSet sqn elv toBase nextTo with
+                | false -> None
+                | true ->
+                    Some {
+                        ledger with
+                            Owners = Map.add cell toIdx ledger.Owners
+                            Buckets = ledger.Buckets |> Map.add fromIdx nextFrom |> Map.add toIdx nextTo
+                    }
+
+    let private ledgerToCxls (elv: int) (template: Cxl[]) (ledger: SpatialLedger) : Cxl[] =
+        template
+        |> Array.mapi (fun i cxl ->
+            let bucket = ledger.Buckets |> Map.tryFind i |> Option.defaultValue Set.empty
+            let baseCell = ledger.Bases |> Map.tryFind i |> Option.defaultValue (normalizeAV elv cxl.Base)
+            let hxls =
+                match Set.isEmpty bucket with
+                | true -> [||]
+                | false -> Set.toArray bucket
+            { cxl with Base = baseCell; Hxls = hxls })
+
+    let private growLedgerToBudget (sqn: Sqn) (elv: int) (hostSet: Set<Hxl>) (ledger: SpatialLedger) (targets: int[]) (allowOvergrow: bool) =
+        let totalBudget = Array.sum targets
+
+        let rec step (cur: SpatialLedger) (stepsLeft: int) =
+            match stepsLeft <= 0 || (allowOvergrow && ledgerTotalCount cur >= totalBudget) with
             | true -> cur
             | false ->
                 let eligible =
-                    cur
-                    |> Array.indexed
-                    |> Array.filter (fun (i, c) -> allowOvergrow || c.Hxls.Length < targets.[i])
-                    |> Array.sortByDescending (fun (i, c) -> targets.[i] - c.Hxls.Length)
+                    [| 0 .. targets.Length - 1 |]
+                    |> Array.filter (fun i -> allowOvergrow || ledgerCellCount cur i < targets.[i])
+                    |> Array.sortByDescending (fun i -> targets.[i] - ledgerCellCount cur i)
 
                 let candidate =
                     eligible
-                    |> Array.tryPick (fun (i, c) ->
-                        let cCells = Array.append [| c.Base |] c.Hxls |> Array.map (normalizeAV elv)
-                        let openNbr =
-                            cCells
-                            |> Array.collect (fun h -> (adjacent sqn h) |> Array.tail)
-                            |> Array.map (normalizeAV elv)
-                            |> Array.tryFind (fun n -> not (isBlocked occSet localClaimed n))
-                        openNbr |> Option.map (fun best -> i, best))
+                    |> Array.tryPick (fun i ->
+                        let bucket = cur.Buckets |> Map.tryFind i |> Option.defaultValue Set.empty
+                        bucket
+                        |> Seq.collect (fun h -> (adjacent sqn h) |> Array.tail)
+                        |> Seq.map (normalizeAV elv)
+                        |> Seq.tryFind (isCellFreeInLedger cur hostSet)
+                        |> Option.map (fun cell -> i, cell))
 
-                match candidate with
+                match candidate |> Option.bind (fun (idx, cell) -> claimLedgerCell cur idx cell) with
                 | None -> cur
-                | Some (idx, cell) ->
-                    let next =
-                        cur
-                        |> Array.mapi (fun i c ->
-                            match i = idx with
-                            | true -> { c with Hxls = Array.append c.Hxls [| cell |] }
-                            | false -> c)
-                    step next (Set.add cell localClaimed) (stepsLeft - 1)
+                | Some nextLedger -> step nextLedger (stepsLeft - 1)
 
         let maxSteps =
             match allowOvergrow with
-            | true -> max 0 (totalBudget - (children |> Array.sumBy (fun c -> c.Hxls.Length)))
+            | true -> max 0 (totalBudget - ledgerTotalCount ledger)
             | false ->
-                children
-                |> Array.mapi (fun i c -> max 0 (targets.[i] - c.Hxls.Length))
-                |> Array.sum
-        step children initialLocal maxSteps
+                [| 0 .. targets.Length - 1 |]
+                |> Array.sumBy (fun i -> max 0 (targets.[i] - ledgerCellCount ledger i))
+        step ledger maxSteps
 
-    let private rebalanceSiblings (sqn: Sqn) (elv: int) (children: Cxl[]) (targets: int[]) =
-        let rec step (cur: Cxl[]) (stepsLeft: int) =
+    let private rebalanceLedger (sqn: Sqn) (elv: int) (ledger: SpatialLedger) (targets: int[]) (ratioMode: bool) (maxSteps: int) =
+        let countOf i (l: SpatialLedger) = ledgerCellCount l i
+        let rec step (cur: SpatialLedger) (stepsLeft: int) =
             match stepsLeft <= 0 with
             | true -> cur
             | false ->
                 let deficits =
-                    cur
-                    |> Array.indexed
-                    |> Array.filter (fun (i, c) -> c.Hxls.Length < targets.[i])
-                    |> Array.sortByDescending (fun (i, c) -> targets.[i] - c.Hxls.Length)
+                    [| 0 .. targets.Length - 1 |]
+                    |> Array.filter (fun i -> countOf i cur < targets.[i])
+                    |> fun arr ->
+                        match ratioMode with
+                        | true -> arr |> Array.sortBy (fun i -> float (countOf i cur) / float targets.[i])
+                        | false -> arr |> Array.sortByDescending (fun i -> targets.[i] - countOf i cur)
 
                 let donors =
-                    cur
-                    |> Array.indexed
-                    |> Array.filter (fun (j, c) -> c.Hxls.Length > targets.[j] && c.Hxls.Length > 1)
-                    |> Array.sortByDescending (fun (j, c) -> c.Hxls.Length - targets.[j])
+                    [| 0 .. targets.Length - 1 |]
+                    |> Array.filter (fun j ->
+                        let c = countOf j cur
+                        c > 1 && (ratioMode || c > targets.[j]))
+                    |> fun arr ->
+                        match ratioMode with
+                        | true -> arr |> Array.sortByDescending (fun j -> float (countOf j cur) / float targets.[j])
+                        | false -> arr |> Array.sortByDescending (fun j -> countOf j cur - targets.[j])
 
-                let transfer =
+                let nextOpt =
                     deficits
-                    |> Array.tryPick (fun (defIdx, defCxl) ->
-                        let defSet = Array.append [| defCxl.Base |] defCxl.Hxls |> toFrozenAVSet elv
+                    |> Array.tryPick (fun defIdx ->
+                        let la = countOf defIdx cur
+                        let ta = targets.[defIdx]
+                        let defBucket = cur.Buckets |> Map.tryFind defIdx |> Option.defaultValue Set.empty
                         donors
-                        |> Array.tryPick (fun (donIdx, donCxl) ->
-                            let donBaseAv = normalizeAV elv donCxl.Base
-                            donCxl.Hxls
-                            |> Array.filter (fun h ->
-                                let hav = normalizeAV elv h
-                                hav <> donBaseAv &&
-                                ((adjacent sqn hav) |> Array.tail |> Array.exists (fun n -> defSet.Contains(normalizeAV elv n))))
-                            |> Array.tryPick (fun cell ->
-                                let cellAv = normalizeAV elv cell
-                                let trimmed = donCxl.Hxls |> Array.filter (fun x -> normalizeAV elv x <> cellAv)
-                                let trimmedDonor = { donCxl with Hxls = trimmed }
-                                match not (Array.isEmpty trimmed) && not (defSet.Contains(cellAv)) && isConnected sqn trimmedDonor with
-                                | true ->
-                                    let updatedDef = { defCxl with Hxls = Array.append defCxl.Hxls [| cellAv |] }
-                                    match isConnected sqn updatedDef with
-                                    | true -> Some (defIdx, donIdx, updatedDef, trimmedDonor)
-                                    | false -> None
-                                | false -> None)))
+                        |> Array.filter (fun donIdx ->
+                            donIdx <> defIdx &&
+                            (not ratioMode || (countOf donIdx cur - 1) * ta > (la + 1) * targets.[donIdx]))
+                        |> Array.tryPick (fun donIdx ->
+                            let donBucket = cur.Buckets |> Map.tryFind donIdx |> Option.defaultValue Set.empty
+                            donBucket
+                            |> Seq.filter (fun h ->
+                                (adjacent sqn h)
+                                |> Array.tail
+                                |> Array.exists (fun n -> Set.contains (normalizeAV elv n) defBucket))
+                            |> Seq.tryPick (transferLedgerCell sqn elv cur donIdx defIdx)))
 
-                match transfer with
+                match nextOpt with
                 | None -> cur
-                | Some (defIdx, donIdx, updatedDef, trimmedDonor) ->
-                    let next =
-                        cur
-                        |> Array.mapi (fun i c ->
-                            match i = defIdx, i = donIdx with
-                            | true, _ -> updatedDef
-                            | _, true -> trimmedDonor
-                            | _ -> c)
-                    step next (stepsLeft - 1)
-
-        step children (children.Length * 3)
+                | Some nextLedger -> step nextLedger (stepsLeft - 1)
+        step ledger maxSteps
 
     /// <summary>
     /// Ensures every Coxel in an array is unfragmented with contiguous hexels, keeping the largest
@@ -698,10 +777,13 @@ module Coxel =
             match cyclesLeft <= 0 with
             | true -> cur
             | false ->
-                let grownUnder = growToBranchBudget sqn elv occSet updatedBsCx cur postTargets false
-                let grownFull = growToBranchBudget sqn elv occSet updatedBsCx grownUnder postTargets true
-                let rebalanced = rebalanceSiblings sqn elv grownFull postTargets
-                let refilled = growToBranchBudget sqn elv occSet updatedBsCx rebalanced postTargets false
+                let hostSet = Array.append [| updatedBsCx.Base |] updatedBsCx.Hxls |> toAVSet elv
+                let ledger0 = ledgerOfCxls elv occSet cur
+                let ledger1 = growLedgerToBudget sqn elv hostSet ledger0 postTargets false
+                let ledger2 = growLedgerToBudget sqn elv hostSet ledger1 postTargets true
+                let ledger3 = rebalanceLedger sqn elv ledger2 postTargets false (cur.Length * 3)
+                let ledger4 = growLedgerToBudget sqn elv hostSet ledger3 postTargets false
+                let refilled = ledgerToCxls elv cur ledger4
                 match refilled = cur with
                 | true -> refilled
                 | false -> pumpAndRebalance refilled (cyclesLeft - 1)
@@ -770,80 +852,22 @@ module Coxel =
             | true -> cxls
             | false ->
                 let occSet = toFrozenAVSet elv occ
-                let hostStub = { Name = Label ""; Rfid = Refid ""; Size = Count 0; Seqn = sqn; Base = identity elv; Hxls = [||] }
 
-                let swallowFromNeighbors (cur: Cxl[]) (maxSteps: int) =
-                    let rec step (state: Cxl[]) (stepsLeft: int) =
-                        match stepsLeft <= 0 with
-                        | true -> state
-                        | false ->
-                            let orderedDeficits =
-                                state
-                                |> Array.indexed
-                                |> Array.filter (fun (i, c) -> c.Hxls.Length < targets.[i])
-                                |> Array.sortBy (fun (i, c) -> float c.Hxls.Length / float targets.[i])
-
-                            let orderedDonors =
-                                state
-                                |> Array.indexed
-                                |> Array.filter (fun (_, c) -> c.Hxls.Length > 1)
-                                |> Array.sortByDescending (fun (j, c) -> float c.Hxls.Length / float targets.[j])
-
-                            let transfer =
-                                orderedDeficits
-                                |> Array.tryPick (fun (defIdx, defCxl) ->
-                                    let la = defCxl.Hxls.Length
-                                    let ta = targets.[defIdx]
-                                    let defSet = Array.append [| defCxl.Base |] defCxl.Hxls |> toFrozenAVSet elv
-                                    orderedDonors
-                                    |> Array.filter (fun (donIdx, donCxl) ->
-                                        let lb = donCxl.Hxls.Length
-                                        let tb = targets.[donIdx]
-                                        donIdx <> defIdx && (lb - 1) * ta > (la + 1) * tb)
-                                    |> Array.tryPick (fun (donIdx, donCxl) ->
-                                        let donBaseAv = normalizeAV elv donCxl.Base
-                                        donCxl.Hxls
-                                        |> Array.filter (fun h ->
-                                            let hav = normalizeAV elv h
-                                            hav <> donBaseAv &&
-                                            ((adjacent sqn hav) |> Array.tail |> Array.exists (fun n -> defSet.Contains(normalizeAV elv n))))
-                                        |> Array.tryPick (fun cell ->
-                                            let cellAv = normalizeAV elv cell
-                                            let trimmed = donCxl.Hxls |> Array.filter (fun x -> normalizeAV elv x <> cellAv)
-                                            let trimmedDonor = { donCxl with Hxls = trimmed }
-                                            match not (Array.isEmpty trimmed) && not (defSet.Contains(cellAv)) && isConnected sqn trimmedDonor with
-                                            | true ->
-                                                let updatedDef = { defCxl with Hxls = Array.append defCxl.Hxls [| cellAv |] }
-                                                match isConnected sqn updatedDef with
-                                                | true -> Some (defIdx, donIdx, updatedDef, trimmedDonor)
-                                                | false -> None
-                                            | false -> None)))
-
-                            match transfer with
-                            | None -> state
-                            | Some (defIdx, donIdx, updatedDef, trimmedDonor) ->
-                                let next =
-                                    state
-                                    |> Array.mapi (fun i c ->
-                                        match i = defIdx, i = donIdx with
-                                        | true, _ -> updatedDef
-                                        | _, true -> trimmedDonor
-                                        | _ -> c)
-                                step next (stepsLeft - 1)
-                    step cur maxSteps
-
-                let rec cycle (cur: Cxl[]) (cyclesLeft: int) =
+                let rec cycle (cur: SpatialLedger) (cyclesLeft: int) =
                     match cyclesLeft <= 0 with
                     | true -> cur
                     | false ->
-                        let grownUnder = growToBranchBudget sqn elv occSet hostStub cur targets false
-                        let grownFull = growToBranchBudget sqn elv occSet hostStub grownUnder targets true
-                        let swallowed = swallowFromNeighbors grownFull (cur.Length * 6)
-                        match swallowed = cur with
+                        let grownUnder = growLedgerToBudget sqn elv Set.empty cur targets false
+                        let grownFull = growLedgerToBudget sqn elv Set.empty grownUnder targets true
+                        let swallowed = rebalanceLedger sqn elv grownFull targets true (cxls.Length * 6)
+                        match swallowed.Owners = cur.Owners with
                         | true -> swallowed
                         | false -> cycle swallowed (cyclesLeft - 1)
 
-                let final = cycle cxls 2
+                let final =
+                    ledgerOfCxls elv occSet cxls
+                    |> fun l -> cycle l 2
+                    |> ledgerToCxls elv cxls
                 let allOcc =
                     final
                     |> Array.collect (fun cx -> cx.Hxls)
