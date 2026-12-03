@@ -1,25 +1,27 @@
 module Analyze
 
+open Hywe.Core
 open Hywe.Core.Coxel
 open Bolero.Html
 open ModelTypes
 
-// --- HELPERS ---
+// --- UI MAPPING HELPERS ---
 
-let getRoomAspect (cxl: Cxl) =
-    if Array.isEmpty cxl.Hxls then 1.0
-    else
-        let xs = cxl.Hxls |> Array.map (fun h -> let x, _, _ = Hywe.Core.Hexel.hxlCrd h in float x)
-        let ys = cxl.Hxls |> Array.map (fun h -> let _, y, _ = Hywe.Core.Hexel.hxlCrd h in float y)
-        let dx = (Array.max xs) - (Array.min xs) + 1.0
-        let dy = (Array.max ys) - (Array.min ys) + 1.0
-        max dx dy / max 1.0 (min dx dy)
+let getAspectBadge (cxl: Cxl) =
+    let aspect = Metrics.roomAspect cxl
+    let label, bg, clr =
+        match Metrics.classifyProportion cxl with
+        | Metrics.Unplaced -> "Unplaced", "#fef2f2", "#dc2626"
+        | Metrics.Compact -> "Compact", "#ecfdf5", "#047857"
+        | Metrics.Proportionate -> "Proportionate", "#f1f5f9", "#334155"
+        | Metrics.Elongated -> "Elongated", "#fff7ed", "#c2410c"
+    aspect, label, bg, clr
 
-let getAspectLabel aspect isCreated =
-    if not isCreated then "Unplaced", "#fef2f2", "#dc2626"
-    elif aspect <= 1.35 then "Compact", "#ecfdf5", "#047857"
-    elif aspect <= 1.9 then "Proportionate", "#f1f5f9", "#334155"
-    else "Elongated", "#fff7ed", "#c2410c"
+let getCompactnessStyle (rating: Metrics.CompactnessRating) =
+    match rating with
+    | Metrics.CompactForm -> "Compact", "#ecfdf5", "#047857"
+    | Metrics.BalancedForm -> "Balanced", "#f1f5f9", "#334155"
+    | Metrics.SprawledForm -> "Sprawled", "#fff7ed", "#c2410c"
 
 let getOrientationLabel (solarVal: float option) (avl: int) =
     if avl <= 0 then "Internal", "#f2f2f2", "#888888"
@@ -39,113 +41,6 @@ let isRootLevel0 (rfid: string) (name: string) (elv: int) =
                 rfid.Substring(rfid.IndexOf('.') + 1)
             else rfid
         stripped = "1" || name = "Root"
-
-let computeConfigurationScore (cxCxl1: Cxl[]) (elv: int) =
-    let totalRooms = cxCxl1.Length
-    if totalRooms = 0 then
-        {| Score = 0.0
-           ScoreStr = "0%"
-           Badge = "Empty"
-           BgClr = "#f1f5f9"
-           TextClr = "#646464"
-           CreatedCount = 0
-           TotalRooms = 0
-           TargetsMetCount = 0
-           AllSpacesCreated = false
-           Subtext = "No spaces defined" |}
-    else
-        let createdCount = 
-            cxCxl1 
-            |> Array.filter (fun c -> c.Hxls.Length > 0) 
-            |> Array.length
-
-        let allSpacesCreated = (createdCount = totalRooms)
-        let completenessRatio = float createdCount / float totalRooms
-
-        let fulfillmentList =
-            cxCxl1
-            |> Array.map (fun c ->
-                let isRootLvl0 = isRootLevel0 (prpVlu c.Rfid) (prpVlu c.Name) elv
-                let count = match isRootLvl0 with | true -> (prpVlu c.Size |> float) + 1.0 | false -> (prpVlu c.Size |> float)
-                let ach = float c.Hxls.Length
-                let isMet = ach >= (count * 0.99)
-                let ratio = if count > 0.0 then min 1.0 (ach / count) else 1.0
-                isMet, ratio)
-
-        let targetsMetCount = fulfillmentList |> Array.filter fst |> Array.length
-        let avgFulfillment = fulfillmentList |> Array.map snd |> Array.average
-
-        // Standalone scoring:
-        // Completeness is primary: configurations with all spaces created receive a base of 60 points
-        // plus up to 40 points for targeted number compliance (60% - 100%).
-        // Configurations where any space is uncreated are scaled below 60% (0% - 59%).
-        let score =
-            if allSpacesCreated then
-                60.0 + (avgFulfillment * 40.0)
-            else
-                completenessRatio * 50.0 + (avgFulfillment * 9.0)
-
-        let badge, bgClr, textClr =
-            if score >= 99.5 then "Optimal", "#ecfdf5", "#047857"
-            elif allSpacesCreated && score >= 85.0 then "High Match", "#ecfdf5", "#047857"
-            elif allSpacesCreated then "Complete", "#f1f5f9", "#334155"
-            else "Incomplete", "#fff7ed", "#c2410c"
-
-        let subtext = sprintf "%d of %d spaces created • %d targets met" createdCount totalRooms targetsMetCount
-
-        {| Score = score
-           ScoreStr = sprintf "%.0f%%" score
-           Badge = badge
-           BgClr = bgClr
-           TextClr = textClr
-           CreatedCount = createdCount
-           TotalRooms = totalRooms
-           TargetsMetCount = targetsMetCount
-           AllSpacesCreated = allSpacesCreated
-           Subtext = subtext |}
-
-let computeSummaryMetrics (cxCxl1: Cxl[]) (cxlAvl: int[]) =
-    let allHxls = cxCxl1 |> Array.collect (fun c -> Array.append [| c.Base |] c.Hxls)
-    let occSet = Hywe.Core.Hexel.hxlSet allHxls
-    let totalHexels = allHxls.Length
-    
-    let totalPerimeter = 
-        allHxls 
-        |> Array.sumBy (fun h -> 
-            let seqn = if cxCxl1.Length > 0 then cxCxl1.[0].Seqn else Hywe.Core.Hexel.VRCCNE
-            Hywe.Core.Hexel.adjacent seqn h 
-            |> Array.filter (occSet.Contains >> not) 
-            |> Array.length)
-    
-    let compactnessCI = 
-        match totalPerimeter with
-        | 0 -> 0.0
-        | p -> (4.0 * System.Math.PI * float totalHexels) / float (p * p)
-        
-    let compactnessBadge, compBg, compClr =
-        if compactnessCI >= 0.67 then "Compact", "#ecfdf5", "#047857"
-        elif compactnessCI >= 0.60 then "Balanced", "#f1f5f9", "#334155"
-        else "Sprawled", "#fff7ed", "#c2410c"
-        
-    let exposedCount = cxlAvl |> Array.filter (fun a -> a > 0) |> Array.length
-    let exposedPct = 
-        if cxCxl1.Length > 0 then (float exposedCount / float cxCxl1.Length) * 100.0 else 0.0
-        
-    let maxDepth = 
-        if cxCxl1.Length = 0 then 1
-        else
-            cxCxl1 
-            |> Array.map (fun c -> (prpVlu c.Rfid).Split('.').Length) 
-            |> Array.max
-            
-    {| CompactnessBadge = compactnessBadge
-       CompactnessScore = compactnessCI
-       CompBg = compBg
-       CompClr = compClr
-       ExposedPct = exposedPct
-       ExposedCount = exposedCount
-       TotalRooms = cxCxl1.Length
-       MaxDepth = maxDepth |}
 
 let renderKpiCard (title: string) (value: string) (badgeBg: string) (badgeClr: string) (subtext: string) =
     div {
@@ -178,8 +73,7 @@ let renderAreaRow (cxl: Cxl) (clr: string) (ratio: float) (elv: int) =
     let achSz = (float (Array.length cxl.Hxls)) * float hxlAreaX
     let isCreated = cxl.Hxls.Length > 0
     let achCl = match not isCreated || achSz < (reqSz * 0.99) with | true -> "red" | false -> "#646464"
-    let aspect = getRoomAspect cxl
-    let aspLabel, aspBg, aspClr = getAspectLabel aspect isCreated
+    let aspect, aspLabel, _aspBg, aspClr = getAspectBadge cxl
     let aspTitle = if not isCreated then "Space not created (0 hexels generated)" else sprintf "Proportion aspect: %.2f" aspect
 
     tr {
@@ -315,65 +209,44 @@ let viewAdjacencyTable (sqnName: string) (names: string[]) (colors: string[]) (m
             }
         }
 
+let renderSpaceSyntaxRow (room: Metrics.RoomSpaceSyntax) (clr: string) =
+    let depthStr = if room.StepDepth < 0 then "Isolated" else sprintf "%d" room.StepDepth
+    let btwClr =
+        if room.Betweenness >= 0.35 then "#c2410c"
+        elif room.Betweenness >= 0.15 then "#b45309"
+        else "#646464"
+    tr {
+        attr.``style`` $"background-color:{clr}; height: 32px;"
+        td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text room.Rfid }
+        td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text room.Name }
+        td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text depthStr }
+        td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text (sprintf "%d" room.Connectivity) }
+        td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text (sprintf "%.2f" room.Integration) }
+        td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text (sprintf "%.2f" room.Control) }
+        td { attr.``style`` $"padding: 8px; text-align: center; border: 1px solid #eee; color: {btwClr}; font-weight: 500;"; text (sprintf "%.2f" room.Betweenness) }
+    }
+
 let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (cxClr1: string[]) (cxlAvl: int[]) (solarVals: float[] option) (cxAdj1: string[] * bool[][]) (ratio: float) (elv: int) (isCoordsVisible: bool) (_useMapBase: bool) =
-    let hxlAreaX = 4
-    let totalReq = cxCxl1 |> Array.sumBy (fun c -> 
-        let isRootLvl0 = isRootLevel0 (prpVlu c.Rfid) (prpVlu c.Name) elv
-        let count = match isRootLvl0 with | true -> (prpVlu c.Size |> float) + 1.0 | false -> (prpVlu c.Size |> float)
-        count * float hxlAreaX)
-    let totalAch = cxCxl1 |> Array.sumBy (fun c -> (float (Array.length c.Hxls)) * float hxlAreaX)
+    let metrics = Metrics.analyzeLayout cxCxl1 cxlAvl elv
+    let totalReq = metrics.ConfigScore.TotalRequiredArea
+    let totalAch = metrics.ConfigScore.TotalAchievedArea
     let totalOpen = cxlAvl |> Array.sumBy float
-    
+
     let adjNames, adjMatrix = cxAdj1
-    let kpis = computeSummaryMetrics cxCxl1 cxlAvl
-    let scoreObj = computeConfigurationScore cxCxl1 elv
-    let exposedPctStr = sprintf "%.0f%%" kpis.ExposedPct
-    let exposedDescStr = sprintf "%d of %d spaces with perimeter contact" kpis.ExposedCount kpis.TotalRooms
-    let depthStr = sprintf "%d Tiers" kpis.MaxDepth
-    let stripPrefix (id: string) =
-        if (id.StartsWith("L") || id.StartsWith("N")) && id.Contains(".") then
-            id.Substring(id.IndexOf('.') + 1)
-        else id
+    let compactnessBadge, compBg, compClr = getCompactnessStyle metrics.CompactnessRating
+    let exposedPctStr = sprintf "%.0f%%" metrics.ExposedPct
+    let exposedDescStr = sprintf "%d of %d spaces with perimeter contact" metrics.ExposedCount metrics.TotalRooms
+    let depthStr = sprintf "%d Tiers" metrics.MaxTreeDepth
 
-    let getParentId (id: string) =
-        match id.Split('.') with
-        | parts when parts.Length > 1 -> Some (String.concat "." parts.[0 .. parts.Length - 2])
-        | _ -> None
-
-    let targetEdges = 
-        cxCxl1 
-        |> Array.choose (fun c ->
-            let id = stripPrefix (prpVlu c.Rfid)
-            getParentId id |> Option.map (fun pid -> min id pid, max id pid))
-        |> Set.ofArray
-
-    let compiledEdges = 
-        seq {
-            for i in 0 .. cxCxl1.Length - 1 do
-                for j in i + 1 .. cxCxl1.Length - 1 do
-                    if i < adjMatrix.Length && j < adjMatrix.[i].Length && adjMatrix.[i].[j] then
-                        let id1 = stripPrefix (prpVlu cxCxl1.[i].Rfid)
-                        let id2 = stripPrefix (prpVlu cxCxl1.[j].Rfid)
-                        yield min id1 id2, max id1 id2
-        }
-        |> Set.ofSeq
-
-    let interCount = Set.intersect targetEdges compiledEdges |> Set.count |> float
-    let unionCount = Set.union targetEdges compiledEdges |> Set.count |> float
-
-    let deltaJ = 
-        match unionCount with
-        | 0.0 -> 0.0
-        | u -> 1.0 - (interCount / u)
-
+    let deltaJ = metrics.JaccardDelta
     let deltaJStr = sprintf "%.3f" deltaJ
     let deltaJBg, deltaJClr =
         if deltaJ <= 0.35 then "#ecfdf5", "#047857"
         elif deltaJ <= 0.55 then "#f1f5f9", "#334155"
         else "#fff7ed", "#c2410c"
 
-    let deltaA = totalAch - totalReq
-    let deltaAStr = 
+    let deltaA = metrics.ConfigScore.AreaDelta
+    let deltaAStr =
         if deltaA > 0.0 then sprintf "+%.0f units" deltaA
         elif deltaA < 0.0 then sprintf "%.0f units" deltaA
         else "0 units"
@@ -382,6 +255,16 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
         elif abs deltaA <= 20.0 then "#f1f5f9", "#334155"
         else "#fff7ed", "#c2410c"
 
+    let syntax = metrics.SpaceSyntax
+    let syntaxValStr = sprintf "Int %.2f" syntax.MeanIntegration
+    let syntaxSubtext =
+        match syntax.BottleneckRoom with
+        | Some b -> sprintf "Max depth %d steps • Hub: %s (%.2f)" syntax.MaxStepDepth b syntax.MaxBetweenness
+        | None -> sprintf "Max depth %d steps • Mean depth %.1f" syntax.MaxStepDepth syntax.MeanStepDepth
+    let syntaxBg, syntaxClr =
+        if syntax.MaxBetweenness >= 0.40 then "#fff7ed", "#c2410c"
+        else "#ecfdf5", "#047857"
+
     div {
         attr.``style`` "width: 100%; padding: 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px;"
 
@@ -389,11 +272,12 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
         div {
             attr.``style`` "width: 100%; display: flex; flex-wrap: wrap; gap: 12px;"
 
-            renderKpiCard "Plan Compactness (I_comp)" kpis.CompactnessBadge kpis.CompBg kpis.CompClr (sprintf "CI: %.3f • Envelope efficiency" kpis.CompactnessScore)
+            renderKpiCard "Plan Compactness (I_comp)" compactnessBadge compBg compClr (sprintf "CI: %.3f • Envelope efficiency" metrics.CompactnessIndex)
             renderKpiCard "Exterior Access (E_ext)" exposedPctStr "#ecfdf5" "#047857" exposedDescStr
             renderKpiCard "Circulation Hierarchy" depthStr "#f8fafc" "#475569" "Spatial depth from arrival to private core"
-            renderKpiCard "Adjacency Delta (ΔJ)" deltaJStr deltaJBg deltaJClr (sprintf "%.0f shared / %.0f total graph edges" interCount unionCount)
+            renderKpiCard "Adjacency Delta (ΔJ)" deltaJStr deltaJBg deltaJClr (sprintf "%d shared / %d total graph edges" metrics.SharedEdges metrics.UnionEdges)
             renderKpiCard "Total Area Deviation (ΔA)" deltaAStr deltaABg deltaAClr (sprintf "Achieved %.0f vs required %.0f" totalAch totalReq)
+            renderKpiCard "Space Syntax (Graph)" syntaxValStr syntaxBg syntaxClr syntaxSubtext
         }
 
         // --- MAIN ANALYTICS TABLES ---
@@ -405,14 +289,7 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
                 attr.``style`` "flex: 1 1 calc(50% - 15px); min-width: 250px; max-width: 100%;"
                 h3 { 
                     attr.``style`` "font-size: 14px; color: #444; margin-bottom: 15px; border-left: 4px solid #888; padding-left: 10px; display: flex; justify-content: space-between; align-items: center;"
-                    div {
-                        attr.``style`` "display: flex; align-items: center; gap: 8px;"
-                        span { text "AREA METRICS" }
-                        span {
-                            attr.``style`` $"font-size: 10px; padding: 2px 7px; border-radius: var(--radius-sm); font-weight: 600; background: {scoreObj.BgClr}; color: {scoreObj.TextClr};"
-                            text scoreObj.Badge
-                        }
-                    }
+                    text "AREA METRICS"
                     span {
                         attr.``style`` "font-size: 10px; color: #aaa; font-weight: normal; margin-left: 10px; letter-spacing: 1px;"
                         text $"[{sqn}]"
@@ -513,6 +390,53 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
                                     text (sprintf "%.0f" totalOpen) 
                                 }
                                 td { attr.``style`` "border: 1px solid #eee;" }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. SPACE SYNTAX (Compiled Physical Graph)
+            div {
+                attr.``style`` "flex: 1 1 calc(50% - 15px); min-width: 250px; max-width: 100%;"
+                h3 {
+                    attr.``style`` "font-size: 14px; color: #444; margin-bottom: 15px; border-left: 4px solid #6366f1; padding-left: 10px; display: flex; justify-content: space-between; align-items: center;"
+                    text "SPACE SYNTAX"
+                    span {
+                        attr.``style`` "font-size: 10px; color: #aaa; font-weight: normal; margin-left: 10px; letter-spacing: 1px;"
+                        text $"[{sqn}]"
+                    }
+                }
+
+                div {
+                    attr.``style`` "overflow-x: auto;"
+                    table {
+                        attr.``style`` "width: 100%; border-collapse: collapse; font-size: 11px; color: #646464; opacity: 0.85;"
+                        thead {
+                            tr {
+                                attr.``style`` "height: 32px;"
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text "Index" }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text "Label" }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"; attr.title "Shortest-path hops from arrival root"; text "Depth" }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"; attr.title "Direct physical neighbor count"; text "Deg" }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"; attr.title "Hillier-Hanson Integration (higher = more central/accessible)"; text "Integ" }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"; attr.title "Local access control over adjacent spaces"; text "Ctrl" }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"; attr.title "Normalized Betweenness Centrality (corridor/hub load)"; text "Btw" }
+                            }
+                        }
+                        tbody {
+                            for i in 0 .. syntax.Rooms.Length - 1 do
+                                renderSpaceSyntaxRow syntax.Rooms.[i] cxClr1.[i]
+                        }
+                        tfoot {
+                            tr {
+                                attr.``style`` "font-weight: bold; border-top: 2px solid #ddd; height: 32px;"
+                                td { attr.colspan 2; attr.``style`` "border: 1px solid #eee; text-align: center; font-size: 10.5px; color: #888;"; text "Mean / Max" }
+                                td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text (sprintf "%.1f" syntax.MeanStepDepth) }
+                                td { attr.``style`` "border: 1px solid #eee;" }
+                                td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text (sprintf "%.2f" syntax.MeanIntegration) }
+                                td { attr.``style`` "border: 1px solid #eee;" }
+                                td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text (sprintf "%.2f" syntax.MaxBetweenness) }
                             }
                         }
                     }

@@ -269,45 +269,9 @@ type BenchmarkRunner() =
                 parsedOperators
                 |> Array.map (fun (opName, sqn) ->
                     let layout = runCompilation tree sqn
-                    let allHexels = layout |> Array.collect (fun c -> Array.append [| c.Base |] c.Hxls)
-                    let totalArea = float allHexels.Length * 4.0
-
-                    let occupiedSet = 
-                        allHexels 
-                        |> Array.map (fun h -> let (x, y, z) = hxlCrd h in AV(x, y, z))
-                        |> Set.ofArray
-
-                    let perimeter = 
-                        allHexels 
-                        |> Array.sumBy (fun h -> 
-                            adjacent sqn h 
-                            |> Array.filter (fun n -> not (occupiedSet.Contains n)) 
-                            |> Array.length)
-
-                    let compactnessCI = 
-                        match perimeter with
-                        | 0 -> 0.0
-                        | p -> (4.0 * Math.PI * totalArea) / float (p * p)
-
+                    let compactnessCI, _, perimeter = Hywe.Core.Metrics.computeCompactness layout
                     let _, matrix = cxlAdj layout
-                    let compiledEdges = 
-                        seq {
-                            for i in 0 .. layout.Length - 1 do
-                                for j in i + 1 .. layout.Length - 1 do
-                                    if matrix.[i].[j] then
-                                        let id1 = prpVlu layout.[i].Rfid
-                                        let id2 = prpVlu layout.[j].Rfid
-                                        yield min id1 id2, max id1 id2
-                        }
-                        |> Set.ofSeq
-
-                    let interCount = Set.intersect targetEdges compiledEdges |> Set.count |> float
-                    let unionCount = Set.union targetEdges compiledEdges |> Set.count |> float
-                    
-                    let deltaJ = 
-                        match unionCount with
-                        | 0.0 -> 0.0
-                        | u -> 1.0 - (interCount / u)
+                    let _, _, deltaJ = Hywe.Core.Metrics.computeJaccardDelta layout matrix
 
                     GC.Collect()
                     sprintf "| %s | %s | %d | %.3f | %.2f | %d | %.3f | 0.0%% |" 
