@@ -394,7 +394,13 @@ module Xyxel =
                         | true ->
                             let boostedAcc = redistributeLayout seq elv occ acc
                             let boostedHost = boostedAcc.[idx]
-                            let uh, nc, no = coxelChildren seq elv boostedHost group occ
+                            let boostedOcc =
+                                boostedAcc
+                                |> Array.mapi (fun i cx -> match i = idx with true -> [||] | false -> Array.append [| cx.Base |] cx.Hxls)
+                                |> Array.concat
+                                |> Array.append occ
+                                |> hxlUni 2
+                            let uh, nc, no = coxelChildren seq elv boostedHost group boostedOcc
                             uh, nc, no, boostedAcc
                     let nextAcc = Array.append (finalAcc |> Array.mapi (fun i cx -> match i = idx with true -> finalHost | false -> cx)) finalNewCxls
                     buildTree (Array.tail tre) nextAcc finalOcc

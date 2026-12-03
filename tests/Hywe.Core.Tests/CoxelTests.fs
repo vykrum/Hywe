@@ -140,6 +140,8 @@ module CoxelTests =
         let spec = "L0(Q=VRCCNW/L=0/W=30/H=30/X=0/E=0/B=0/O=3,6,26,0,30,30,0,21/I=/T=3)(1/105/Dock)(1.1/65/Habitation)(1.1.1/95/Lab)(1.1.1.1/137/<Arc>)(1.1.1.2/110/<Mod>)(1.1.1.3/148/<Echo>)(1.1.2/132/<Hex>)(1.1.3/85/<Nect>)(1.1.4/116/<Wax>)(1.1.5/114/<Brood>)(1.1.6/119/<Nect>)(1.1.7/106/<Nect>)(1.1.8/101/<Brood>)(1.1.9/118/<Sting>)"
         let rooms, _, _, _ = Zaxel.generateMultiLevelLayout spec "0,0" [||] None None None
         Assert.Equal(14, rooms.Length)
+        let allCoords14 = rooms |> Array.collect (fun r -> Array.append [| r.Base |] r.Hxls |> Array.map Hexel.hxlCrd |> Array.distinct)
+        Assert.Equal(allCoords14.Length, (allCoords14 |> Array.distinct).Length)
         rooms
         |> Array.iter (fun r ->
             Assert.NotEmpty(r.Hxls)
@@ -150,7 +152,30 @@ module CoxelTests =
         let spec = "L0(Q=VRCCEE/L=0/W=30/H=30/X=0/E=0/B=0/O=0,0,30,0,30,30,0,30/I=/T=3)(1/12/Foyer)(1.1/12/Living)(1.1.1/18/Dining)(1.1.1.1/15/Kitchen)(1.1.1.1.1/6/Utility)(1.1.1.2/14/Bed-1)(1.1.1.2.1/8/Bath-1)(1.1.1.3/18/Bed-2)(1.1.1.3.1/10/Closet-2)(1.1.1.3.1.1/10/Bath-2)(1.1.1.4/18/Bed-3)(1.1.1.4.1/10/Bath-3)(1.1.1.4.2/11/Closet-3)(1.1.2/12/Staircase)(1.2/12/Study)"
         let rooms, _, _, _ = Zaxel.generateMultiLevelLayout spec "0,0" [||] None None None
         Assert.Equal(15, rooms.Length)
+        let allCoords15 = rooms |> Array.collect (fun r -> Array.append [| r.Base |] r.Hxls |> Array.map Hexel.hxlCrd |> Array.distinct)
+        Assert.Equal(allCoords15.Length, (allCoords15 |> Array.distinct).Length)
         rooms
         |> Array.iter (fun r ->
             Assert.NotEmpty(r.Hxls)
             Assert.True(Coxel.isConnected r.Seqn r))
+
+    [<Fact>]
+    let ``ensureContiguous defragments split coxel and preserves single connected clusters`` () =
+        let sqn = Hexel.Sqn.VRCWEE
+        let c1 = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
+        let c2 = Hexel.Hxl.AV(2, 0, 0) |> Hexel.hxlVld sqn
+        let c3 = Hexel.Hxl.AV(4, 0, 0) |> Hexel.hxlVld sqn
+        let detached = Hexel.Hxl.AV(20, 20, 0) |> Hexel.hxlVld sqn
+        let fragmented = {
+            Name = Coxel.Label "Frag"
+            Rfid = Coxel.Refid "1"
+            Size = Coxel.Count 4
+            Seqn = sqn
+            Base = c1
+            Hxls = [| c1; c2; c3; detached |]
+        }
+
+        Assert.False(Coxel.isConnected sqn fragmented)
+        let fixedCxls = Coxel.ensureContiguous sqn [| fragmented |]
+        Assert.True(Coxel.isConnected sqn fixedCxls.[0])
+        Assert.Equal(3, fixedCxls.[0].Hxls.Length)

@@ -587,9 +587,12 @@ module Coxel =
             | false -> repaired
 
         let chOc1 = 
-            balanced
-            |> Array.collect (fun cx -> cx.Hxls)
-            |> Array.append occ
+            Array.concat [|
+                occ
+                [| updatedBsCx.Base |]
+                updatedBsCx.Hxls
+                balanced |> Array.collect (fun cx -> Array.append [| cx.Base |] cx.Hxls)
+            |]
             |> hxlUni 2
 
         let finalCxc =
@@ -601,6 +604,127 @@ module Coxel =
                 { x with Hxls = h2; Base = b2 })
 
         updatedBsCx, finalCxc, chOc1
+
+    /// <summary>
+    /// Ensures every Coxel in an array is unfragmented with contiguous hexels, keeping the largest
+    /// connected component per Coxel and reassigning any orphaned cells to adjacent Coxels.
+    /// </summary>
+    /// <param name="sqn">Traversal sequence defining lattice adjacency.</param>
+    /// <param name="cxls">Array of Coxel clusters to validate and defragment.</param>
+    /// <returns>Array of contiguous, single-component Coxels.</returns>
+    /// <example>
+    /// <code>
+    /// let sqn = Hexel.Sqn.VRCWEE
+    /// let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
+    /// let rooms = Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 8, Coxel.Label "Hall") |] [||]
+    /// let contiguous = Coxel.ensureContiguous sqn rooms
+    /// </code>
+    /// </example>
+    let ensureContiguous (sqn: Sqn) (cxls: Cxl[]) : Cxl[] =
+        let deduplicateOwnership (input: Cxl[]) =
+            let folder (seen: Set<Hxl>, acc: Cxl list) (cxl: Cxl) =
+                let (_, _, elv) = hxlCrd cxl.Base
+                let uniqueHxls =
+                    cxl.Hxls
+                    |> Array.distinctBy (normalizeAV elv)
+                    |> Array.filter (fun h -> not (Set.contains (normalizeAV elv h) seen))
+                let baseAv = normalizeAV elv cxl.Base
+                let finalHxls =
+                    match Array.isEmpty uniqueHxls && not (Set.contains baseAv seen) with
+                    | true -> [| cxl.Base |]
+                    | false -> uniqueHxls
+                let newBase =
+                    match not (Set.contains baseAv seen) with
+                    | true -> cxl.Base
+                    | false ->
+                        match Array.tryHead finalHxls with
+                        | Some h -> h
+                        | None -> cxl.Base
+                let nextSeen =
+                    Array.append [| newBase |] finalHxls
+                    |> Array.fold (fun s h -> Set.add (normalizeAV elv h) s) seen
+                nextSeen, ({ cxl with Base = newBase; Hxls = finalHxls } :: acc)
+
+            input
+            |> Array.fold folder (Set.empty, [])
+            |> snd
+            |> List.rev
+            |> List.toArray
+
+        let deduped = deduplicateOwnership cxls
+        match Array.forall (isConnected sqn) deduped with
+        | true -> deduped
+        | false ->
+            let componentsOf (elv: int) (cxl: Cxl) =
+                let allSet = Array.append [| cxl.Base |] cxl.Hxls |> toAVSet elv
+
+                let rec bfs (frontier: Hxl[]) (visited: Set<Hxl>) =
+                    match Array.isEmpty frontier with
+                    | true -> visited
+                    | false ->
+                        let next =
+                            frontier
+                            |> Array.collect (fun h -> (adjacent sqn h) |> Array.tail)
+                            |> Array.map (normalizeAV elv)
+                            |> Array.distinct
+                            |> Array.filter (fun n -> Set.contains n allSet && not (Set.contains n visited))
+                        bfs next (next |> Array.fold (fun acc n -> Set.add n acc) visited)
+
+                let rec split (remaining: Set<Hxl>) (acc: Set<Hxl> list) =
+                    match Set.isEmpty remaining with
+                    | true -> acc
+                    | false ->
+                        let seed = Set.minElement remaining
+                        let comp = bfs [| seed |] (Set.singleton seed)
+                        split (Set.difference remaining comp) (comp :: acc)
+
+                split allSet []
+                |> List.sortByDescending Set.count
+
+            let keepMain, orphans =
+                deduped
+                |> Array.map (fun cxl ->
+                    let (_, _, elv) = hxlCrd cxl.Base
+                    match isConnected sqn cxl with
+                    | true -> cxl, [||]
+                    | false ->
+                        match componentsOf elv cxl with
+                        | [] -> cxl, [||]
+                        | mainComp :: rest ->
+                            let mainArr = Set.toArray mainComp
+                            let newBase =
+                                match Set.contains (normalizeAV elv cxl.Base) mainComp with
+                                | true -> cxl.Base
+                                | false -> mainArr.[0]
+                            let keptHxls = cxl.Hxls |> Array.filter (fun h -> Set.contains (normalizeAV elv h) mainComp)
+                            let finalHxls =
+                                match Array.isEmpty keptHxls with
+                                | true -> mainArr
+                                | false -> keptHxls
+                            let orphanCells = rest |> List.toArray |> Array.collect Set.toArray
+                            { cxl with Base = newBase; Hxls = finalHxls }, orphanCells)
+                |> Array.unzip
+
+            let allOrphans = orphans |> Array.concat
+            let absorb (state: Cxl[]) (cell: Hxl) =
+                let (_, _, elv) = hxlCrd cell
+                let cellAv = normalizeAV elv cell
+                let nbrs = (adjacent sqn cellAv) |> Array.tail |> Array.map (normalizeAV elv) |> Set.ofArray
+                let targetIdx =
+                    state
+                    |> Array.tryFindIndex (fun c ->
+                        Array.append [| c.Base |] c.Hxls
+                        |> Array.exists (fun h -> Set.contains (normalizeAV elv h) nbrs))
+                match targetIdx with
+                | None -> state
+                | Some idx ->
+                    state
+                    |> Array.mapi (fun i c ->
+                        match i = idx with
+                        | true -> { c with Hxls = Array.append c.Hxls [| cellAv |] }
+                        | false -> c)
+
+            allOrphans |> Array.fold absorb keepMain
 
     /// <summary>
     /// Redistributes unclaimed boundary cells and cross-branch surpluses across all Coxels in a level
@@ -705,13 +829,15 @@ module Coxel =
                     |> Array.collect (fun cx -> cx.Hxls)
                     |> Array.append occ
                     |> hxlUni 2
-                final
-                |> Array.map (fun x ->
-                    let clusterOcc = hxlSet (Array.append allOcc x.Hxls)
-                    let h2 = hxlChkSet sqn elv clusterOcc x.Hxls
-                    let baseCheck = hxlChkSet sqn elv clusterOcc [| x.Base |]
-                    let b2 = match baseCheck with | [||] -> x.Base | _ -> baseCheck.[0]
-                    { x with Hxls = h2; Base = b2 })
+                let normalized =
+                    final
+                    |> Array.map (fun x ->
+                        let clusterOcc = hxlSet (Array.append allOcc x.Hxls)
+                        let h2 = hxlChkSet sqn elv clusterOcc x.Hxls
+                        let baseCheck = hxlChkSet sqn elv clusterOcc [| x.Base |]
+                        let b2 = match baseCheck with | [||] -> x.Base | _ -> baseCheck.[0]
+                        { x with Hxls = h2; Base = b2 })
+                ensureContiguous sqn normalized
 
     /// <summary>
     /// Creates the base/root Coxel for a layout, either initialized from entry point coordinates or inherited from a parent Coxel.
