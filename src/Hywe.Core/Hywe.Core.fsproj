@@ -38,5 +38,6 @@
     <Compile Include="Xyxel.fs" />
     <Compile Include="Nexel.fs" />
     <Compile Include="Zaxel.fs" />
+    <Compile Include="Metrics.fs" />
   </ItemGroup>
 </Project>
