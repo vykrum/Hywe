@@ -59,3 +59,88 @@ module CoxelTests =
         // At least some boundary midpoints between adjacent hexels have odd sum (ox + ix) or (oy + iy)
         let hasOddHalfUnits = perimeter2x |> Array.exists (fun (x, y) -> abs (x % 2) = 1 || abs (y % 2) = 1)
         Assert.True(hasOddHalfUnits)
+
+    [<Fact>]
+    let ``coxelChildren expands 1-cell host and produces all connected children`` () =
+        let sqn = Hexel.Sqn.VRCWEE
+        let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
+        let singleCellHost = {
+            Name = Coxel.Label "Entry"
+            Rfid = Coxel.Refid "1"
+            Size = Coxel.Count 1
+            Seqn = sqn
+            Base = seed
+            Hxls = [||]
+        }
+        let branch = [|
+            (Coxel.Refid "1", Coxel.Count 1, Coxel.Label "Entry")
+            (Coxel.Refid "1.1", Coxel.Count 4, Coxel.Label "Living")
+            (Coxel.Refid "1.2", Coxel.Count 4, Coxel.Label "Kitchen")
+            (Coxel.Refid "1.3", Coxel.Count 4, Coxel.Label "Study")
+        |]
+
+        let updatedHost, children, _ = Coxel.coxelChildren sqn 0 singleCellHost branch [||]
+        Assert.Equal(3, children.Length)
+        Assert.True(Coxel.isConnected sqn updatedHost)
+        children
+        |> Array.iter (fun child ->
+            Assert.NotEmpty(child.Hxls)
+            Assert.True(Coxel.isConnected sqn child)
+            Assert.True(Coxel.areAdjacent sqn updatedHost child))
+
+    [<Fact>]
+    let ``coxelChildren preserves all children and connectivity when host is cornered by obstacles`` () =
+        let sqn = Hexel.Sqn.VRCWEE
+        let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
+        let host = (Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 4, Coxel.Label "Core") |] [||]).[0]
+        // Wall off negative X and negative Y around the origin to simulate a corner entry point
+        let occ =
+            Array.append
+                (Array.allPairs [| -10 .. -2 |] [| -10 .. 10 |])
+                (Array.allPairs [| -1 .. 10 |] [| -10 .. -2 |])
+            |> Array.map (fun (x, y) -> Hexel.Hxl.RV(x, y, 0))
+        let branch = [|
+            (Coxel.Refid "1", Coxel.Count 4, Coxel.Label "Core")
+            (Coxel.Refid "1.1", Coxel.Count 5, Coxel.Label "A")
+            (Coxel.Refid "1.2", Coxel.Count 5, Coxel.Label "B")
+            (Coxel.Refid "1.3", Coxel.Count 5, Coxel.Label "C")
+        |]
+
+        let updatedHost, children, _ = Coxel.coxelChildren sqn 0 host branch occ
+        Assert.Equal(3, children.Length)
+        Assert.True(Coxel.isConnected sqn updatedHost)
+        children
+        |> Array.iter (fun child ->
+            Assert.NotEmpty(child.Hxls)
+            Assert.True(Coxel.isConnected sqn child)
+            Assert.True(Coxel.areAdjacent sqn updatedHost child))
+
+    [<Fact>]
+    let ``Xyxel generateBaseCxl rejects entry point outside boundary`` () =
+        let attrs = Map.ofList [ ("W", "20"); ("H", "20"); ("E", "50,50") ]
+        let tree = Xyxel.LayoutTree.Create [| [| ("1", 10, "Hall") |] |]
+        let opts : Xyxel.LayoutOptions = {
+            EntryFallback = "10,10"
+            InitialOcc = [||]
+            Seq = Some Hexel.Sqn.VRCWEE
+            Width = Some 20
+            Height = Some 20
+            OuterStr = None
+            IslandsStr = None
+            ParentCxl = None
+            Ratio = None
+            Elevation = Some 0
+        }
+        let ctx = Xyxel.prepareLayoutContext attrs tree opts
+        let res = Xyxel.generateBaseCxl ctx
+        Assert.True(res.IsNone)
+
+    [<Fact>]
+    let ``generateMultiLevelLayout places all 14 rooms with connectivity on constrained polygon with E=0`` () =
+        let spec = "L0(Q=VRCCNW/L=0/W=30/H=30/X=0/E=0/B=0/O=3,6,26,0,30,30,0,21/I=/T=3)(1/105/Dock)(1.1/65/Habitation)(1.1.1/95/Lab)(1.1.1.1/137/<Arc>)(1.1.1.2/110/<Mod>)(1.1.1.3/148/<Echo>)(1.1.2/132/<Hex>)(1.1.3/85/<Nect>)(1.1.4/116/<Wax>)(1.1.5/114/<Brood>)(1.1.6/119/<Nect>)(1.1.7/106/<Nect>)(1.1.8/101/<Brood>)(1.1.9/118/<Sting>)"
+        let rooms, _, _, _ = Zaxel.generateMultiLevelLayout spec "0,0" [||] None None None
+        Assert.Equal(14, rooms.Length)
+        rooms
+        |> Array.iter (fun r ->
+            Assert.NotEmpty(r.Hxls)
+            Assert.True(Coxel.isConnected r.Seqn r))
