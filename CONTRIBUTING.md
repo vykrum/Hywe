@@ -29,18 +29,17 @@ The creator of HYWE is primarily a designer exploring the boundaries of design c
 - If you're adding new HYWE syntax attributes or logic, please try to update the relevant documentation or the `llms-full.txt` reference.
 
 ## Technical Stack
-- **Language**: F# (.NET 10.0+)
-- **Web Framework**: Bolero (Blazor WebAssembly)
-- **3D Rendering**: WebGPU (native massing)
-- **2D Rendering**: SVG
+- **Core Compiler**: `Hywe.Core` — zero-dependency F# library targeting `.NET 8.0` and `.NET 10.0` (published on NuGet)
+- **Browser Sandbox**: `Hywe.Web` — Bolero (Blazor WebAssembly), WebGPU (3D massing), and SVG (2D layouts)
 
 ## Development Environment
 1. Install the [.NET SDK](https://dotnet.microsoft.com/download).
 2. Clone the repo: `git clone https://github.com/vykrum/Hywe.git`
-3. Run the project: `dotnet watch run --project src/Hywe.Web`
-4. Access the app at `https://localhost:51592` (or `http://localhost:51593`). The ports are defined in `src/Hywe.Web/Properties/launchSettings.json`.
-5. Run automated tests locally anytime: `dotnet test` (runs unit, property-based, and XML-example verification tests; CI also runs this automatically on PRs).
-6. Run native `Hywe.Core` benchmarks (optional): `dotnet run -c Release --project benchmarks/Hywe.Core.Benchmarks`
+3. Build and test the core engine: `dotnet test` (runs unit, property-based, and XML-example verification tests; CI also runs this automatically on PRs).
+4. Run native `Hywe.Core` benchmarks (optional): `dotnet run -c Release --project benchmarks/Hywe.Core.Benchmarks`
+5. Run the browser sandbox (optional): `dotnet watch run --project src/Hywe.Web`, then open `https://localhost:51592` (or `http://localhost:51593` per `src/Hywe.Web/Properties/launchSettings.json`).
+
+Contributions focused on `Hywe.Core`—such as constraint expressiveness, deterministic verification, downstream CAD/BIM export interop, and benchmarks—are especially welcome.
 
 ## Code of Conduct
 By contributing, you agree to abide by our [Code of Conduct](CODE_OF_CONDUCT.md).

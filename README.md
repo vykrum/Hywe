@@ -32,7 +32,7 @@ $$\text{Programmatic Intent} \longrightarrow \text{Relational Topology} \longrig
 3. **Deterministic Spatial Synthesis**: No random seeds, no hallucinated geometry. For a fixed engine version, identical canonical inputs always resolve into the exact same spatial configuration.
 
 > [!IMPORTANT]
-> **Operational Scope**: HYWE is strictly an exploratory computational spatial design environment, not a detailed building modeling platform or construction lifecycle suite. It operates exclusively at early-stage architectural programming, zoning, and volumetric massing.
+> **Operational Scope**: HYWE is an open-source research project and deterministic spatial compiler—not a commercial SaaS product, detailed building modeling (BIM) platform, or CAD replacement. It operates exclusively at early-stage architectural programming, zoning, and volumetric massing, with `Hywe.Core` serving as a standalone headless library and `hywe.in` as its browser sandbox.
 
 ---
 
@@ -124,9 +124,9 @@ HYWE's formal guarantees are codified in the [Canonical Conformance Specificatio
 
 ---
 
-## Downstream Application: HYWE Spatial Dataset
+## Downstream Application: HYWE Spatial Dataset & Benchmark
 
-HYWE provides an automated pipeline contributing to the open **[HYWE Spatial Dataset](https://huggingface.co/datasets/vykrum/hywe-spatial-dataset)** on Hugging Face:
+HYWE provides an automated pipeline contributing to the open **[HYWE Spatial Dataset](https://huggingface.co/datasets/vykrum/hywe-spatial-dataset)** on Hugging Face, while `Hywe.Core` serves as a deterministic verification harness for evaluating spatial reasoning and LLM-generated `.hyw` programs:
 
 $$\text{Design Intent} \longrightarrow \text{HYWE Syntax} \longrightarrow \text{24 Sequence Sweeps} \longrightarrow \text{Hynteract Ingestion} \longrightarrow \text{JSONL Spatial Corpus}$$
 
