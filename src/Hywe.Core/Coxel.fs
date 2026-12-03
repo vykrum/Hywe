@@ -524,86 +524,27 @@ module Coxel =
                                 let cellAv = normalizeAV elv cell
                                 let trimmed = donCxl.Hxls |> Array.filter (fun x -> normalizeAV elv x <> cellAv)
                                 let trimmedDonor = { donCxl with Hxls = trimmed }
-                                match not (Array.isEmpty trimmed) && isConnected sqn trimmedDonor with
-                                | true -> Some (defIdx, donIdx, cellAv, trimmedDonor)
+                                match not (Array.isEmpty trimmed) && not (defSet.Contains(cellAv)) && isConnected sqn trimmedDonor with
+                                | true ->
+                                    let updatedDef = { defCxl with Hxls = Array.append defCxl.Hxls [| cellAv |] }
+                                    match isConnected sqn updatedDef with
+                                    | true -> Some (defIdx, donIdx, updatedDef, trimmedDonor)
+                                    | false -> None
                                 | false -> None)))
 
                 match transfer with
                 | None -> cur
-                | Some (defIdx, donIdx, cellAv, trimmedDonor) ->
+                | Some (defIdx, donIdx, updatedDef, trimmedDonor) ->
                     let next =
                         cur
                         |> Array.mapi (fun i c ->
                             match i = defIdx, i = donIdx with
-                            | true, _ -> { c with Hxls = Array.append c.Hxls [| cellAv |] }
+                            | true, _ -> updatedDef
                             | _, true -> trimmedDonor
                             | _ -> c)
                     step next (stepsLeft - 1)
 
         step children (children.Length * 3)
-
-    let coxelChildren (sqn : Sqn) (elv : int) (bsCx : Cxl) (tre : (Prp*Prp*Prp)[]) (occ : Hxl[]) =
-        let cnt = (Array.length tre) - 1
-        let occSet = toFrozenAVSet elv occ
-        let desiredHostCount = int (prpVlu (let (_, c, _) = tre.[0] in c))
-        let desiredChildCounts = Array.tail tre |> Array.map (fun (_, c, _) -> max 1 (int (prpVlu c)))
-        let desiredChildrenTotal = desiredChildCounts |> Array.sum
-
-        let finalParentHxls, chHx = expandHostForChildren sqn elv bsCx cnt occ occSet
-        let initialHost = { bsCx with Hxls = finalParentHxls }
-
-        let hostExtra = max 0 (finalParentHxls.Length - desiredHostCount)
-        let preTargets = computeProportionalTargets desiredChildCounts (max cnt (desiredChildrenTotal - hostExtra))
-        let adjustedTre =
-            tre
-            |> Array.mapi (fun i (r, c, l) ->
-                match i = 0 with
-                | true -> (r, c, l)
-                | false -> (r, Count preTargets.[i - 1], l))
-
-        let chBs = selectChildSeeds sqn elv chHx cnt occSet
-        let ini = Array.map2 (fun a (b, c, d) -> a, b, c, d) chBs (Array.tail adjustedTre |> Array.take chBs.Length)
-        let cxc1 = coxel sqn elv ini occ
-        let updatedBsCx, repaired = repairMissingChildren sqn elv initialHost cxc1 adjustedTre occ occSet
-
-        let actualChildrenTotal = repaired |> Array.sumBy (fun c -> c.Hxls.Length)
-        let postTargets = computeProportionalTargets desiredChildCounts (max actualChildrenTotal (desiredChildrenTotal - hostExtra))
-
-        let rec pumpAndRebalance (cur: Cxl[]) (cyclesLeft: int) =
-            match cyclesLeft <= 0 with
-            | true -> cur
-            | false ->
-                let grownUnder = growToBranchBudget sqn elv occSet updatedBsCx cur postTargets false
-                let grownFull = growToBranchBudget sqn elv occSet updatedBsCx grownUnder postTargets true
-                let rebalanced = rebalanceSiblings sqn elv grownFull postTargets
-                let refilled = growToBranchBudget sqn elv occSet updatedBsCx rebalanced postTargets false
-                match refilled = cur with
-                | true -> refilled
-                | false -> pumpAndRebalance refilled (cyclesLeft - 1)
-
-        let balanced =
-            match repaired.Length = desiredChildCounts.Length with
-            | true -> pumpAndRebalance repaired 2
-            | false -> repaired
-
-        let chOc1 = 
-            Array.concat [|
-                occ
-                [| updatedBsCx.Base |]
-                updatedBsCx.Hxls
-                balanced |> Array.collect (fun cx -> Array.append [| cx.Base |] cx.Hxls)
-            |]
-            |> hxlUni 2
-
-        let finalCxc =
-            balanced |> Array.map (fun x -> 
-                let clusterOcc = hxlSet (Array.append chOc1 x.Hxls)
-                let h2 = hxlChkSet sqn elv clusterOcc x.Hxls
-                let baseCheck = hxlChkSet sqn elv clusterOcc [|x.Base|]
-                let b2 = match baseCheck with | [||] -> x.Base | _ -> baseCheck.[0]
-                { x with Hxls = h2; Base = b2 })
-
-        updatedBsCx, finalCxc, chOc1
 
     /// <summary>
     /// Ensures every Coxel in an array is unfragmented with contiguous hexels, keeping the largest
@@ -726,6 +667,81 @@ module Coxel =
 
             allOrphans |> Array.fold absorb keepMain
 
+    let coxelChildren (sqn : Sqn) (elv : int) (bsCx : Cxl) (tre : (Prp*Prp*Prp)[]) (occ : Hxl[]) =
+        let cnt = (Array.length tre) - 1
+        let occSet = toFrozenAVSet elv occ
+        let desiredHostCount = int (prpVlu (let (_, c, _) = tre.[0] in c))
+        let desiredChildCounts = Array.tail tre |> Array.map (fun (_, c, _) -> max 1 (int (prpVlu c)))
+        let desiredChildrenTotal = desiredChildCounts |> Array.sum
+
+        let finalParentHxls, chHx = expandHostForChildren sqn elv bsCx cnt occ occSet
+        let initialHost = { bsCx with Hxls = finalParentHxls }
+
+        let hostExtra = max 0 (finalParentHxls.Length - desiredHostCount)
+        let preTargets = computeProportionalTargets desiredChildCounts (max cnt (desiredChildrenTotal - hostExtra))
+        let adjustedTre =
+            tre
+            |> Array.mapi (fun i (r, c, l) ->
+                match i = 0 with
+                | true -> (r, c, l)
+                | false -> (r, Count preTargets.[i - 1], l))
+
+        let chBs = selectChildSeeds sqn elv chHx cnt occSet
+        let ini = Array.map2 (fun a (b, c, d) -> a, b, c, d) chBs (Array.tail adjustedTre |> Array.take chBs.Length)
+        let cxc1 = coxel sqn elv ini occ
+        let updatedBsCx, repaired = repairMissingChildren sqn elv initialHost cxc1 adjustedTre occ occSet
+
+        let actualChildrenTotal = repaired |> Array.sumBy (fun c -> c.Hxls.Length)
+        let postTargets = computeProportionalTargets desiredChildCounts (max actualChildrenTotal (desiredChildrenTotal - hostExtra))
+
+        let rec pumpAndRebalance (cur: Cxl[]) (cyclesLeft: int) =
+            match cyclesLeft <= 0 with
+            | true -> cur
+            | false ->
+                let grownUnder = growToBranchBudget sqn elv occSet updatedBsCx cur postTargets false
+                let grownFull = growToBranchBudget sqn elv occSet updatedBsCx grownUnder postTargets true
+                let rebalanced = rebalanceSiblings sqn elv grownFull postTargets
+                let refilled = growToBranchBudget sqn elv occSet updatedBsCx rebalanced postTargets false
+                match refilled = cur with
+                | true -> refilled
+                | false -> pumpAndRebalance refilled (cyclesLeft - 1)
+
+        let balanced =
+            match repaired.Length = desiredChildCounts.Length with
+            | true -> pumpAndRebalance repaired 2
+            | false -> repaired
+
+        let chOc1 = 
+            Array.concat [|
+                occ
+                [| updatedBsCx.Base |]
+                updatedBsCx.Hxls
+                balanced |> Array.collect (fun cx -> Array.append [| cx.Base |] cx.Hxls)
+            |]
+            |> hxlUni 2
+
+        let finalCxc =
+            balanced |> Array.map (fun x -> 
+                let clusterOcc = hxlSet (Array.append chOc1 x.Hxls)
+                let h2 = hxlChkSet sqn elv clusterOcc x.Hxls
+                let baseCheck = hxlChkSet sqn elv clusterOcc [|x.Base|]
+                let b2 = match baseCheck with | [||] -> x.Base | _ -> baseCheck.[0]
+                { x with Hxls = h2; Base = b2 })
+
+        let verifiedAll = ensureContiguous sqn (Array.append [| updatedBsCx |] finalCxc)
+        let verifiedHost = verifiedAll.[0]
+        let verifiedChildren = Array.tail verifiedAll
+        let verifiedOcc =
+            Array.concat [|
+                occ
+                [| verifiedHost.Base |]
+                verifiedHost.Hxls
+                verifiedChildren |> Array.collect (fun cx -> Array.append [| cx.Base |] cx.Hxls)
+            |]
+            |> hxlUni 2
+
+        verifiedHost, verifiedChildren, verifiedOcc
+
     /// <summary>
     /// Redistributes unclaimed boundary cells and cross-branch surpluses across all Coxels in a level
     /// so enclosed descendants can absorb available capacity while preserving cluster connectivity.
@@ -795,18 +811,22 @@ module Coxel =
                                             let cellAv = normalizeAV elv cell
                                             let trimmed = donCxl.Hxls |> Array.filter (fun x -> normalizeAV elv x <> cellAv)
                                             let trimmedDonor = { donCxl with Hxls = trimmed }
-                                            match not (Array.isEmpty trimmed) && isConnected sqn trimmedDonor with
-                                            | true -> Some (defIdx, donIdx, cellAv, trimmedDonor)
+                                            match not (Array.isEmpty trimmed) && not (defSet.Contains(cellAv)) && isConnected sqn trimmedDonor with
+                                            | true ->
+                                                let updatedDef = { defCxl with Hxls = Array.append defCxl.Hxls [| cellAv |] }
+                                                match isConnected sqn updatedDef with
+                                                | true -> Some (defIdx, donIdx, updatedDef, trimmedDonor)
+                                                | false -> None
                                             | false -> None)))
 
                             match transfer with
                             | None -> state
-                            | Some (defIdx, donIdx, cellAv, trimmedDonor) ->
+                            | Some (defIdx, donIdx, updatedDef, trimmedDonor) ->
                                 let next =
                                     state
                                     |> Array.mapi (fun i c ->
                                         match i = defIdx, i = donIdx with
-                                        | true, _ -> { c with Hxls = Array.append c.Hxls [| cellAv |] }
+                                        | true, _ -> updatedDef
                                         | _, true -> trimmedDonor
                                         | _ -> c)
                                 step next (stepsLeft - 1)

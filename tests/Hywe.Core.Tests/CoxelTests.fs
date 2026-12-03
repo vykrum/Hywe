@@ -109,6 +109,10 @@ module CoxelTests =
         let updatedHost, children, _ = Coxel.coxelChildren sqn 0 host branch occ
         Assert.Equal(3, children.Length)
         Assert.True(Coxel.isConnected sqn updatedHost)
+        let branchCoords =
+            Array.append [| updatedHost |] children
+            |> Array.collect (fun c -> Array.append [| c.Base |] c.Hxls |> Array.map Hexel.hxlCrd |> Array.distinct)
+        Assert.Equal(branchCoords.Length, (branchCoords |> Array.distinct).Length)
         children
         |> Array.iter (fun child ->
             Assert.NotEmpty(child.Hxls)
