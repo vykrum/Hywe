@@ -267,9 +267,61 @@ module Xyxel =
     /// | None -> ()
     /// </code>
     /// </example>
+    let private resolveBoundedEntry (ctx: LayoutContext) =
+        let isInside (x, y) =
+            Goxel.pointInPolygon (x, y) ctx.Boundary &&
+            not (ctx.Islands |> Array.exists (Goxel.pointInPolygon (x, y)))
+
+        let (fx, fy, _) = hxlCrd ctx.EntryFallback
+        match ctx.EntryAtr with
+        | "0" ->
+            match isInside (fx, fy) with
+            | true -> Some (ctx.EntryAtr, ctx.EntryFallback)
+            | false ->
+                let cx = (ctx.Boundary |> Array.sumBy fst) / max 1 ctx.Boundary.Length
+                let cy = (ctx.Boundary |> Array.sumBy snd) / max 1 ctx.Boundary.Length
+                let centroidCand = hxlVld ctx.Seq (AV(cx, cy, ctx.Elevation))
+                let (cvx, cvy, _) = hxlCrd centroidCand
+                match isInside (cvx, cvy) with
+                | true -> Some ("0", centroidCand)
+                | false ->
+                    let allVtx = Array.append ctx.Boundary (ctx.Islands |> Array.collect id)
+                    let minX = allVtx |> Array.minBy fst |> fst
+                    let maxX = allVtx |> Array.maxBy fst |> fst
+                    let minY = allVtx |> Array.minBy snd |> snd
+                    let maxY = allVtx |> Array.maxBy snd |> snd
+                    Array.allPairs [| minX .. maxX |] [| minY .. maxY |]
+                    |> Array.filter isInside
+                    |> Array.map (fun (x, y) -> hxlVld ctx.Seq (AV(x, y, ctx.Elevation)))
+                    |> Array.filter (fun h -> let (x, y, _) = hxlCrd h in isInside (x, y))
+                    |> Array.sortBy (fun h ->
+                        let (x, y, _) = hxlCrd h
+                        let dx = x - fx
+                        let dy = y - fy
+                        (dx * dx + dy * dy, x, y))
+                    |> Array.tryHead
+                    |> Option.map (fun h -> ("0", h))
+        | s ->
+            let (ex, ey) =
+                match s.Split ',' with
+                | [| Int x; Int y |] -> (x, y)
+                | _ -> (fx, fy)
+            match isInside (ex, ey) with
+            | true -> Some (ctx.EntryAtr, ctx.EntryFallback)
+            | false -> None
+
     let generateBaseCxl (ctx: LayoutContext) =
+        let hasBoundary = Goxel.polygonWithHolesArea ctx.Boundary ctx.Islands > 0L
+        let resolvedEntry =
+            match ctx.Parent.IsNone && hasBoundary with
+            | true -> resolveBoundedEntry ctx
+            | false -> Some (ctx.EntryAtr, ctx.EntryFallback)
+
+        match resolvedEntry with
+        | None -> None
+        | Some (entryAtr, entryFallback) ->
         let bndSet = 
-            match Goxel.polygonWithHolesArea ctx.Boundary ctx.Islands > 0L with
+            match hasBoundary with
             | true -> 
                 let allVtx = Array.append ctx.Boundary (ctx.Islands |> Array.collect id)
                 let minX = allVtx |> Array.minBy fst |> fst |> (fun x -> x - 30)
@@ -297,7 +349,7 @@ module Xyxel =
         match Array.tryHead flatEntries with
         | None -> None
         | Some (id, ct, lb) ->
-            let rootCxl, nextOcc = createBaseCoxel ctx.Seq ctx.Elevation ctx.EntryAtr ctx.EntryFallback id ct lb occ ctx.Parent
+            let rootCxl, nextOcc = createBaseCoxel ctx.Seq ctx.Elevation entryAtr entryFallback id ct lb occ ctx.Parent
             Some (rootCxl, nextOcc)
 
     /// <summary>
@@ -339,11 +391,13 @@ module Xyxel =
                     buildTree (Array.tail tre) nextAcc newOcc
                 | None -> buildTree (Array.tail tre) acc occ
 
-        let result =
+        let rawResult =
             let flatCount = ctx.ScaledTree |> Array.concat |> Array.length
             match flatCount < 2 with
             | true -> [| rootCxl |]
             | false -> buildTree ctx.ScaledTree [| rootCxl |] nextOcc
+
+        let result = redistributeLayout seq elv nextOcc rawResult
 
         let bounds =
             match Array.isEmpty ctx.Boundary with

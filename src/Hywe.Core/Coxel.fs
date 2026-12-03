@@ -172,55 +172,546 @@ module Coxel =
     /// let updatedParent, children, newOcc = Coxel.coxelChildren Hexel.Sqn.VRCWEE 0 parentCxl branch occ
     /// </code>
     /// </example>
+    let private normalizeAV elv h =
+        let (x, y, _) = hxlCrd h
+        AV(x, y, elv)
+
+    let private toAVSet elv (hxls: Hxl[]) =
+        hxls |> Array.map (normalizeAV elv) |> Set.ofArray
+
+    let private toFrozenAVSet elv (hxls: Hxl[]) =
+        System.Collections.Frozen.FrozenSet.ToFrozenSet(hxls |> Array.map (normalizeAV elv))
+
+    /// <summary>
+    /// Checks whether all cells of a Coxel (<c>Base</c> and <c>Hxls</c>) form a single connected component on the lattice.
+    /// </summary>
+    /// <param name="sqn">Traversal sequence defining lattice adjacency.</param>
+    /// <param name="cxl">The Coxel cluster to validate.</param>
+    /// <returns><c>true</c> if all cells in the Coxel are mutually reachable; otherwise <c>false</c>.</returns>
+    /// <example>
+    /// <code>
+    /// let sqn = Hexel.Sqn.VRCWEE
+    /// let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
+    /// let rooms = Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 8, Coxel.Label "Hall") |] [||]
+    /// let connected = Coxel.isConnected sqn rooms.[0]
+    /// </code>
+    /// </example>
+    let isConnected (sqn: Sqn) (cxl: Cxl) : bool =
+        let (_, _, elv) = hxlCrd cxl.Base
+        let all = Array.append [| cxl.Base |] cxl.Hxls |> Array.map (normalizeAV elv) |> Array.distinct
+        match all.Length <= 1 with
+        | true -> true
+        | false ->
+            let cellSet = toFrozenAVSet elv all
+            let rec bfs (frontier: Hxl[]) (visited: Set<Hxl>) =
+                match Array.isEmpty frontier with
+                | true -> visited.Count = cellSet.Count
+                | false ->
+                    let nextFrontier =
+                        frontier
+                        |> Array.collect (fun curr -> (adjacent sqn curr) |> Array.tail)
+                        |> Array.map (normalizeAV elv)
+                        |> Array.distinct
+                        |> Array.filter (fun n -> cellSet.Contains(n) && not (Set.contains n visited))
+                    let nextVisited = nextFrontier |> Array.fold (fun acc n -> Set.add n acc) visited
+                    bfs nextFrontier nextVisited
+
+            let start = normalizeAV elv cxl.Base
+            bfs [| start |] (Set.singleton start)
+
+    /// <summary>
+    /// Checks whether two Coxels share at least one adjacent lattice edge.
+    /// </summary>
+    /// <param name="sqn">Traversal sequence defining lattice adjacency.</param>
+    /// <param name="a">First Coxel cluster.</param>
+    /// <param name="b">Second Coxel cluster.</param>
+    /// <returns><c>true</c> if at least one cell in <paramref name="a"/> is adjacent to a cell in <paramref name="b"/>; otherwise <c>false</c>.</returns>
+    /// <example>
+    /// <code>
+    /// let sqn = Hexel.Sqn.VRCWEE
+    /// let s1 = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
+    /// let s2 = Hexel.Hxl.AV(2, 0, 0) |> Hexel.hxlVld sqn
+    /// let rooms = Coxel.coxel sqn 0 [| (s1, Coxel.Refid "1", Coxel.Count 4, Coxel.Label "A"); (s2, Coxel.Refid "2", Coxel.Count 4, Coxel.Label "B") |] [||]
+    /// let touching = Coxel.areAdjacent sqn rooms.[0] rooms.[1]
+    /// </code>
+    /// </example>
+    let areAdjacent (sqn: Sqn) (a: Cxl) (b: Cxl) : bool =
+        let (_, _, elv) = hxlCrd a.Base
+        let bSet = Array.append [| b.Base |] b.Hxls |> toFrozenAVSet elv
+        Array.append [| a.Base |] a.Hxls
+        |> Array.exists (fun h ->
+            (adjacent sqn (normalizeAV elv h))
+            |> Array.tail
+            |> Array.exists (fun n -> bSet.Contains(normalizeAV elv n)))
+
+    let private isBlocked (occSet: System.Collections.Frozen.FrozenSet<Hxl>) (localSet: Set<Hxl>) (h: Hxl) =
+        occSet.Contains(h) || Set.contains h localSet
+
+    let private openNeighborCount (sqn: Sqn) (elv: int) (occSet: System.Collections.Frozen.FrozenSet<Hxl>) (localSet: Set<Hxl>) (h: Hxl) =
+        let av = normalizeAV elv h
+        (adjacent sqn av)
+        |> Array.tail
+        |> Array.filter (fun n -> not (isBlocked occSet localSet (normalizeAV elv n)))
+        |> Array.length
+
+    let private viableHostCells (sqn: Sqn) (elv: int) (hostHxls: Hxl[]) (occSet: System.Collections.Frozen.FrozenSet<Hxl>) =
+        let localSet = toAVSet elv hostHxls
+        hostHxls
+        |> Array.filter (fun x -> AV(hxlCrd x) = x && openNeighborCount sqn elv occSet localSet x > 0)
+        |> Array.sortByDescending (fun x -> openNeighborCount sqn elv occSet localSet x)
+
+    let private expandHostForChildren (sqn: Sqn) (elv: int) (bsCx: Cxl) (needed: int) (occ: Hxl[]) (occSet: System.Collections.Frozen.FrozenSet<Hxl>) =
+        let initial =
+            match Array.isEmpty bsCx.Hxls with
+            | true -> [| normalizeAV elv bsCx.Base |]
+            | false -> bsCx.Hxls
+        let maxSteps = max 12 (needed * 4)
+
+        let rec grow (cur: Hxl[]) (stepsLeft: int) =
+            let viable = viableHostCells sqn elv cur occSet
+            match viable.Length >= needed || stepsLeft <= 0 with
+            | true ->
+                let checkedHxls = cur |> hxlChk sqn elv occ
+                checkedHxls, viableHostCells sqn elv checkedHxls occSet
+            | false ->
+                let curNorm = cur |> Array.map (normalizeAV elv)
+                let localSet = Set.ofArray curNorm
+
+                let candidates =
+                    curNorm
+                    |> Array.collect (fun h -> (adjacent sqn h) |> Array.tail)
+                    |> Array.map (normalizeAV elv)
+                    |> Array.distinct
+                    |> Array.filter (fun n -> not (isBlocked occSet localSet n))
+
+                match Array.isEmpty candidates with
+                | true ->
+                    let checkedHxls = cur |> hxlChk sqn elv occ
+                    checkedHxls, viableHostCells sqn elv checkedHxls occSet
+                | false ->
+                    let best = candidates |> Array.maxBy (openNeighborCount sqn elv occSet localSet)
+                    let nextCur = Array.append cur [| best |] |> hxlChk sqn elv occ
+                    grow nextCur (stepsLeft - 1)
+
+        grow initial maxSteps
+
+    let private selectChildSeeds (sqn: Sqn) (elv: int) (viableSeeds: Hxl[]) (needed: int) (occSet: System.Collections.Frozen.FrozenSet<Hxl>) =
+        match needed <= 0 || Array.isEmpty viableSeeds with
+        | true -> [||]
+        | false ->
+            match viableSeeds.Length <= needed with
+            | true -> viableSeeds
+            | false ->
+                let divs = viableSeeds.Length / needed
+                viableSeeds
+                |> Array.chunkBySize divs
+                |> Array.take needed
+                |> Array.map (fun chunk -> chunk |> Array.maxBy (openNeighborCount sqn elv occSet Set.empty))
+
+    let private repairMissingChildren (sqn: Sqn) (elv: int) (updatedHost: Cxl) (children: Cxl[]) (tre: (Prp*Prp*Prp)[]) (occ: Hxl[]) (occSet: System.Collections.Frozen.FrozenSet<Hxl>) =
+        let expected = Array.tail tre
+        let childValid (c: Cxl) = not (Array.isEmpty c.Hxls) && isConnected sqn c
+
+        let needsRepair =
+            expected
+            |> Array.exists (fun (r, _, _) ->
+                match children |> Array.tryFind (fun c -> c.Rfid = r) with
+                | Some c -> not (childValid c)
+                | None -> true)
+
+        match needsRepair with
+        | false -> updatedHost, children
+        | true ->
+            let tryReassignFromSibling (hostSet: Set<Hxl>) (current: Cxl[]) rfid count label =
+                current
+                |> Array.indexed
+                |> Array.filter (fun (_, c) -> c.Hxls.Length > 1)
+                |> Array.sortByDescending (fun (_, c) -> c.Hxls.Length)
+                |> Array.tryPick (fun (idx, donor) ->
+                    let donorBaseAv = normalizeAV elv donor.Base
+                    donor.Hxls
+                    |> Array.filter (fun h ->
+                        let hav = normalizeAV elv h
+                        hav <> donorBaseAv &&
+                        ((adjacent sqn hav) |> Array.tail |> Array.exists (fun n -> Set.contains (normalizeAV elv n) hostSet)))
+                    |> Array.tryPick (fun cell ->
+                        let cellAv = normalizeAV elv cell
+                        let trimmed = donor.Hxls |> Array.filter (fun x -> normalizeAV elv x <> cellAv)
+                        let trimmedDonor = { donor with Hxls = trimmed }
+                        match not (Array.isEmpty trimmed) && isConnected sqn trimmedDonor with
+                        | true ->
+                            let newChild = { Name = label; Rfid = rfid; Size = count; Seqn = sqn; Base = cellAv; Hxls = [| cellAv |] }
+                            Some (idx, trimmedDonor, newChild)
+                        | false -> None))
+
+            let tryCarveFromHost (host: Cxl) rfid count label =
+                match host.Hxls.Length > 1 with
+                | false -> None
+                | true ->
+                    let hostBaseAv = normalizeAV elv host.Base
+                    host.Hxls
+                    |> Array.filter (fun h -> normalizeAV elv h <> hostBaseAv)
+                    |> Array.rev
+                    |> Array.tryPick (fun cell ->
+                        let cellAv = normalizeAV elv cell
+                        let trimmed = host.Hxls |> Array.filter (fun x -> normalizeAV elv x <> cellAv)
+                        let trimmedHost = { host with Hxls = trimmed }
+                        match not (Array.isEmpty trimmed) && isConnected sqn trimmedHost with
+                        | true ->
+                            let newChild = { Name = label; Rfid = rfid; Size = count; Seqn = sqn; Base = cellAv; Hxls = [| cellAv |] }
+                            Some (trimmedHost, newChild)
+                        | false -> None)
+
+            let step (host: Cxl, current: Cxl[]) (rfid, count, label) =
+                match current |> Array.exists (fun c -> c.Rfid = rfid && childValid c) with
+                | true -> host, current
+                | false ->
+                    let hostCells = Array.append [| host.Base |] host.Hxls |> Array.map (normalizeAV elv)
+                    let hostSet = Set.ofArray hostCells
+                    let cleaned = current |> Array.filter (fun c -> c.Rfid <> rfid)
+                    let localClaimed =
+                        Array.append hostCells (cleaned |> Array.collect (fun c -> Array.append [| c.Base |] c.Hxls))
+                        |> toAVSet elv
+
+                    let openHostNbrs =
+                        hostCells
+                        |> Array.collect (fun h -> (adjacent sqn h) |> Array.tail)
+                        |> Array.map (normalizeAV elv)
+                        |> Array.distinct
+                        |> Array.filter (fun n -> not (isBlocked occSet localClaimed n))
+                        |> Array.sortByDescending (openNeighborCount sqn elv occSet localClaimed)
+
+                    match Array.tryHead openHostNbrs with
+                    | Some seed ->
+                        let claimed = Array.append occ (Set.toArray localClaimed) |> hxlUni 1
+                        let grown = coxel sqn elv [| seed, rfid, count, label |] claimed
+                        let newChild =
+                            match Array.tryHead grown with
+                            | Some c when not (Array.isEmpty c.Hxls) -> c
+                            | _ -> { Name = label; Rfid = rfid; Size = count; Seqn = sqn; Base = seed; Hxls = [| seed |] }
+                        host, Array.append cleaned [| newChild |]
+                    | None ->
+                        match tryReassignFromSibling hostSet cleaned rfid count label with
+                        | Some (donorIdx, trimmedDonor, newChild) ->
+                            let nextChildren =
+                                cleaned
+                                |> Array.mapi (fun i c -> match i = donorIdx with true -> trimmedDonor | false -> c)
+                                |> fun updated -> Array.append updated [| newChild |]
+                            host, nextChildren
+                        | None ->
+                            match tryCarveFromHost host rfid count label with
+                            | Some (trimmedHost, newChild) -> trimmedHost, Array.append cleaned [| newChild |]
+                            | None -> host, cleaned
+
+            expected |> Array.fold step (updatedHost, children |> Array.filter childValid)
+
+    let private computeProportionalTargets (desired: int[]) (totalBudget: int) =
+        let count = desired.Length
+        match count = 0 || totalBudget <= 0 with
+        | true -> desired
+        | false ->
+            let sumDesired = desired |> Array.sum |> max 1
+            let raw =
+                desired
+                |> Array.map (fun d -> max 1 (int (System.Math.Round(float d * float totalBudget / float sumDesired))))
+            let diff = totalBudget - Array.sum raw
+
+            let rec adjust (arr: int[]) (rem: int) =
+                match rem = 0 with
+                | true -> arr
+                | false ->
+                    match rem > 0 with
+                    | true ->
+                        let idx =
+                            arr
+                            |> Array.indexed
+                            |> Array.maxBy (fun (i, v) -> desired.[i] - v)
+                            |> fst
+                        let next = arr |> Array.mapi (fun i v -> match i = idx with true -> v + 1 | false -> v)
+                        adjust next (rem - 1)
+                    | false ->
+                        let candidates = arr |> Array.indexed |> Array.filter (fun (_, v) -> v > 1)
+                        match Array.isEmpty candidates with
+                        | true -> arr
+                        | false ->
+                            let idx = candidates |> Array.maxBy (fun (i, v) -> v - desired.[i]) |> fst
+                            let next = arr |> Array.mapi (fun i v -> match i = idx with true -> v - 1 | false -> v)
+                            adjust next (rem + 1)
+
+            adjust raw diff
+
+    let private growToBranchBudget (sqn: Sqn) (elv: int) (occSet: System.Collections.Frozen.FrozenSet<Hxl>) (host: Cxl) (children: Cxl[]) (targets: int[]) (allowOvergrow: bool) =
+        let hostSet = Array.append [| host.Base |] host.Hxls |> toAVSet elv
+        let totalBudget = Array.sum targets
+        let initialLocal =
+            children
+            |> Array.collect (fun c -> Array.append [| c.Base |] c.Hxls)
+            |> toAVSet elv
+            |> Set.union hostSet
+
+        let rec step (cur: Cxl[]) (localClaimed: Set<Hxl>) (stepsLeft: int) =
+            let curTotal = cur |> Array.sumBy (fun c -> c.Hxls.Length)
+            match stepsLeft <= 0 || (allowOvergrow && curTotal >= totalBudget) with
+            | true -> cur
+            | false ->
+                let eligible =
+                    cur
+                    |> Array.indexed
+                    |> Array.filter (fun (i, c) -> allowOvergrow || c.Hxls.Length < targets.[i])
+                    |> Array.sortByDescending (fun (i, c) -> targets.[i] - c.Hxls.Length)
+
+                let candidate =
+                    eligible
+                    |> Array.tryPick (fun (i, c) ->
+                        let cCells = Array.append [| c.Base |] c.Hxls |> Array.map (normalizeAV elv)
+                        let openNbr =
+                            cCells
+                            |> Array.collect (fun h -> (adjacent sqn h) |> Array.tail)
+                            |> Array.map (normalizeAV elv)
+                            |> Array.tryFind (fun n -> not (isBlocked occSet localClaimed n))
+                        openNbr |> Option.map (fun best -> i, best))
+
+                match candidate with
+                | None -> cur
+                | Some (idx, cell) ->
+                    let next =
+                        cur
+                        |> Array.mapi (fun i c ->
+                            match i = idx with
+                            | true -> { c with Hxls = Array.append c.Hxls [| cell |] }
+                            | false -> c)
+                    step next (Set.add cell localClaimed) (stepsLeft - 1)
+
+        let maxSteps =
+            match allowOvergrow with
+            | true -> max 0 (totalBudget - (children |> Array.sumBy (fun c -> c.Hxls.Length)))
+            | false ->
+                children
+                |> Array.mapi (fun i c -> max 0 (targets.[i] - c.Hxls.Length))
+                |> Array.sum
+        step children initialLocal maxSteps
+
+    let private rebalanceSiblings (sqn: Sqn) (elv: int) (children: Cxl[]) (targets: int[]) =
+        let rec step (cur: Cxl[]) (stepsLeft: int) =
+            match stepsLeft <= 0 with
+            | true -> cur
+            | false ->
+                let deficits =
+                    cur
+                    |> Array.indexed
+                    |> Array.filter (fun (i, c) -> c.Hxls.Length < targets.[i])
+                    |> Array.sortByDescending (fun (i, c) -> targets.[i] - c.Hxls.Length)
+
+                let donors =
+                    cur
+                    |> Array.indexed
+                    |> Array.filter (fun (j, c) -> c.Hxls.Length > targets.[j] && c.Hxls.Length > 1)
+                    |> Array.sortByDescending (fun (j, c) -> c.Hxls.Length - targets.[j])
+
+                let transfer =
+                    deficits
+                    |> Array.tryPick (fun (defIdx, defCxl) ->
+                        let defSet = Array.append [| defCxl.Base |] defCxl.Hxls |> toFrozenAVSet elv
+                        donors
+                        |> Array.tryPick (fun (donIdx, donCxl) ->
+                            let donBaseAv = normalizeAV elv donCxl.Base
+                            donCxl.Hxls
+                            |> Array.filter (fun h ->
+                                let hav = normalizeAV elv h
+                                hav <> donBaseAv &&
+                                ((adjacent sqn hav) |> Array.tail |> Array.exists (fun n -> defSet.Contains(normalizeAV elv n))))
+                            |> Array.tryPick (fun cell ->
+                                let cellAv = normalizeAV elv cell
+                                let trimmed = donCxl.Hxls |> Array.filter (fun x -> normalizeAV elv x <> cellAv)
+                                let trimmedDonor = { donCxl with Hxls = trimmed }
+                                match not (Array.isEmpty trimmed) && isConnected sqn trimmedDonor with
+                                | true -> Some (defIdx, donIdx, cellAv, trimmedDonor)
+                                | false -> None)))
+
+                match transfer with
+                | None -> cur
+                | Some (defIdx, donIdx, cellAv, trimmedDonor) ->
+                    let next =
+                        cur
+                        |> Array.mapi (fun i c ->
+                            match i = defIdx, i = donIdx with
+                            | true, _ -> { c with Hxls = Array.append c.Hxls [| cellAv |] }
+                            | _, true -> trimmedDonor
+                            | _ -> c)
+                    step next (stepsLeft - 1)
+
+        step children (children.Length * 3)
+
     let coxelChildren (sqn : Sqn) (elv : int) (bsCx : Cxl) (tre : (Prp*Prp*Prp)[]) (occ : Hxl[]) =
         let cnt = (Array.length tre) - 1
-        
-        let rec growParent (hxls: Hxl[]) =
-            let chHx = hxls |> Array.filter (fun x -> (AV(hxlCrd x))=x)
-            match chHx.Length >= cnt with
-            | true -> hxls, chHx
-            | false ->
-                let nextRing = 
-                    hxls 
-                    |> hxlUni 1 
-                    |> Array.collect (adjacent sqn)
-                    |> Array.distinct
-                    |> Array.except (Array.append occ hxls |> hxlUni 1)
-                
-                match nextRing.Length = 0 with
-                | true -> hxls, chHx
-                | false -> 
-                    let newHxls = Array.append hxls nextRing |> hxlChk sqn elv occ
-                    growParent newHxls
+        let occSet = toFrozenAVSet elv occ
+        let desiredHostCount = int (prpVlu (let (_, c, _) = tre.[0] in c))
+        let desiredChildCounts = Array.tail tre |> Array.map (fun (_, c, _) -> max 1 (int (prpVlu c)))
+        let desiredChildrenTotal = desiredChildCounts |> Array.sum
 
-        let finalParentHxls, chHx = growParent bsCx.Hxls
-        let updatedBsCx = { bsCx with Hxls = finalParentHxls }
-        
-        let chBs = 
-            match (Array.length chHx) >= cnt with 
-            | true -> 
-                let divs = match cnt > 0 with | true -> (Array.length chHx) / cnt | false -> 1
-                chHx |> Array.chunkBySize divs |> Array.map (fun chunk -> chunk.[chunk.Length / 2]) |> Array.take cnt
-            | false -> chHx
-                
-        let ini = Array.map2 (fun a (b, c, d) -> a, b, c, d) chBs (Array.tail tre |> Array.take chBs.Length)
+        let finalParentHxls, chHx = expandHostForChildren sqn elv bsCx cnt occ occSet
+        let initialHost = { bsCx with Hxls = finalParentHxls }
+
+        let hostExtra = max 0 (finalParentHxls.Length - desiredHostCount)
+        let preTargets = computeProportionalTargets desiredChildCounts (max cnt (desiredChildrenTotal - hostExtra))
+        let adjustedTre =
+            tre
+            |> Array.mapi (fun i (r, c, l) ->
+                match i = 0 with
+                | true -> (r, c, l)
+                | false -> (r, Count preTargets.[i - 1], l))
+
+        let chBs = selectChildSeeds sqn elv chHx cnt occSet
+        let ini = Array.map2 (fun a (b, c, d) -> a, b, c, d) chBs (Array.tail adjustedTre |> Array.take chBs.Length)
         let cxc1 = coxel sqn elv ini occ
-        
+        let updatedBsCx, repaired = repairMissingChildren sqn elv initialHost cxc1 adjustedTre occ occSet
+
+        let actualChildrenTotal = repaired |> Array.sumBy (fun c -> c.Hxls.Length)
+        let postTargets = computeProportionalTargets desiredChildCounts (max actualChildrenTotal (desiredChildrenTotal - hostExtra))
+
+        let rec pumpAndRebalance (cur: Cxl[]) (cyclesLeft: int) =
+            match cyclesLeft <= 0 with
+            | true -> cur
+            | false ->
+                let grownUnder = growToBranchBudget sqn elv occSet updatedBsCx cur postTargets false
+                let grownFull = growToBranchBudget sqn elv occSet updatedBsCx grownUnder postTargets true
+                let rebalanced = rebalanceSiblings sqn elv grownFull postTargets
+                let refilled = growToBranchBudget sqn elv occSet updatedBsCx rebalanced postTargets false
+                match refilled = cur with
+                | true -> refilled
+                | false -> pumpAndRebalance refilled (cyclesLeft - 1)
+
+        let balanced =
+            match repaired.Length = desiredChildCounts.Length with
+            | true -> pumpAndRebalance repaired 2
+            | false -> repaired
+
         let chOc1 = 
-            cxc1
+            balanced
             |> Array.collect (fun cx -> cx.Hxls)
             |> Array.append occ
             |> hxlUni 2
-        
+
         let finalCxc =
-            cxc1 |> Array.map (fun x -> 
+            balanced |> Array.map (fun x -> 
                 let clusterOcc = hxlSet (Array.append chOc1 x.Hxls)
                 let h2 = hxlChkSet sqn elv clusterOcc x.Hxls
                 let baseCheck = hxlChkSet sqn elv clusterOcc [|x.Base|]
                 let b2 = match baseCheck with | [||] -> x.Base | _ -> baseCheck.[0]
                 { x with Hxls = h2; Base = b2 })
-                
+
         updatedBsCx, finalCxc, chOc1
+
+    /// <summary>
+    /// Redistributes unclaimed boundary cells and cross-branch surpluses across all Coxels in a level
+    /// so enclosed descendants can absorb available capacity while preserving cluster connectivity.
+    /// </summary>
+    /// <param name="sqn">Traversal sequence defining lattice adjacency.</param>
+    /// <param name="elv">Elevation layer.</param>
+    /// <param name="occ">Occupied obstacle and boundary hexels.</param>
+    /// <param name="cxls">Synthesized Coxel clusters for the level.</param>
+    /// <returns>Updated array of connected Coxels with balanced cell allocations.</returns>
+    /// <example>
+    /// <code>
+    /// let sqn = Hexel.Sqn.VRCWEE
+    /// let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
+    /// let rooms = Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 10, Coxel.Label "Hall") |] [||]
+    /// let balanced = Coxel.redistributeLayout sqn 0 [||] rooms
+    /// </code>
+    /// </example>
+    let redistributeLayout (sqn: Sqn) (elv: int) (occ: Hxl[]) (cxls: Cxl[]) : Cxl[] =
+        match cxls.Length <= 1 with
+        | true -> cxls
+        | false ->
+            let targets = cxls |> Array.map (fun c -> max 1 (int (prpVlu c.Size)))
+            let totalTarget = Array.sum targets
+            let actualTotal = cxls |> Array.sumBy (fun c -> c.Hxls.Length)
+            match actualTotal >= totalTarget with
+            | true -> cxls
+            | false ->
+                let occSet = toFrozenAVSet elv occ
+                let hostStub = { Name = Label ""; Rfid = Refid ""; Size = Count 0; Seqn = sqn; Base = identity elv; Hxls = [||] }
+
+                let swallowFromNeighbors (cur: Cxl[]) (maxSteps: int) =
+                    let rec step (state: Cxl[]) (stepsLeft: int) =
+                        match stepsLeft <= 0 with
+                        | true -> state
+                        | false ->
+                            let orderedDeficits =
+                                state
+                                |> Array.indexed
+                                |> Array.filter (fun (i, c) -> c.Hxls.Length < targets.[i])
+                                |> Array.sortBy (fun (i, c) -> float c.Hxls.Length / float targets.[i])
+
+                            let orderedDonors =
+                                state
+                                |> Array.indexed
+                                |> Array.filter (fun (_, c) -> c.Hxls.Length > 1)
+                                |> Array.sortByDescending (fun (j, c) -> float c.Hxls.Length / float targets.[j])
+
+                            let transfer =
+                                orderedDeficits
+                                |> Array.tryPick (fun (defIdx, defCxl) ->
+                                    let la = defCxl.Hxls.Length
+                                    let ta = targets.[defIdx]
+                                    let defSet = Array.append [| defCxl.Base |] defCxl.Hxls |> toFrozenAVSet elv
+                                    orderedDonors
+                                    |> Array.filter (fun (donIdx, donCxl) ->
+                                        let lb = donCxl.Hxls.Length
+                                        let tb = targets.[donIdx]
+                                        donIdx <> defIdx && (lb - 1) * ta > (la + 1) * tb)
+                                    |> Array.tryPick (fun (donIdx, donCxl) ->
+                                        let donBaseAv = normalizeAV elv donCxl.Base
+                                        donCxl.Hxls
+                                        |> Array.filter (fun h ->
+                                            let hav = normalizeAV elv h
+                                            hav <> donBaseAv &&
+                                            ((adjacent sqn hav) |> Array.tail |> Array.exists (fun n -> defSet.Contains(normalizeAV elv n))))
+                                        |> Array.tryPick (fun cell ->
+                                            let cellAv = normalizeAV elv cell
+                                            let trimmed = donCxl.Hxls |> Array.filter (fun x -> normalizeAV elv x <> cellAv)
+                                            let trimmedDonor = { donCxl with Hxls = trimmed }
+                                            match not (Array.isEmpty trimmed) && isConnected sqn trimmedDonor with
+                                            | true -> Some (defIdx, donIdx, cellAv, trimmedDonor)
+                                            | false -> None)))
+
+                            match transfer with
+                            | None -> state
+                            | Some (defIdx, donIdx, cellAv, trimmedDonor) ->
+                                let next =
+                                    state
+                                    |> Array.mapi (fun i c ->
+                                        match i = defIdx, i = donIdx with
+                                        | true, _ -> { c with Hxls = Array.append c.Hxls [| cellAv |] }
+                                        | _, true -> trimmedDonor
+                                        | _ -> c)
+                                step next (stepsLeft - 1)
+                    step cur maxSteps
+
+                let rec cycle (cur: Cxl[]) (cyclesLeft: int) =
+                    match cyclesLeft <= 0 with
+                    | true -> cur
+                    | false ->
+                        let grownUnder = growToBranchBudget sqn elv occSet hostStub cur targets false
+                        let grownFull = growToBranchBudget sqn elv occSet hostStub grownUnder targets true
+                        let swallowed = swallowFromNeighbors grownFull (cur.Length * 6)
+                        match swallowed = cur with
+                        | true -> swallowed
+                        | false -> cycle swallowed (cyclesLeft - 1)
+
+                let final = cycle cxls 2
+                let allOcc =
+                    final
+                    |> Array.collect (fun cx -> cx.Hxls)
+                    |> Array.append occ
+                    |> hxlUni 2
+                final
+                |> Array.map (fun x ->
+                    let clusterOcc = hxlSet (Array.append allOcc x.Hxls)
+                    let h2 = hxlChkSet sqn elv clusterOcc x.Hxls
+                    let baseCheck = hxlChkSet sqn elv clusterOcc [| x.Base |]
+                    let b2 = match baseCheck with | [||] -> x.Base | _ -> baseCheck.[0]
+                    { x with Hxls = h2; Base = b2 })
 
     /// <summary>
     /// Creates the base/root Coxel for a layout, either initialized from entry point coordinates or inherited from a parent Coxel.
