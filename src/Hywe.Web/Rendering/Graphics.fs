@@ -23,20 +23,26 @@ type plgnPath = Template<
         opacity="${op}"
         >""">
 
+let pointsToSvg (pts: (float * float)[]) : string =
+    match pts.Length with
+    | 0 -> ""
+    | n ->
+        let sb = System.Text.StringBuilder(n * 16)
+        pts |> Array.iteri (fun i (x, y) ->
+            if i > 0 then sb.Append(',') |> ignore
+            sb.Append(x).Append(',').Append(y) |> ignore)
+        sb.ToString()
+
 let loopsToSvgPath (loops: (float * float)[][]) : string =
-    loops
-    |> Array.choose (fun pts ->
-        match pts.Length >= 3 with
-        | false -> None
-        | true ->
-            let cmds =
-                pts
-                |> Array.mapi (fun i (x, y) ->
-                    let prefix = match i = 0 with true -> "M" | false -> "L"
-                    $"{prefix}{x},{y}")
-                |> String.concat " "
-            Some (cmds + " Z"))
-    |> String.concat " "
+    let sb = System.Text.StringBuilder(loops.Length * 128)
+    loops |> Array.iter (fun pts ->
+        if pts.Length >= 3 then
+            if sb.Length > 0 then sb.Append(' ') |> ignore
+            pts |> Array.iteri (fun i (x, y) ->
+                if i = 0 then sb.Append('M') |> ignore else sb.Append(" L") |> ignore
+                sb.Append(x).Append(',').Append(y) |> ignore)
+            sb.Append(" Z") |> ignore)
+    sb.ToString()
 
 type svln = Template<
         """<line

@@ -161,16 +161,23 @@ module Mexel =
     /// </code>
     /// </example>
     let computeCompactness (cxls: Cxl[]) : float * int * int =
-        let allHxls = cxls |> Array.collect (fun c -> Array.append [| c.Base |] c.Hxls)
-        let occSet = hxlSet allHxls
-        let totalHexels = allHxls.Length
+        let occKeys = System.Collections.Generic.HashSet<int64>()
+        cxls |> Array.iter (fun c ->
+            occKeys.Add(packHxl c.Base) |> ignore
+            c.Hxls |> Array.iter (fun h -> occKeys.Add(packHxl h) |> ignore))
+        let totalHexels = occKeys.Count
         let sqn = match Array.tryHead cxls with Some c -> c.Seqn | None -> VRCCNE
+        let offsets = neighborOffsets sqn
         let totalPerimeter =
-            allHxls
-            |> Array.sumBy (fun h ->
-                adjacent sqn h
-                |> Array.filter (occSet.Contains >> not)
-                |> Array.length)
+            occKeys
+            |> Seq.sumBy (fun k ->
+                let x = unpackX k
+                let y = unpackY k
+                offsets
+                |> Array.sumBy (fun (dx, dy) ->
+                    match occKeys.Contains(packXY (x + dx) (y + dy)) with
+                    | true -> 0
+                    | false -> 1))
         let ci =
             match totalPerimeter with
             | 0 -> 0.0
