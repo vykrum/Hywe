@@ -4,6 +4,70 @@ All notable changes to the `Hywe.Core` NuGet package and engine are documented i
 
 ---
 
+## [2026.12.4] — 2026-12-04
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### 📦 Other Changes & Pull Requests
+* Update RELEASE_NOTES with 2026.11.24 changes by @vykrum in https://github.com/vykrum/Hywe/pull/479
+* docs(release): add 2026.11.24 release notes, bump version to 2026.11.… by @vykrum in https://github.com/vykrum/Hywe/pull/480
+* chore(release): 2026.11.24 by @github-actions[bot] in https://github.com/vykrum/Hywe/pull/481
+* docs: ensure fsdocs builds Hywe.Core before doc generation and enrich… by @vykrum in https://github.com/vykrum/Hywe/pull/482
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/483
+* ci: resolve invalid context access warnings in ReleaseToNuGet workflow by @vykrum in https://github.com/vykrum/Hywe/pull/484
+* docs: open XML API reference pages immediately from module links by @vykrum in https://github.com/vykrum/Hywe/pull/485
+* docs: make Overview page redirect to XML-generated Hywe.Core namespac… by @vykrum in https://github.com/vykrum/Hywe/pull/486
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/487
+* docs: use Zenodo Concept DOI 10.5281/zenodo.24472628 so badge and cit… by @vykrum in https://github.com/vykrum/Hywe/pull/488
+* feat: add API Reference icon to footer and link hywe.in/api across we… by @vykrum in https://github.com/vykrum/Hywe/pull/489
+* docs: add HYWE API Reference to README Documentation & Research Refer… by @vykrum in https://github.com/vykrum/Hywe/pull/490
+* docs: add article:author and article:published_time for LinkedIn meta… by @vykrum in https://github.com/vykrum/Hywe/pull/491
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/492
+* docs: mention local dotnet test and benchmark commands in CONTRIBUTIN… by @vykrum in https://github.com/vykrum/Hywe/pull/493
+* ci: merge ci.yml test gate into DeployToGitHubPages.yml by @vykrum in https://github.com/vykrum/Hywe/pull/494
+* docs: display api.hywe.in label in About modal and README by @vykrum in https://github.com/vykrum/Hywe/pull/495
+* ui: remove API icon link from footer bar by @vykrum in https://github.com/vykrum/Hywe/pull/496
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/497
+* ci: upgrade actions/checkout and actions/setup-dotnet to v5 for Node 24 by @vykrum in https://github.com/vykrum/Hywe/pull/498
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/499
+* chore: exclude fsproj/xml/props/svg from GitHub Linguist language bar by @vykrum in https://github.com/vykrum/Hywe/pull/500
+* docs: summarize .hyw syntax and link to Wiki Grammar spec on Overview by @vykrum in https://github.com/vykrum/Hywe/pull/501
+* docs: fix bold+code formatting in index.fsx for FSharp.Formatting by @vykrum in https://github.com/vykrum/Hywe/pull/502
+* chore: let authored JS/CSS/HTML count naturally in GitHub Linguist wh… by @vykrum in https://github.com/vykrum/Hywe/pull/503
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/504
+* Refactor perimeter extraction to 2x half-unit integers in Hywe.Core by @vykrum in https://github.com/vykrum/Hywe/pull/505
+* feat: add Voice + Text Describe input mode via Hynteract by @vykrum in https://github.com/vykrum/Hywe/pull/506
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/507
+* feat: add zero-LLM voice tree editing and AI Describe icon by @vykrum in https://github.com/vykrum/Hywe/pull/508
+* ui: improve Describe mode toolbar, active icon contrast, and Generate… by @vykrum in https://github.com/vykrum/Hywe/pull/509
+* feat: enable Describe mode across all browsers with Hynteract fallback by @vykrum in https://github.com/vykrum/Hywe/pull/510
+* ui: use astroid AI icon and vertical top-right tree toolbar by @vykrum in https://github.com/vykrum/Hywe/pull/511
+* refactor: extract declarative VoiceTreeVocabulary.fs for voice commands by @vykrum in https://github.com/vykrum/Hywe/pull/512
+* docs: update README, llms-full, and About modal for AI Describe and V… by @vykrum in https://github.com/vykrum/Hywe/pull/513
+* docs: clarify compiler-first, open-research, and benchmark direction by @vykrum in https://github.com/vykrum/Hywe/pull/514
+* feat(core): add deterministic host expansion, child repair, and globa… by @vykrum in https://github.com/vykrum/Hywe/pull/515
+* ci: trigger push workflow only on main to avoid duplicate PR runs by @vykrum in https://github.com/vykrum/Hywe/pull/516
+* fix(core): rescue boxed-in hosts during buildTree via redistributeLayout by @vykrum in https://github.com/vykrum/Hywe/pull/517
+* fix(core): enforce contiguous defragmentation and unique hexel ownership by @vykrum in https://github.com/vykrum/Hywe/pull/518
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/519
+* feat(core): consolidate layout metrics and add Space Syntax analysis by @vykrum in https://github.com/vykrum/Hywe/pull/520
+* refactor(core): extract Opxel from Coxel and rename Metrics to Mexel by @vykrum in https://github.com/vykrum/Hywe/pull/521
+* perf(core): use packed int64 keys in hot loops and support donut peri… by @vykrum in https://github.com/vykrum/Hywe/pull/522
+* docs: add Opxel and Mexel to fsdocs landing page by @vykrum in https://github.com/vykrum/Hywe/pull/523
+* docs,feat(core): align pipeline topology, add LayoutResult/CellCount,… by @vykrum in https://github.com/vykrum/Hywe/pull/524
+* docs: add Opxel and Mexel to fsdocs sidebar template by @vykrum in https://github.com/vykrum/Hywe/pull/525
+* docs: sync llms-full.txt with 9-module Hywe.Core pipeline by @vykrum in https://github.com/vykrum/Hywe/pull/526
+* perf(core): deduplicate hxlPgn and thread occKeys across Xyxel/Opxel/… by @vykrum in https://github.com/vykrum/Hywe/pull/527
+* test: rename MetricsTests to MexelTests, validate Opxel/Mexel XML exa… by @vykrum in https://github.com/vykrum/Hywe/pull/528
+
+## New Contributors
+* @github-actions[bot] made their first contribution in https://github.com/vykrum/Hywe/pull/481
+
+**Full Changelog**: https://github.com/vykrum/Hywe/compare/v2026.11.24...v2026.12.4
+
+---
+
 ## [2026.11.24] — 2026-11-24
 
 <!-- Release notes generated using configuration in .github/release.yml at v2026.11.24 -->
