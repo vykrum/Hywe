@@ -87,7 +87,10 @@ module Coxel =
     /// let rooms = Coxel.coxel Hexel.Sqn.VRCWEE 0 program [||]
     /// </code>
     /// </example>
-    let coxel (sqn : Sqn) (elv : int) (ini : (Hxl*Prp*Prp*Prp)[]) (occ : Hxl[]) = 
+    /// <summary>
+    /// Internal/high-performance variant of <see cref="coxel"/> accepting a pre-built <c>HashSet&lt;int64&gt;</c> of occupied keys.
+    /// </summary>
+    let coxelWithKeys (sqn : Sqn) (elv : int) (ini : (Hxl*Prp*Prp*Prp)[]) (occBaseKeys : System.Collections.Generic.HashSet<int64>) = 
         let offsets = neighborOffsets sqn
         let bas = ini |> Array.map (fun (h, _, p, _) -> h, int (prpVlu p))
         let szn = ini |> Array.map (fun (_, _, y, z) -> y, z)
@@ -100,7 +103,7 @@ module Coxel =
             list.Add(packHxl h, w)
             list)
         
-        let occKeys = hxlKeySet occ
+        let occKeys = System.Collections.Generic.HashSet<int64>(occBaseKeys)
         bas |> Array.iter (fun (h, _) -> occKeys.Add(packHxl h) |> ignore)
         let baseKeys = bas |> Array.map (fun (h, w) -> packHxl h, w)
         let invalidKey = packXY 0 0
@@ -155,7 +158,6 @@ module Coxel =
                 |> Array.filter (fun (_, z) -> z >= 0)
                 |> Array.map (fun (k, _) -> unpackAV elv k))
 
-        let occBaseKeys = hxlKeySet occ
         Array.map3 (fun (y, z) (h, r) (cluster: Hxl[]) ->
                 let clusterOcc = System.Collections.Generic.HashSet<int64>(occBaseKeys)
                 cluster |> Array.iter (fun c -> clusterOcc.Add(packHxl c) |> ignore)
@@ -175,6 +177,9 @@ module Coxel =
                         Base = head; Hxls = rest
                     }
             ) szn idn cls
+
+    let coxel (sqn : Sqn) (elv : int) (ini : (Hxl*Prp*Prp*Prp)[]) (occ : Hxl[]) = 
+        coxelWithKeys sqn elv ini (hxlKeySet occ)
 
     /// <summary>
     /// Generates child Coxels hierarchically grown around a parent Coxel host according to a branch specification.

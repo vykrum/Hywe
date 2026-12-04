@@ -122,18 +122,23 @@ module Opxel =
         |> Array.filter (fun x -> AV(hxlCrd x) = x && openNeighborCountKey offsets occSet localSet (packHxl x) > 0)
         |> Array.sortByDescending (fun x -> openNeighborCountKey offsets occSet localSet (packHxl x))
 
-    let private expandHostForChildren (sqn: Sqn) (offsets: (int * int)[]) (elv: int) (bsCx: Cxl) (needed: int) (occ: Hxl[]) (occSet: HashSet<int64>) =
+    let private expandHostForChildren (offsets: (int * int)[]) (elv: int) (bsCx: Cxl) (needed: int) (occSet: HashSet<int64>) =
         let initial =
             match Array.isEmpty bsCx.Hxls with
             | true -> [| unpackAV elv (packHxl bsCx.Base) |]
             | false -> bsCx.Hxls
         let maxSteps = max 12 (needed * 4)
 
+        let checkCur (cur: Hxl[]) =
+            let chkSet = HashSet<int64>(occSet)
+            cur |> Array.iter (fun h -> chkSet.Add(packHxl h) |> ignore)
+            hxlChkKeys offsets elv chkSet cur
+
         let rec grow (cur: Hxl[]) (stepsLeft: int) =
             let viable = viableHostCells offsets cur occSet
             match viable.Length >= needed || stepsLeft <= 0 with
             | true ->
-                let checkedHxls = cur |> hxlChk sqn elv occ
+                let checkedHxls = checkCur cur
                 checkedHxls, viableHostCells offsets checkedHxls occSet
             | false ->
                 let localSet = hxlKeySet cur
@@ -149,11 +154,11 @@ module Opxel =
 
                 match Array.isEmpty candidates with
                 | true ->
-                    let checkedHxls = cur |> hxlChk sqn elv occ
+                    let checkedHxls = checkCur cur
                     checkedHxls, viableHostCells offsets checkedHxls occSet
                 | false ->
                     let bestKey = candidates |> Array.maxBy (openNeighborCountKey offsets occSet localSet)
-                    let nextCur = Array.append cur [| unpackAV elv bestKey |] |> hxlChk sqn elv occ
+                    let nextCur = checkCur (Array.append cur [| unpackAV elv bestKey |])
                     grow nextCur (stepsLeft - 1)
 
         grow initial maxSteps
@@ -172,7 +177,7 @@ module Opxel =
                 |> Array.take needed
                 |> Array.map (fun chunk -> chunk |> Array.maxBy (fun h -> openNeighborCountKey offsets occSet emptyLocal (packHxl h)))
 
-    let private repairMissingChildren (sqn: Sqn) (offsets: (int * int)[]) (elv: int) (updatedHost: Cxl) (children: Cxl[]) (tre: (Prp*Prp*Prp)[]) (occ: Hxl[]) (occSet: HashSet<int64>) =
+    let private repairMissingChildren (sqn: Sqn) (offsets: (int * int)[]) (elv: int) (updatedHost: Cxl) (children: Cxl[]) (tre: (Prp*Prp*Prp)[]) (occSet: HashSet<int64>) =
         let expected = Array.tail tre
         let childValid (c: Cxl) = not (Array.isEmpty c.Hxls) && isConnected sqn c
 
@@ -255,9 +260,9 @@ module Opxel =
                     match Array.tryHead openHostNbrs with
                     | Some seedKey ->
                         let seed = unpackAV elv seedKey
-                        let claimedArr = localClaimed |> Seq.map (unpackAV elv) |> Seq.toArray
-                        let claimed = Array.append occ claimedArr |> hxlUni 1
-                        let grown = coxel sqn elv [| seed, rfid, count, label |] claimed
+                        let claimedKeys = HashSet<int64>(occSet)
+                        claimedKeys.UnionWith(localClaimed)
+                        let grown = coxelWithKeys sqn elv [| seed, rfid, count, label |] claimedKeys
                         let newChild =
                             match Array.tryHead grown with
                             | Some c when not (Array.isEmpty c.Hxls) -> c
@@ -635,33 +640,17 @@ module Opxel =
             allOrphans |> Array.fold absorb keepMain
 
     /// <summary>
-    /// Generates child Coxels hierarchically around a parent Coxel host with deterministic host expansion,
-    /// missing-child repair, proportional ledger rebalancing, and single-owner contiguity verification.
+    /// High-performance variant of <see cref="coxelChildren"/> that threads a caller-owned <c>HashSet&lt;int64&gt;</c>
+    /// of occupied keys in place, avoiding per-branch array deduplication and set reconstruction.
     /// </summary>
-    /// <param name="sqn">Traversal sequence.</param>
-    /// <param name="elv">Elevation layer.</param>
-    /// <param name="bsCx">Parent host Coxel.</param>
-    /// <param name="tre">Array of (RefId, Count, Label) specifications for the branch.</param>
-    /// <param name="occ">Already occupied hexels.</param>
-    /// <returns>Updated parent Coxel, generated child Coxels, and updated occupied hexels.</returns>
-    /// <example>
-    /// <code>
-    /// let sqn = Hexel.Sqn.VRCWEE
-    /// let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
-    /// let parentCxl = (Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 4, Coxel.Label "Living") |] [||]).[0]
-    /// let branch = [| (Coxel.Refid "1", Coxel.Count 4, Coxel.Label "Living"); (Coxel.Refid "1.1", Coxel.Count 2, Coxel.Label "Balcony") |]
-    /// let updatedParent, children, newOcc = Opxel.coxelChildren sqn 0 parentCxl branch [||]
-    /// </code>
-    /// </example>
-    let coxelChildren (sqn : Sqn) (elv : int) (bsCx : Cxl) (tre : (Prp*Prp*Prp)[]) (occ : Hxl[]) =
+    let coxelChildrenWithKeys (sqn : Sqn) (elv : int) (bsCx : Cxl) (tre : (Prp*Prp*Prp)[]) (occSet : HashSet<int64>) =
         let offsets = neighborOffsets sqn
         let cnt = (Array.length tre) - 1
-        let occSet = hxlKeySet occ
         let desiredHostCount = int (prpVlu (let (_, c, _) = tre.[0] in c))
         let desiredChildCounts = Array.tail tre |> Array.map (fun (_, c, _) -> max 1 (int (prpVlu c)))
         let desiredChildrenTotal = desiredChildCounts |> Array.sum
 
-        let finalParentHxls, chHx = expandHostForChildren sqn offsets elv bsCx cnt occ occSet
+        let finalParentHxls, chHx = expandHostForChildren offsets elv bsCx cnt occSet
         let initialHost = { bsCx with Hxls = finalParentHxls }
 
         let hostExtra = max 0 (finalParentHxls.Length - desiredHostCount)
@@ -675,8 +664,8 @@ module Opxel =
 
         let chBs = selectChildSeeds offsets chHx cnt occSet
         let ini = Array.map2 (fun a (b, c, d) -> a, b, c, d) chBs (Array.tail adjustedTre |> Array.take chBs.Length)
-        let cxc1 = coxel sqn elv ini occ
-        let updatedBsCx, repaired = repairMissingChildren sqn offsets elv initialHost cxc1 adjustedTre occ occSet
+        let cxc1 = coxelWithKeys sqn elv ini occSet
+        let updatedBsCx, repaired = repairMissingChildren sqn offsets elv initialHost cxc1 adjustedTre occSet
 
         let actualChildrenTotal = repaired |> Array.sumBy (fun c -> c.Hxls.Length)
         let postTargets = computeProportionalTargets desiredChildCounts (max actualChildrenTotal (desiredChildrenTotal - hostExtra))
@@ -713,24 +702,53 @@ module Opxel =
                     | true -> pumpAndRebalance repaired 2
                     | false -> repaired
 
-                let chOcSet =
-                    Array.concat [|
-                        occ
-                        [| updatedBsCx.Base |]
-                        updatedBsCx.Hxls
-                        balanced |> Array.collect (fun cx -> Array.append [| cx.Base |] cx.Hxls)
-                    |]
-                    |> hxlSet
+                let chOcKeys = HashSet<int64>(occSet)
+                chOcKeys.Add(packHxl updatedBsCx.Base) |> ignore
+                updatedBsCx.Hxls |> Array.iter (fun h -> chOcKeys.Add(packHxl h) |> ignore)
+                balanced |> Array.iter (fun cx ->
+                    chOcKeys.Add(packHxl cx.Base) |> ignore
+                    cx.Hxls |> Array.iter (fun h -> chOcKeys.Add(packHxl h) |> ignore))
 
                 let finalCxc =
                     balanced |> Array.map (fun x -> 
-                        let h2 = hxlChkSet sqn elv chOcSet x.Hxls
-                        let baseCheck = hxlChkSet sqn elv chOcSet [|x.Base|]
+                        let h2 = hxlChkKeys offsets elv chOcKeys x.Hxls
+                        let baseCheck = hxlChkKeys offsets elv chOcKeys [|x.Base|]
                         let b2 = match baseCheck with | [||] -> x.Base | _ -> baseCheck.[0]
                         { x with Hxls = h2; Base = b2 })
 
                 let verifiedAll = ensureContiguous sqn (Array.append [| updatedBsCx |] finalCxc)
                 verifiedAll.[0], Array.tail verifiedAll
+
+        occSet.Add(packHxl verifiedHost.Base) |> ignore
+        verifiedHost.Hxls |> Array.iter (fun h -> occSet.Add(packHxl h) |> ignore)
+        verifiedChildren |> Array.iter (fun cx ->
+            occSet.Add(packHxl cx.Base) |> ignore
+            cx.Hxls |> Array.iter (fun h -> occSet.Add(packHxl h) |> ignore))
+
+        verifiedHost, verifiedChildren
+
+    /// <summary>
+    /// Generates child Coxels hierarchically around a parent Coxel host with deterministic host expansion,
+    /// missing-child repair, proportional ledger rebalancing, and single-owner contiguity verification.
+    /// </summary>
+    /// <param name="sqn">Traversal sequence.</param>
+    /// <param name="elv">Elevation layer.</param>
+    /// <param name="bsCx">Parent host Coxel.</param>
+    /// <param name="tre">Array of (RefId, Count, Label) specifications for the branch.</param>
+    /// <param name="occ">Already occupied hexels.</param>
+    /// <returns>Updated parent Coxel, generated child Coxels, and updated occupied hexels.</returns>
+    /// <example>
+    /// <code>
+    /// let sqn = Hexel.Sqn.VRCWEE
+    /// let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
+    /// let parentCxl = (Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 4, Coxel.Label "Living") |] [||]).[0]
+    /// let branch = [| (Coxel.Refid "1", Coxel.Count 4, Coxel.Label "Living"); (Coxel.Refid "1.1", Coxel.Count 2, Coxel.Label "Balcony") |]
+    /// let updatedParent, children, newOcc = Opxel.coxelChildren sqn 0 parentCxl branch [||]
+    /// </code>
+    /// </example>
+    let coxelChildren (sqn : Sqn) (elv : int) (bsCx : Cxl) (tre : (Prp*Prp*Prp)[]) (occ : Hxl[]) =
+        let occSet = hxlKeySet occ
+        let verifiedHost, verifiedChildren = coxelChildrenWithKeys sqn elv bsCx tre occSet
         let verifiedOcc =
             Array.concat [|
                 occ
@@ -739,8 +757,41 @@ module Opxel =
                 verifiedChildren |> Array.collect (fun cx -> Array.append [| cx.Base |] cx.Hxls)
             |]
             |> hxlUni 2
-
         verifiedHost, verifiedChildren, verifiedOcc
+
+    /// <summary>
+    /// High-performance variant of <see cref="redistributeLayout"/> accepting a pre-built <c>HashSet&lt;int64&gt;</c>
+    /// of obstacle/boundary keys.
+    /// </summary>
+    let redistributeLayoutWithKeys (sqn: Sqn) (elv: int) (occSet: HashSet<int64>) (cxls: Cxl[]) : Cxl[] =
+        match cxls.Length <= 1 with
+        | true -> cxls
+        | false ->
+            let targets = cxls |> Array.map (fun c -> max 1 (int (prpVlu c.Size)))
+            let totalTarget = Array.sum targets
+            let actualTotal = cxls |> Array.sumBy (fun c -> c.Hxls.Length)
+            match actualTotal >= totalTarget with
+            | true -> cxls
+            | false ->
+                let offsets = neighborOffsets sqn
+                let emptyHost = HashSet<int64>()
+                let ledger = ledgerOfCxls occSet cxls
+                growLedgerToBudget offsets emptyHost ledger targets false
+                growLedgerToBudget offsets emptyHost ledger targets true
+                rebalanceLedger offsets ledger targets true cxls.Length
+                let final = ledgerToCxls elv cxls ledger
+                let allOccKeys = HashSet<int64>(occSet)
+                final |> Array.iter (fun cx -> cx.Hxls |> Array.iter (fun h -> allOccKeys.Add(packHxl h) |> ignore))
+                let normalized =
+                    final
+                    |> Array.map (fun x ->
+                        let h2 = hxlChkKeys offsets elv allOccKeys x.Hxls
+                        let baseCheck = hxlChkKeys offsets elv allOccKeys [| x.Base |]
+                        let b2 = match baseCheck with | [||] -> x.Base | _ -> baseCheck.[0]
+                        { x with Hxls = h2; Base = b2 })
+                match Array.forall (isConnected sqn) normalized with
+                | true -> normalized
+                | false -> ensureContiguous sqn normalized
 
     /// <summary>
     /// Redistributes unclaimed boundary cells and cross-branch surpluses across all Coxels in a level
@@ -760,35 +811,4 @@ module Opxel =
     /// </code>
     /// </example>
     let redistributeLayout (sqn: Sqn) (elv: int) (occ: Hxl[]) (cxls: Cxl[]) : Cxl[] =
-        match cxls.Length <= 1 with
-        | true -> cxls
-        | false ->
-            let targets = cxls |> Array.map (fun c -> max 1 (int (prpVlu c.Size)))
-            let totalTarget = Array.sum targets
-            let actualTotal = cxls |> Array.sumBy (fun c -> c.Hxls.Length)
-            match actualTotal >= totalTarget with
-            | true -> cxls
-            | false ->
-                let offsets = neighborOffsets sqn
-                let occSet = hxlKeySet occ
-                let emptyHost = HashSet<int64>()
-                let ledger = ledgerOfCxls occSet cxls
-                growLedgerToBudget offsets emptyHost ledger targets false
-                growLedgerToBudget offsets emptyHost ledger targets true
-                rebalanceLedger offsets ledger targets true cxls.Length
-                let final = ledgerToCxls elv cxls ledger
-                let allOccSet =
-                    final
-                    |> Array.collect (fun cx -> cx.Hxls)
-                    |> Array.append occ
-                    |> hxlSet
-                let normalized =
-                    final
-                    |> Array.map (fun x ->
-                        let h2 = hxlChkSet sqn elv allOccSet x.Hxls
-                        let baseCheck = hxlChkSet sqn elv allOccSet [| x.Base |]
-                        let b2 = match baseCheck with | [||] -> x.Base | _ -> baseCheck.[0]
-                        { x with Hxls = h2; Base = b2 })
-                match Array.forall (isConnected sqn) normalized with
-                | true -> normalized
-                | false -> ensureContiguous sqn normalized
+        redistributeLayoutWithKeys sqn elv (hxlKeySet occ) cxls
