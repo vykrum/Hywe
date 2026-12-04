@@ -386,13 +386,13 @@ module Xyxel =
                 match acc |> Array.tryFindIndex (fun x -> x.Rfid = parentId) with
                 | Some idx ->
                     let host = acc.[idx]
-                    let updatedHost, newCxls, newOcc = coxelChildren seq elv host group occ
+                    let updatedHost, newCxls, newOcc = Opxel.coxelChildren seq elv host group occ
                     let expectedChildren = group.Length - 1
                     let finalHost, finalNewCxls, finalOcc, finalAcc =
                         match newCxls.Length < expectedChildren && acc.Length > 1 with
                         | false -> updatedHost, newCxls, newOcc, acc
                         | true ->
-                            let boostedAcc = redistributeLayout seq elv occ acc
+                            let boostedAcc = Opxel.redistributeLayout seq elv occ acc
                             let boostedHost = boostedAcc.[idx]
                             let boostedOcc =
                                 boostedAcc
@@ -400,7 +400,7 @@ module Xyxel =
                                 |> Array.concat
                                 |> Array.append occ
                                 |> hxlUni 2
-                            let uh, nc, no = coxelChildren seq elv boostedHost group boostedOcc
+                            let uh, nc, no = Opxel.coxelChildren seq elv boostedHost group boostedOcc
                             uh, nc, no, boostedAcc
                     let nextAcc = Array.append (finalAcc |> Array.mapi (fun i cx -> match i = idx with true -> finalHost | false -> cx)) finalNewCxls
                     buildTree (Array.tail tre) nextAcc finalOcc
@@ -412,7 +412,7 @@ module Xyxel =
             | true -> [| rootCxl |]
             | false -> buildTree ctx.ScaledTree [| rootCxl |] nextOcc
 
-        let result = redistributeLayout seq elv nextOcc rawResult
+        let result = Opxel.redistributeLayout seq elv nextOcc rawResult
 
         let bounds =
             match Array.isEmpty ctx.Boundary with

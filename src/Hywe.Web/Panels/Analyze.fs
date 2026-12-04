@@ -8,20 +8,20 @@ open ModelTypes
 // --- UI MAPPING HELPERS ---
 
 let getAspectBadge (cxl: Cxl) =
-    let aspect = Metrics.roomAspect cxl
+    let aspect = Mexel.roomAspect cxl
     let label, bg, clr =
-        match Metrics.classifyProportion cxl with
-        | Metrics.Unplaced -> "Unplaced", "#fef2f2", "#dc2626"
-        | Metrics.Compact -> "Compact", "#ecfdf5", "#047857"
-        | Metrics.Proportionate -> "Proportionate", "#f1f5f9", "#334155"
-        | Metrics.Elongated -> "Elongated", "#fff7ed", "#c2410c"
+        match Mexel.classifyProportion cxl with
+        | Mexel.Unplaced -> "Unplaced", "#fef2f2", "#dc2626"
+        | Mexel.Compact -> "Compact", "#ecfdf5", "#047857"
+        | Mexel.Proportionate -> "Proportionate", "#f1f5f9", "#334155"
+        | Mexel.Elongated -> "Elongated", "#fff7ed", "#c2410c"
     aspect, label, bg, clr
 
-let getCompactnessStyle (rating: Metrics.CompactnessRating) =
+let getCompactnessStyle (rating: Mexel.CompactnessRating) =
     match rating with
-    | Metrics.CompactForm -> "Compact", "#ecfdf5", "#047857"
-    | Metrics.BalancedForm -> "Balanced", "#f1f5f9", "#334155"
-    | Metrics.SprawledForm -> "Sprawled", "#fff7ed", "#c2410c"
+    | Mexel.CompactForm -> "Compact", "#ecfdf5", "#047857"
+    | Mexel.BalancedForm -> "Balanced", "#f1f5f9", "#334155"
+    | Mexel.SprawledForm -> "Sprawled", "#fff7ed", "#c2410c"
 
 let getOrientationLabel (solarVal: float option) (avl: int) =
     if avl <= 0 then "Internal", "#f2f2f2", "#888888"
@@ -209,7 +209,7 @@ let viewAdjacencyTable (sqnName: string) (names: string[]) (colors: string[]) (m
             }
         }
 
-let renderSpaceSyntaxRow (room: Metrics.RoomSpaceSyntax) (clr: string) =
+let renderSpaceSyntaxRow (room: Mexel.RoomSpaceSyntax) (clr: string) =
     let depthStr = if room.StepDepth < 0 then "Isolated" else sprintf "%d" room.StepDepth
     let btwClr =
         if room.Betweenness >= 0.35 then "#c2410c"
@@ -227,7 +227,7 @@ let renderSpaceSyntaxRow (room: Metrics.RoomSpaceSyntax) (clr: string) =
     }
 
 let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (cxClr1: string[]) (cxlAvl: int[]) (solarVals: float[] option) (cxAdj1: string[] * bool[][]) (ratio: float) (elv: int) (isCoordsVisible: bool) (_useMapBase: bool) =
-    let metrics = Metrics.analyzeLayout cxCxl1 cxlAvl elv
+    let metrics = Mexel.analyzeLayout cxCxl1 cxlAvl elv
     let totalReq = metrics.ConfigScore.TotalRequiredArea
     let totalAch = metrics.ConfigScore.TotalAchievedArea
     let totalOpen = cxlAvl |> Array.sumBy float

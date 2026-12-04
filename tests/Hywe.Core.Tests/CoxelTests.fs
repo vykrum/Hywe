@@ -79,14 +79,14 @@ module CoxelTests =
             (Coxel.Refid "1.3", Coxel.Count 4, Coxel.Label "Study")
         |]
 
-        let updatedHost, children, _ = Coxel.coxelChildren sqn 0 singleCellHost branch [||]
+        let updatedHost, children, _ = Opxel.coxelChildren sqn 0 singleCellHost branch [||]
         Assert.Equal(3, children.Length)
-        Assert.True(Coxel.isConnected sqn updatedHost)
+        Assert.True(Opxel.isConnected sqn updatedHost)
         children
         |> Array.iter (fun child ->
             Assert.NotEmpty(child.Hxls)
-            Assert.True(Coxel.isConnected sqn child)
-            Assert.True(Coxel.areAdjacent sqn updatedHost child))
+            Assert.True(Opxel.isConnected sqn child)
+            Assert.True(Opxel.areAdjacent sqn updatedHost child))
 
     [<Fact>]
     let ``coxelChildren preserves all children and connectivity when host is cornered by obstacles`` () =
@@ -106,9 +106,9 @@ module CoxelTests =
             (Coxel.Refid "1.3", Coxel.Count 5, Coxel.Label "C")
         |]
 
-        let updatedHost, children, _ = Coxel.coxelChildren sqn 0 host branch occ
+        let updatedHost, children, _ = Opxel.coxelChildren sqn 0 host branch occ
         Assert.Equal(3, children.Length)
-        Assert.True(Coxel.isConnected sqn updatedHost)
+        Assert.True(Opxel.isConnected sqn updatedHost)
         let branchCoords =
             Array.append [| updatedHost |] children
             |> Array.collect (fun c -> Array.append [| c.Base |] c.Hxls |> Array.map Hexel.hxlCrd |> Array.distinct)
@@ -116,8 +116,8 @@ module CoxelTests =
         children
         |> Array.iter (fun child ->
             Assert.NotEmpty(child.Hxls)
-            Assert.True(Coxel.isConnected sqn child)
-            Assert.True(Coxel.areAdjacent sqn updatedHost child))
+            Assert.True(Opxel.isConnected sqn child)
+            Assert.True(Opxel.areAdjacent sqn updatedHost child))
 
     [<Fact>]
     let ``Xyxel generateBaseCxl rejects entry point outside boundary`` () =
@@ -149,7 +149,7 @@ module CoxelTests =
         rooms
         |> Array.iter (fun r ->
             Assert.NotEmpty(r.Hxls)
-            Assert.True(Coxel.isConnected r.Seqn r))
+            Assert.True(Opxel.isConnected r.Seqn r))
 
     [<Fact>]
     let ``generateMultiLevelLayout places all 15 rooms including deep enclosed Bath-2`` () =
@@ -161,7 +161,7 @@ module CoxelTests =
         rooms
         |> Array.iter (fun r ->
             Assert.NotEmpty(r.Hxls)
-            Assert.True(Coxel.isConnected r.Seqn r))
+            Assert.True(Opxel.isConnected r.Seqn r))
 
     [<Fact>]
     let ``ensureContiguous defragments split coxel and preserves single connected clusters`` () =
@@ -179,7 +179,7 @@ module CoxelTests =
             Hxls = [| c1; c2; c3; detached |]
         }
 
-        Assert.False(Coxel.isConnected sqn fragmented)
-        let fixedCxls = Coxel.ensureContiguous sqn [| fragmented |]
-        Assert.True(Coxel.isConnected sqn fixedCxls.[0])
+        Assert.False(Opxel.isConnected sqn fragmented)
+        let fixedCxls = Opxel.ensureContiguous sqn [| fragmented |]
+        Assert.True(Opxel.isConnected sqn fixedCxls.[0])
         Assert.Equal(3, fixedCxls.[0].Hxls.Length)

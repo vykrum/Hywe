@@ -269,9 +269,9 @@ type BenchmarkRunner() =
                 parsedOperators
                 |> Array.map (fun (opName, sqn) ->
                     let layout = runCompilation tree sqn
-                    let compactnessCI, _, perimeter = Hywe.Core.Metrics.computeCompactness layout
+                    let compactnessCI, _, perimeter = Hywe.Core.Mexel.computeCompactness layout
                     let _, matrix = cxlAdj layout
-                    let _, _, deltaJ = Hywe.Core.Metrics.computeJaccardDelta layout matrix
+                    let _, _, deltaJ = Hywe.Core.Mexel.computeJaccardDelta layout matrix
 
                     GC.Collect()
                     sprintf "| %s | %s | %d | %.3f | %.2f | %d | %.3f | 0.0%% |" 
