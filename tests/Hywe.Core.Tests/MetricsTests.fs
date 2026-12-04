@@ -11,12 +11,12 @@ module MetricsTests =
         let sqn = Hexel.Sqn.VRCWEE
         let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
         let rooms = Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 10, Coxel.Label "Hall") |] [||]
-        let ci, totalHxls, totalPerim = Metrics.computeCompactness rooms
+        let ci, totalHxls, totalPerim = Mexel.computeCompactness rooms
         Assert.True(ci > 0.0)
         Assert.True(totalHxls >= 10)
         Assert.True(totalPerim > 0)
-        let prop = Metrics.classifyProportion rooms.[0]
-        Assert.NotEqual(Metrics.Unplaced, prop)
+        let prop = Mexel.classifyProportion rooms.[0]
+        Assert.NotEqual(Mexel.Unplaced, prop)
 
     [<Fact>]
     let ``computeSpaceSyntax identifies middle bottleneck room in linear chain`` () =
@@ -30,7 +30,7 @@ module MetricsTests =
             { Name = Coxel.Label "C"; Rfid = Coxel.Refid "1.1.1"; Size = Coxel.Count 1; Seqn = sqn; Base = c; Hxls = [| c |] }
         |]
 
-        let syntax = Metrics.computeSpaceSyntax chain
+        let syntax = Mexel.computeSpaceSyntax chain
         Assert.Equal(3, syntax.Rooms.Length)
         Assert.Equal(0, syntax.Rooms.[0].StepDepth)
         Assert.Equal(1, syntax.Rooms.[1].StepDepth)
@@ -47,7 +47,7 @@ module MetricsTests =
         let spec = "L0(Q=VRCCEE/L=0/W=30/H=30/X=0/E=0/B=0/O=0,0,30,0,30,30,0,30/I=/T=3)(1/12/Foyer)(1.1/12/Living)(1.1.1/18/Dining)(1.1.1.1/15/Kitchen)(1.1.1.1.1/6/Utility)(1.1.1.2/14/Bed-1)(1.1.1.2.1/8/Bath-1)(1.1.1.3/18/Bed-2)(1.1.1.3.1/10/Closet-2)(1.1.1.3.1.1/10/Bath-2)(1.1.1.4/18/Bed-3)(1.1.1.4.1/10/Bath-3)(1.1.1.4.2/11/Closet-3)(1.1.2/12/Staircase)(1.2/12/Study)"
         let rooms, _, _, _ = Zaxel.generateMultiLevelLayout spec "0,0" [||] None None None
         let exposures = Coxel.cxlExp rooms Hexel.Sqn.VRCCEE 0
-        let metrics = Metrics.analyzeLayout rooms exposures 0
+        let metrics = Mexel.analyzeLayout rooms exposures 0
         Assert.True(metrics.ConfigScore.AllSpacesCreated)
         Assert.Equal(15, metrics.TotalRooms)
         Assert.Equal(15, metrics.SpaceSyntax.Rooms.Length)

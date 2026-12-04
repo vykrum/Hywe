@@ -1,10 +1,11 @@
 namespace Hywe.Core
 
 /// <summary>
-/// Quantitative spatial evaluation, configuration scoring, and Space Syntax graph metrics
-/// for compiled <see cref="Coxel.Cxl"/> layouts.
+/// Mexel (Metrics Hexel / Quantitative Spatial Evaluation)
+/// Named as a spinoff on Metrics, Mexel provides quantitative spatial evaluation,
+/// configuration scoring, and Space Syntax graph metrics for compiled <see cref="Coxel.Cxl"/> layouts.
 /// </summary>
-module Metrics =
+module Mexel =
     open System
     open Hexel
     open Coxel
@@ -109,7 +110,7 @@ module Metrics =
     /// let sqn = Hexel.Sqn.VRCWEE
     /// let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
     /// let rooms = Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 8, Coxel.Label "Hall") |] [||]
-    /// let aspect = Metrics.roomAspect rooms.[0]
+    /// let aspect = Mexel.roomAspect rooms.[0]
     /// </code>
     /// </example>
     let roomAspect (cxl: Cxl) : float =
@@ -132,7 +133,7 @@ module Metrics =
     /// let sqn = Hexel.Sqn.VRCWEE
     /// let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
     /// let rooms = Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 8, Coxel.Label "Hall") |] [||]
-    /// let prop = Metrics.classifyProportion rooms.[0]
+    /// let prop = Mexel.classifyProportion rooms.[0]
     /// </code>
     /// </example>
     let classifyProportion (cxl: Cxl) : RoomProportion =
@@ -156,7 +157,7 @@ module Metrics =
     /// let sqn = Hexel.Sqn.VRCWEE
     /// let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
     /// let rooms = Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 10, Coxel.Label "Hall") |] [||]
-    /// let ci, area, perim = Metrics.computeCompactness rooms
+    /// let ci, area, perim = Mexel.computeCompactness rooms
     /// </code>
     /// </example>
     let computeCompactness (cxls: Cxl[]) : float * int * int =
@@ -190,7 +191,7 @@ module Metrics =
     /// let s2 = Hexel.Hxl.AV(2, 0, 0) |> Hexel.hxlVld sqn
     /// let rooms = Coxel.coxel sqn 0 [| (s1, Coxel.Refid "1", Coxel.Count 4, Coxel.Label "A"); (s2, Coxel.Refid "1.1", Coxel.Count 4, Coxel.Label "B") |] [||]
     /// let _, adj = Coxel.cxlAdj rooms
-    /// let shared, total, deltaJ = Metrics.computeJaccardDelta rooms adj
+    /// let shared, total, deltaJ = Mexel.computeJaccardDelta rooms adj
     /// </code>
     /// </example>
     let computeJaccardDelta (cxls: Cxl[]) (adjMatrix: bool[][]) : int * int * float =
@@ -233,7 +234,7 @@ module Metrics =
     /// let sqn = Hexel.Sqn.VRCWEE
     /// let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
     /// let rooms = Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 6, Coxel.Label "Hall") |] [||]
-    /// let score = Metrics.computeConfigurationScore rooms 0
+    /// let score = Mexel.computeConfigurationScore rooms 0
     /// </code>
     /// </example>
     let computeConfigurationScore (cxls: Cxl[]) (elv: int) : ConfigurationScore =
@@ -363,7 +364,7 @@ module Metrics =
     /// let s1 = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
     /// let s2 = Hexel.Hxl.AV(2, 0, 0) |> Hexel.hxlVld sqn
     /// let rooms = Coxel.coxel sqn 0 [| (s1, Coxel.Refid "1", Coxel.Count 4, Coxel.Label "Entry"); (s2, Coxel.Refid "1.1", Coxel.Count 4, Coxel.Label "Living") |] [||]
-    /// let syntax = Metrics.computeSpaceSyntax rooms
+    /// let syntax = Mexel.computeSpaceSyntax rooms
     /// </code>
     /// </example>
     let computeSpaceSyntax (cxls: Cxl[]) : SpaceSyntaxSummary =
@@ -491,7 +492,7 @@ module Metrics =
     /// let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
     /// let rooms = Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 10, Coxel.Label "Hall") |] [||]
     /// let exposures = Coxel.cxlExp rooms sqn 0
-    /// let metrics = Metrics.analyzeLayout rooms exposures 0
+    /// let metrics = Mexel.analyzeLayout rooms exposures 0
     /// </code>
     /// </example>
     let analyzeLayout (cxls: Cxl[]) (exposures: int[]) (elv: int) : LayoutMetrics =
