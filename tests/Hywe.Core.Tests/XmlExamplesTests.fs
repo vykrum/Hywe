@@ -32,7 +32,7 @@ module XmlExamplesTests =
 
         let coreAssembly = typeof<Hexel.Hxl>.Assembly
         let moduleMembers =
-            [ "Hexel"; "Coxel"; "Goxel"; "Lexel"; "Xyxel"; "Nexel"; "Zaxel" ]
+            [ "Hexel"; "Coxel"; "Opxel"; "Goxel"; "Lexel"; "Xyxel"; "Nexel"; "Zaxel"; "Mexel" ]
             |> List.map (fun modName ->
                 let ty = coreAssembly.GetType($"Hywe.Core.{modName}")
                 Assert.NotNull(ty)
@@ -53,7 +53,7 @@ module XmlExamplesTests =
                 modName, Set.unionMany [ names; nested; unionCases ])
             |> Map.ofList
 
-        let callPattern = Regex(@"\b(Hexel|Coxel|Goxel|Lexel|Xyxel|Nexel|Zaxel)\.([A-Za-z_][A-Za-z0-9_]*)\b")
+        let callPattern = Regex(@"\b(Hexel|Coxel|Opxel|Goxel|Lexel|Xyxel|Nexel|Zaxel|Mexel)\.([A-Za-z_][A-Za-z0-9_]*)\b")
 
         examples
         |> List.iter (fun (memberName, code) ->
@@ -66,3 +66,7 @@ module XmlExamplesTests =
                     known.Contains(symbol),
                     $"XML <example> for {memberName} references '{modName}.{symbol}', which was not found on Hywe.Core.{modName}")
         )
+
+module Program =
+    [<EntryPoint>]
+    let main _ = 0
