@@ -207,6 +207,10 @@ jobs:
         if: steps.check_release.outputs.skip != 'true'
         run: dotnet test tests/Hywe.Core.Tests/Hywe.Core.Tests.fsproj --configuration Release
 
+      - name: Sync NuGet README
+        if: steps.check_release.outputs.skip != 'true'
+        run: dotnet fsi .github/scripts/sync-nuget-readme.fsx
+
       - name: Pack Hywe.Core
         if: steps.check_release.outputs.skip != 'true'
         run: |
