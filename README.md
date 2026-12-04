@@ -75,25 +75,30 @@ graph TD
 
     subgraph "Computational Engine Layer (Implementation-Facing)"
         Lexel[Lexel: AST Grammar & Tokenizer]
-        Hexel[Hexel: Atomic Substrate Unit]
-        Coxel[Coxel: Synchronously Growing Clusters]
-        Goxel[Goxel: Boundary & Island Clipping]
-        Xyxel[Xyxel: Planar Spatial Placement]
+        Hexel[Hexel: Atomic Substrate & Q24 Sequences]
+        Goxel[Goxel: Boundary Rasterization & Polygon Cleanup]
+        Coxel[Coxel: Synchronous Clustering & Perimeters]
+        Opxel[Opxel: Branch Resilience & Layout Optimization]
+        Xyxel[Xyxel: Planar Level Orchestration]
         Nexel[Nexel: Hierarchical Space Nesting]
         Zaxel[Zaxel: Multi-Level Volumetric Massing]
+        Mexel[Mexel: Quantitative & Space Syntax Metrics]
     end
 
     Intent --> Lexel
-    Rules --> Lexel
-    Lexel --> Hexel
+    Rules --> Hexel
+    Rules --> Goxel
+    Lexel --> Xyxel
     Hexel --> Coxel
-    Coxel --> Goxel
     Goxel --> Xyxel
+    Coxel --> Opxel
+    Opxel --> Xyxel
     Xyxel --> Nexel
     Xyxel --> Zaxel
     Nexel --> SpatialEnsemble
     Zaxel --> SpatialEnsemble
-    SpatialEnsemble --> AnalysisOut
+    SpatialEnsemble --> Mexel
+    Mexel --> AnalysisOut
 ```
 
 > [!NOTE]
@@ -102,12 +107,14 @@ graph TD
 | Architectural Concept | Engine Component | Mathematical Transformation | Output |
 | :--- | :--- | :--- | :--- |
 | **Program Intent** | `Lexel` | AST tokenization and parent-child hierarchy validation | Abstract Program Tree |
-| **Spatial Discretization** | `Hexel` | Coordinate allocation & occupancy tagging on the Hygrid substrate | Tagged Integer Triples `(AV\|RV\|EX)` |
-| **Spatial Clustering** | `Coxel` | Synchronous cluster growth and collision avoidance | Clustered Tile Envelopes |
-| **Site Confinement** | `Goxel` | Polygon clipping, site boundaries, and keep-out islands | Verified Boundary Contours |
-| **Planar Configuration** | `Xyxel` | Sequence-driven 2D placement and rotation sweeps | Planar Layout & Vector SVG |
+| **Spatial Discretization** | `Hexel` | Coordinate allocation, packed `int64` lookups, & $Q_{24}$ operators | Tagged Integer Triples `(AV\|RV\|EX)` |
+| **Site Geometry** | `Goxel` | Boundary/island rasterization, polygon cleanup, & hole-area math | Occupancy Masks & Clean Contours |
+| **Spatial Clustering** | `Coxel` | Synchronous cluster growth, adjacency (`cxlAdj`), & donut perimeters | Clustered Tile Envelopes |
+| **Layout Optimization** | `Opxel` | *Optimization* spinoff: branch repair, contiguity, & ledger rebalancing | Connected, Balanced Envelopes |
+| **Planar Configuration** | `Xyxel` | Single-level orchestration, boundary fitting, & rotation sweeps | Planar Level Layout |
 | **Hierarchical Nesting** | `Nexel` | Sub-space confinement within parent spatial footprints | Multi-level Nesting |
 | **Volumetric Stacking** | `Zaxel` | Vertical floor assignments and elevation extrusion | WebGPU 3D Mesh |
+| **Spatial Evaluation** | `Mexel` | *Metrics* spinoff: compactness, scoring, & Space Syntax centrality | Quantitative KPIs & Graph Metrics |
 
 ---
 

@@ -26,7 +26,16 @@ module Coxel =
             Seqn : Sqn
             Base : Hxl
             Hxls : Hxl[]
-        }  
+        }
+        /// <summary>Total unique lattice cells occupied by this Coxel (combining <c>Base</c> and <c>Hxls</c>).</summary>
+        member this.CellCount =
+            match Array.isEmpty this.Hxls with
+            | true -> 0
+            | false ->
+                let hs = System.Collections.Generic.HashSet<int64>(this.Hxls.Length + 1)
+                hs.Add(packHxl this.Base) |> ignore
+                this.Hxls |> Array.iter (fun h -> hs.Add(packHxl h) |> ignore)
+                hs.Count
 
     /// <summary>
     /// Extracts the string value from any Coxel property (Prp) tag (Label, Refid, or Count).
