@@ -120,6 +120,114 @@ module Hexel =
         | RV(x,y,z) -> x,y,z
         | EX(x,y,z) -> x,y,z
 
+    /// <summary>Packs 2D integer lattice coordinates <c>(x, y)</c> into a single <c>int64</c> key for zero-allocation lookups.</summary>
+    let inline packXY (x: int) (y: int) : int64 =
+        (int64 x <<< 32) ||| int64 (uint32 y)
+
+    /// <summary>Extracts the signed 32-bit X coordinate from a packed <c>int64</c> key.</summary>
+    let inline unpackX (k: int64) : int = int (k >>> 32)
+
+    /// <summary>Extracts the signed 32-bit Y coordinate from a packed <c>int64</c> key.</summary>
+    let inline unpackY (k: int64) : int = int (int32 k)
+
+    /// <summary>Packs any <see cref="Hxl"/> coordinate into a 2D <c>int64</c> key.</summary>
+    let inline packHxl (h: Hxl) : int64 =
+        let x, y, _ = hxlCrd h
+        packXY x y
+
+    /// <summary>Constructs an available <see cref="Hxl.AV"/> from a packed <c>int64</c> key and elevation.</summary>
+    let inline unpackAV (elv: int) (k: int64) : Hxl =
+        AV(unpackX k, unpackY k, elv)
+
+    /// <summary>Creates a <see cref="System.Collections.Generic.HashSet{T}"/> of packed <c>int64</c> keys for O(1) zero-allocation membership checks.</summary>
+    let hxlKeySet (hxls: Hxl seq) =
+        let hs = System.Collections.Generic.HashSet<int64>()
+        hxls |> Seq.iter (fun h -> hs.Add(packHxl h) |> ignore)
+        hs
+
+    /// <summary>Returns the 6 directional <c>(dx, dy)</c> neighbor offsets for a traversal sequence.</summary>
+    let neighborOffsets (sqn: Sqn) : (int * int)[] =
+        sequence sqn |> Array.tail
+
+    /// <summary>Counts free neighbor cells around a packed <c>int64</c> key using O(1) <see cref="System.Collections.Generic.HashSet{T}"/> lookups.</summary>
+    let availableKeys (offsets: (int * int)[]) (occKeys: System.Collections.Generic.HashSet<int64>) (k: int64) : int =
+        let x = unpackX k
+        let y = unpackY k
+        let rec countFree i acc =
+            match i >= offsets.Length with
+            | true -> acc
+            | false ->
+                let dx, dy = offsets.[i]
+                let nk = packXY (x + dx) (y + dy)
+                countFree (i + 1) (match not (occKeys.Contains(nk)) && nk <> k with | true -> acc + 1 | false -> acc)
+        countFree 0 0
+
+    /// <summary>Computes the next optimal expansion packed <c>int64</c> key for a cluster using zero-allocation <c>HashSet&lt;int64&gt;</c> checks.</summary>
+    let incrementKeys (offsets: (int * int)[]) (elv: int) (occKeys: System.Collections.Generic.HashSet<int64>) (k: int64, weight: int) : int64 * int =
+        let invalidKey = packXY 0 0
+        match weight >= 0 with
+        | false -> invalidKey, -1
+        | true ->
+            let x = unpackX k
+            let y = unpackY k
+            let rec getInc i (acc: int64 list) =
+                match i < 0 with
+                | true -> acc
+                | false ->
+                    let dx, dy = offsets.[i]
+                    let nk = packXY (x + dx) (y + dy)
+                    let nextAcc =
+                        match not (occKeys.Contains(nk)) && nk <> k with
+                        | true -> nk :: acc
+                        | false -> acc
+                    getInc (i - 1) nextAcc
+            match getInc (offsets.Length - 1) [] with
+            | [] -> invalidKey, -1
+            | [head] -> head, weight
+            | head :: next :: _ as allInc ->
+                let nx = unpackX next
+                let ny = unpackY next
+                let isAdj = offsets |> Array.exists (fun (dx, dy) -> packXY (nx + dx) (ny + dy) = head)
+                let chosen = match isAdj with | true -> head | false -> List.last allInc
+                chosen, weight
+
+    /// <summary>Advances multiple active cluster seeds (as packed <c>int64</c> keys) reusing a caller-supplied batch <see cref="System.Collections.Generic.HashSet{T}"/>.</summary>
+    let incrementsKeysInto (offsets: (int * int)[]) (elv: int) (localBatchSet: System.Collections.Generic.HashSet<int64>) (hxo: (int64 * int)[]) (occKeys: System.Collections.Generic.HashSet<int64>) : (int64 * int)[] =
+        let invalidKey = packXY 0 0
+        hxo |> Array.iter (fun (k, _) -> occKeys.Add(k) |> ignore)
+        let inc =
+            hxo
+            |> Array.map (fun st ->
+                let nextKey, w = incrementKeys offsets elv occKeys st
+                match nextKey <> invalidKey && w >= 0 with
+                | true -> occKeys.Add(nextKey) |> ignore
+                | false -> ()
+                nextKey, w)
+        localBatchSet.Clear()
+        Array.map2 (fun (kBase, weight) (kInc, wInc) ->
+            match wInc >= 0 && kInc <> invalidKey && localBatchSet.Add(kInc) with
+            | true -> kInc, weight
+            | false ->
+                let nextKey, nw = incrementKeys offsets elv occKeys (kBase, weight)
+                match nw >= 0 && nextKey <> invalidKey && localBatchSet.Add(nextKey) with
+                | true -> nextKey, nw
+                | false -> invalidKey, -1) hxo inc
+
+    /// <summary>Advances multiple active cluster seeds (as packed <c>int64</c> keys) simultaneously while preventing mutual collision.</summary>
+    let incrementsKeys (offsets: (int * int)[]) (elv: int) (hxo: (int64 * int)[]) (occKeys: System.Collections.Generic.HashSet<int64>) : (int64 * int)[] =
+        incrementsKeysInto offsets elv (System.Collections.Generic.HashSet<int64>()) hxo occKeys
+
+    /// <summary>Classifies an array of hexels into available (AV) or boundary/reserved (RV) status using packed <c>int64</c> <c>HashSet</c> lookups.</summary>
+    let hxlChkKeys (offsets: (int * int)[]) (elv: int) (occKeys: System.Collections.Generic.HashSet<int64>) (hxl: Hxl[]) : Hxl[] =
+        hxl |> Array.map (fun x ->
+            let (x1, y1, z1) = hxlCrd x
+            match x = EX(x1, y1, z1) with
+            | true -> x
+            | false ->
+                match availableKeys offsets occKeys (packXY x1 y1) < 1 with
+                | true -> RV(x1, y1, z1)
+                | false -> AV(x1, y1, z1))
+
     /// <summary>
     /// Converts an integer coordinate or index to HYWE's compact Base34 string representation (excludes 'I' and 'O').
     /// </summary>

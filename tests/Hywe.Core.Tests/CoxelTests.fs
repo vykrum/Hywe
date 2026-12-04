@@ -183,3 +183,22 @@ module CoxelTests =
         let fixedCxls = Opxel.ensureContiguous sqn [| fragmented |]
         Assert.True(Opxel.isConnected sqn fixedCxls.[0])
         Assert.Equal(3, fixedCxls.[0].Hxls.Length)
+
+    [<Fact>]
+    let ``cxlPrmLoops2x detects outer perimeter and inner island hole for donut coxel`` () =
+        let sqn = Hexel.Sqn.VRCWEE
+        let ring =
+            Hexel.neighborOffsets sqn
+            |> Array.map (fun (dx, dy) -> Hexel.Hxl.AV(dx, dy, 0))
+        let donut = {
+            Name = Coxel.Label "Donut"
+            Rfid = Coxel.Refid "1"
+            Size = Coxel.Count 6
+            Seqn = sqn
+            Base = ring.[0]
+            Hxls = ring
+        }
+        let loops = Coxel.cxlPrmLoops2x donut 0
+        Assert.Equal(2, loops.Length)
+        Assert.True(Goxel.polygonArea loops.[0] > Goxel.polygonArea loops.[1])
+        Assert.Equal(6, loops.[1].Length)

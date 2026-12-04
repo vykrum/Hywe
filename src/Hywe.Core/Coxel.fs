@@ -79,21 +79,26 @@ module Coxel =
     /// </code>
     /// </example>
     let coxel (sqn : Sqn) (elv : int) (ini : (Hxl*Prp*Prp*Prp)[]) (occ : Hxl[]) = 
+        let offsets = neighborOffsets sqn
         let bas = ini |> Array.map (fun (h, _, p, _) -> h, int (prpVlu p))
         let szn = ini |> Array.map (fun (_, _, y, z) -> y, z)
         let idn = ini |> Array.map (fun (h, r, _, _) -> h, r)
 
         let cnt = bas |> Array.map snd |> function [||] -> 0 | x -> Array.max x
         
-        let acc = bas |> Array.map (fun x -> 
-            let list = System.Collections.Generic.List<Hxl * int>()
-            list.Add(x)
+        let acc = bas |> Array.map (fun (h, w) -> 
+            let list = System.Collections.Generic.List<int64 * int>()
+            list.Add(packHxl h, w)
             list)
         
-        let initialOcc = Array.append occ (getHxls bas)
-        let occSet = hxlSet initialOcc
+        let occKeys = hxlKeySet occ
+        bas |> Array.iter (fun (h, _) -> occKeys.Add(packHxl h) |> ignore)
+        let baseKeys = bas |> Array.map (fun (h, w) -> packHxl h, w)
+        let invalidKey = packXY 0 0
+        let cursors = Array.zeroCreate<int> acc.Length
+        let localBatchSet = System.Collections.Generic.HashSet<int64>()
             
-        let rec clsts (hxo : (Hxl * int)[]) (elv : int) (occSet : System.Collections.Generic.HashSet<Hxl>) (acc : System.Collections.Generic.List<Hxl * int>[]) (cnt : int) = 
+        let rec clsts (hxo : (int64 * int)[]) (occKeys : System.Collections.Generic.HashSet<int64>) (acc : System.Collections.Generic.List<int64 * int>[]) (cnt : int) = 
             match cnt with 
             | c when c < 1 -> acc
             | _ -> 
@@ -103,19 +108,23 @@ module Coxel =
                         
                         let rec findPoint j =
                             match j < row.Count with
-                            | false -> None
+                            | false ->
+                                cursors.[i] <- row.Count
+                                None
                             | true ->
-                                let h, _ = row.[j]
-                                match availableSet sqn elv h occSet > 0 with
-                                | true -> Some h
+                                let k, _ = row.[j]
+                                match availableKeys offsets occKeys k > 0 with
+                                | true ->
+                                    cursors.[i] <- j
+                                    Some k
                                 | false -> findPoint (j + 1)
                         
-                        match findPoint 0 with
-                        | Some h -> (h, count - 1)
-                        | None   -> (hxlVld sqn (RV(0,0,elv)), 0xFFFFFFFF)
+                        match findPoint cursors.[i] with
+                        | Some k -> (k, count - 1)
+                        | None   -> (invalidKey, 0xFFFFFFFF)
                     )
 
-                let inc = incrementsSet sqn elv hx1 occSet
+                let inc = incrementsKeysInto offsets elv localBatchSet hx1 occKeys
                                 
                 let rec updateAcc i =
                     match i < acc.Length with
@@ -123,24 +132,25 @@ module Coxel =
                     | true ->
                         let newEl = inc.[i]
                         acc.[i].Add(newEl)
-                        let h, _ = newEl
-                        let x, y, z = hxlCrd h
-                        occSet.Add(AV(x, y, z)) |> ignore
+                        let k, _ = newEl
+                        occKeys.Add(k) |> ignore
                         updateAcc (i + 1)
                 updateAcc 0
                 
-                clsts hx1 elv occSet acc (cnt - 1)
+                clsts hx1 occKeys acc (cnt - 1)
 
         let cls = 
-            clsts bas elv occSet acc cnt
+            clsts baseKeys occKeys acc cnt
             |> Array.map (fun row -> 
-                row.ToArray() |> Array.filter (fun (_, z) -> z >= 0))
-            
-        let cl1 = cls |> Array.map getHxls
+                row.ToArray()
+                |> Array.filter (fun (_, z) -> z >= 0)
+                |> Array.map (fun (k, _) -> unpackAV elv k))
 
+        let occBaseKeys = hxlKeySet occ
         Array.map3 (fun (y, z) (h, r) (cluster: Hxl[]) ->
-                let clusterOcc = hxlSet (Array.append occ cluster)
-                let hx1 = hxlChkSet sqn elv clusterOcc cluster
+                let clusterOcc = System.Collections.Generic.HashSet<int64>(occBaseKeys)
+                cluster |> Array.iter (fun c -> clusterOcc.Add(packHxl c) |> ignore)
+                let hx1 = hxlChkKeys offsets elv clusterOcc cluster
 
                 match hx1 with
                 | [||] ->
@@ -155,7 +165,7 @@ module Coxel =
                         Name = z; Rfid = r; Size = y; Seqn = sqn
                         Base = head; Hxls = rest
                     }
-            ) szn idn cl1
+            ) szn idn cls
 
     /// <summary>
     /// Generates child Coxels hierarchically grown around a parent Coxel host according to a branch specification.
@@ -307,12 +317,17 @@ module Coxel =
     /// </code>
     /// </example>
     let cxlExp (cxl : Cxl[]) (sqn : Sqn) (elv : int)= 
-        let occ = cxl |> Array.map (fun x -> x.Hxls) |> Array.concat |> hxlUni 1 
-        let occSet = hxlSet occ
-        let cxlAvl (cx:Cxl) (sq:Sqn) (oc : System.Collections.Generic.HashSet<Hxl>) =
-            let hx = cx.Hxls |> hxlUni 1 
-            hx |> Array.filter(fun x -> (availableSet sq elv x oc) > 0) |> Array.length
-        cxl |> Array.map (fun a -> cxlAvl a sqn occSet)
+        let offsets = neighborOffsets sqn
+        let occKeys = System.Collections.Generic.HashSet<int64>()
+        cxl |> Array.iter (fun x -> x.Hxls |> Array.iter (fun h -> occKeys.Add(packHxl h) |> ignore))
+        let cxlAvl (cx:Cxl) =
+            let seen = System.Collections.Generic.HashSet<int64>()
+            cx.Hxls
+            |> Array.filter (fun x ->
+                let k = packHxl x
+                seen.Add(k) && availableKeys offsets occKeys k > 0)
+            |> Array.length
+        cxl |> Array.map cxlAvl
 
     /// <summary>
     /// Categorizes and extracts all constituent cells of a Coxel into structural zones (Core, Periphery, Border, Available).
@@ -434,7 +449,19 @@ module Coxel =
         let crossProduct = (y2 - y1) * (x3 - x2) - (y3 - y2) * (x2 - x1)
         match crossProduct = 0 with | true -> Collinear | false -> Turning
 
-    let private cxlPrmWith (divisor : int) (cxl : Cxl) (elv : int) =
+    let private loopAbsArea2 (pts: (int * int)[]) =
+        let n = pts.Length
+        match n < 3 with
+        | true -> 0L
+        | false ->
+            [| 0 .. n - 1 |]
+            |> Array.sumBy (fun i ->
+                let x1, y1 = pts.[i]
+                let x2, y2 = pts.[(i + 1) % n]
+                int64 x1 * int64 y2 - int64 x2 * int64 y1)
+            |> abs
+
+    let private cxlPrmLoopsWith (divisor : int) (cxl : Cxl) (elv : int) : (int * int)[][] =
         let rec clean points =
             match points with
             | p1 :: p2 :: p3 :: rest ->
@@ -443,26 +470,103 @@ module Coxel =
                 | Turning   -> p1 :: clean (p2 :: p3 :: rest)
             | _ -> points
 
-        let outside = hxlOfs cxl.Seqn elv cxl.Hxls
-        let insideSet = (hxlSet cxl.Hxls).ToFrozenSet()
-        
-        outside 
-        |> Array.collect (fun hout ->
-            let (ox, oy, _) = hxlCrd hout
-            adjacent cxl.Seqn hout 
-            |> Array.choose (fun n -> 
-                let (ix, iy, _) = hxlCrd n
-                match insideSet.Contains(AV(ix, iy, elv)) with
-                | true -> Some ( (ox + ix) / divisor, (oy + iy) / divisor )
-                | false -> None)
-        )
-        |> Array.distinct
-        |> Array.toList
-        |> clean
-        |> List.toArray
+        match Array.isEmpty cxl.Hxls with
+        | true -> [||]
+        | false ->
+            let offsets = neighborOffsets cxl.Seqn
+            let inside = hxlKeySet cxl.Hxls
+            let visited = System.Collections.Generic.Dictionary<int64, int>()
+            let maxSteps = inside.Count * 6 + 6
+
+            let isVisited k d =
+                let mutable mask = 0
+                visited.TryGetValue(k, &mask) && (mask &&& (1 <<< d)) <> 0
+
+            let markVisited k d =
+                let mutable mask = 0
+                visited.TryGetValue(k, &mask) |> ignore
+                let bit = 1 <<< d
+                match (mask &&& bit) <> 0 with
+                | true -> false
+                | false ->
+                    visited.[k] <- mask ||| bit
+                    true
+
+            let nextEdge (k: int64) (d: int) =
+                let x = unpackX k
+                let y = unpackY k
+                let d1 = (d + 1) % 6
+                let dx1, dy1 = offsets.[d1]
+                let k1 = packXY (x + dx1) (y + dy1)
+                match inside.Contains(k1) with
+                | false -> k, d1
+                | true -> k1, (d + 5) % 6
+
+            let traceLoop (startK: int64) (startD: int) =
+                let pts = System.Collections.Generic.List<int * int>()
+                let rec walk k d rem =
+                    match rem <= 0 || not (markVisited k d) with
+                    | true -> ()
+                    | false ->
+                        let x = unpackX k
+                        let y = unpackY k
+                        let dx, dy = offsets.[d]
+                        pts.Add((2 * x + dx) / divisor, (2 * y + dy) / divisor)
+                        let nk, nd = nextEdge k d
+                        walk nk nd (rem - 1)
+                walk startK startD maxSteps
+                pts |> Seq.distinct |> Seq.toList |> clean |> List.toArray
+
+            let loops = System.Collections.Generic.List<(int * int)[]>()
+            inside
+            |> Seq.iter (fun k ->
+                let x = unpackX k
+                let y = unpackY k
+                [| 0 .. 5 |]
+                |> Array.iter (fun d ->
+                    let dx, dy = offsets.[d]
+                    let nk = packXY (x + dx) (y + dy)
+                    match not (inside.Contains(nk)) && not (isVisited k d) with
+                    | true ->
+                        let loopPts = traceLoop k d
+                        match loopPts.Length >= 3 with
+                        | true -> loops.Add(loopPts)
+                        | false -> ()
+                    | false -> ()))
+
+            loops.ToArray()
+            |> Array.sortByDescending loopAbsArea2
 
     /// <summary>
-    /// Computes the continuous 2D perimeter boundary coordinates along the outer edge of a room cluster.
+    /// Computes all closed 2D perimeter boundary loops of a room cluster (outer perimeter first, followed by any interior island hole loops).
+    /// </summary>
+    /// <param name="cxl">The room cluster Coxel.</param>
+    /// <param name="elv">The elevation layer index.</param>
+    /// <returns>Array of boundary loops, sorted largest-area-first (outer loop at index 0, holes thereafter).</returns>
+    /// <example>
+    /// <code>
+    /// let loops = Coxel.cxlPrmLoops room 0
+    /// </code>
+    /// </example>
+    let cxlPrmLoops (cxl : Cxl) (elv : int) =
+        cxlPrmLoopsWith 2 cxl elv
+
+    /// <summary>
+    /// Computes all closed 2D perimeter boundary loops of a room cluster in 2x half-unit integer coordinates (outer perimeter first, followed by any interior island hole loops).
+    /// </summary>
+    /// <param name="cxl">The room cluster Coxel.</param>
+    /// <param name="elv">The elevation layer index.</param>
+    /// <returns>Array of 2x-scaled boundary loops, sorted largest-area-first (outer loop at index 0, holes thereafter).</returns>
+    /// <example>
+    /// <code>
+    /// let loops2x = Coxel.cxlPrmLoops2x room 0
+    /// </code>
+    /// </example>
+    let cxlPrmLoops2x (cxl : Cxl) (elv : int) =
+        cxlPrmLoopsWith 1 cxl elv
+
+    /// <summary>
+    /// Computes the continuous 2D outer perimeter boundary coordinates along the outer edge of a room cluster.
     /// </summary>
     /// <example>
     /// <code>
@@ -470,10 +574,10 @@ module Coxel =
     /// </code>
     /// </example>
     let cxlPrm (cxl : Cxl) (elv : int) =
-        cxlPrmWith 2 cxl elv
+        cxlPrmLoopsWith 2 cxl elv |> Array.tryHead |> Option.defaultValue [||]
 
     /// <summary>
-    /// Computes the continuous 2D perimeter boundary coordinates along the outer edge of a room cluster in 2x half-unit integer coordinates (preserving .5 midpoints without truncation).
+    /// Computes the continuous 2D outer perimeter boundary coordinates along the outer edge of a room cluster in 2x half-unit integer coordinates (preserving .5 midpoints without truncation).
     /// </summary>
     /// <param name="cxl">The room cluster Coxel.</param>
     /// <param name="elv">The elevation layer index.</param>
@@ -484,7 +588,7 @@ module Coxel =
     /// </code>
     /// </example>
     let cxlPrm2x (cxl : Cxl) (elv : int) =
-        cxlPrmWith 1 cxl elv
+        cxlPrmLoopsWith 1 cxl elv |> Array.tryHead |> Option.defaultValue [||]
 
     /// <summary>
     /// Computes the geometric centroid cell coordinate (x, y) of a room cluster, finding the nearest member hexel to the true mathematical center.

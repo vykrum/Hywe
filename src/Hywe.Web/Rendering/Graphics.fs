@@ -13,6 +13,31 @@ type plgn = Template<
         opacity = "${op}"
         >""">
 
+type plgnPath = Template<
+        """ <path
+        d="${d}"
+        fill="${cl}"
+        fill-rule="evenodd"
+        stroke="${st}"
+        stroke-width="${sw}"
+        opacity="${op}"
+        >""">
+
+let loopsToSvgPath (loops: (float * float)[][]) : string =
+    loops
+    |> Array.choose (fun pts ->
+        match pts.Length >= 3 with
+        | false -> None
+        | true ->
+            let cmds =
+                pts
+                |> Array.mapi (fun i (x, y) ->
+                    let prefix = match i = 0 with true -> "M" | false -> "L"
+                    $"{prefix}{x},{y}")
+                |> String.concat " "
+            Some (cmds + " Z"))
+    |> String.concat " "
+
 type svln = Template<
         """<line
         x1 = "${x1}"
