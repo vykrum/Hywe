@@ -83,18 +83,19 @@ let svgCoxels
             rawHtml """<svg width="160" height="160" viewBox="0 0 1200 1200" xmlns="http://www.w3.org/2000/svg"><path fill="#64748b" opacity="0.12" d="M 167 836 Q 167 850 179 857 L 279 915 Q 317 937 317 893 L 317 600 Q 317 575 342 575 L 500 575 Q 525 575 525 600 L 525 738 Q 525 788 575 788 L 748 788 Q 841 788 760 834 L 488 992 Q 450 1013 488 1035 L 588 1093 Q 600 1100 613 1093 L 1021 857 Q 1033 850 1033 364 Q 1033 350 1021 343 L 921 285 Q 883 263 883 307 L 883 613 Q 883 638 858 638 L 700 638 Q 675 638 675 613 L 675 450 Q 675 425 650 425 L 430 425 Q 337 425 418 378 L 713 208 Q 750 187 713 165 L 613 104 Q 600 100 588 104 L 179 343 Q 167 350 167 364 L 167 836 Z"/></svg>"""
         }
     | _ ->
-        // Vertices
+        // Vertices (outer perimeter + any interior island holes)
         let sqn = cxl |> Array.map (fun x ->x.Seqn)
-        let cr1 = cxl |> Array.map (fun x -> Coxel.cxlPrm2x x elv) 
-        let crd = Array.map2 (fun a b -> Goxel.cleanPolygon2x a b) sqn cr1
+        let cr1 = cxl |> Array.map (fun x -> Coxel.cxlPrmLoops2x x elv) 
+        let crd = Array.map2 (fun a loops -> loops |> Array.map (Goxel.cleanPolygon2x a) |> Array.filter (fun p -> p.Length >= 3)) sqn cr1
 
         // Shift and Scale Vertices
         let padd = float (5*scl)
         let crd1 = 
-            Array.map2 (fun s pts -> 
-                pts |> Array.map (fun (x, y) -> 
-                    let (cx, cy) = svgToCartesian s (float x * 0.5, float y * 0.5)
-                    cx * float scl, cy * float scl)
+            Array.map2 (fun s loops -> 
+                loops |> Array.map (fun pts ->
+                    pts |> Array.map (fun (x, y) -> 
+                        let (cx, cy) = svgToCartesian s (float x * 0.5, float y * 0.5)
+                        cx * float scl, cy * float scl))
             ) sqn crd
 
         // --- Coordinate Transformation & Offsetting ---
@@ -117,17 +118,18 @@ let svgCoxels
 
         // Watermark Vertices
         let wtmkSqn = wtmkCxls |> Array.map (fun x ->x.Seqn)
-        let wtmkCr1 = wtmkCxls |> Array.map (fun x -> Coxel.cxlPrm2x x elv)
-        let wtmkCrd = Array.map2 (fun a b -> Goxel.cleanPolygon2x a b) wtmkSqn wtmkCr1
+        let wtmkCr1 = wtmkCxls |> Array.map (fun x -> Coxel.cxlPrmLoops2x x elv)
+        let wtmkCrd = Array.map2 (fun a loops -> loops |> Array.map (Goxel.cleanPolygon2x a) |> Array.filter (fun p -> p.Length >= 3)) wtmkSqn wtmkCr1
         let wtmkCrd1 = 
-            Array.map2 (fun s pts -> 
-                pts |> Array.map (fun (x, y) -> 
-                    let (cx, cy) = svgToCartesian s (float x * 0.5, float y * 0.5)
-                    cx * float scl, cy * float scl)
+            Array.map2 (fun s loops -> 
+                loops |> Array.map (fun pts ->
+                    pts |> Array.map (fun (x, y) -> 
+                        let (cx, cy) = svgToCartesian s (float x * 0.5, float y * 0.5)
+                        cx * float scl, cy * float scl))
             ) wtmkSqn wtmkCrd
 
         // Calculate global shifts to normalize the layout within the SVG viewport
-        let allPoints = Array.concat [| Array.concat crd1; Array.concat wtmkCrd1; bdrPoints |]
+        let allPoints = Array.concat [| crd1 |> Array.collect Array.concat; wtmkCrd1 |> Array.collect Array.concat; bdrPoints |]
         match allPoints with
         | [||] -> div { attr.style "padding: 20px; color: #888;"; text "Base Unavailable" }
         | _ ->
@@ -141,8 +143,8 @@ let svgCoxels
             let shfY = (-1.0 * minY1) + padd
         
             // Transform all vertices (already calculated as midpoints in cxlPrm)
-            let crd2 = Array.map (fun x -> Array.map(fun (a,b) -> float a+shfX, float b+shfY)x) crd1
-            let wtmkCrd2 = Array.map (fun x -> Array.map(fun (a,b) -> float a+shfX, float b+shfY)x) wtmkCrd1
+            let crd2 = crd1 |> Array.map (Array.map (Array.map (fun (a,b) -> float a+shfX, float b+shfY)))
+            let wtmkCrd2 = wtmkCrd1 |> Array.map (Array.map (Array.map (fun (a,b) -> float a+shfX, float b+shfY)))
             
             let wdt = int ((maxX1 - minX1)+(padd*2.0)+15.0)
             let hgt = int ((maxY1 - minY1)+(padd*1.0)+0.0)
@@ -180,36 +182,54 @@ let svgCoxels
                 attr.id (svgId |> Option.defaultValue "")
 
                 // Watermark Cells
-                for xxyy in wtmkCrd2 do
-                    let xy =
-                        xxyy
-                        |> Array.map (fun (x, y) -> [|x; y|])
-                        |> Array.concat
-                        |> Array.map string
-                        |> String.concat ","
+                for loops in wtmkCrd2 do
+                    match loops with
+                    | [||] -> ()
+                    | [| outer |] ->
+                        let xy =
+                            outer
+                            |> Array.collect (fun (x, y) -> [| string x; string y |])
+                            |> String.concat ","
 
-                    plgn()
-                        .pt(xy)
-                        .cl("#DDDDDD")
-                        .st("#AAAAAA")
-                        .sw("1")
-                        .op("0.3")
-                        .Elt()
+                        plgn()
+                            .pt(xy)
+                            .cl("#DDDDDD")
+                            .st("#AAAAAA")
+                            .sw("1")
+                            .op("0.3")
+                            .Elt()
+                    | _ ->
+                        plgnPath()
+                            .d(loopsToSvgPath loops)
+                            .cl("#DDDDDD")
+                            .st("#AAAAAA")
+                            .sw("1")
+                            .op("0.3")
+                            .Elt()
 
                 let prp = Array.zip crd2 clr
-                for (xxyy, color) in prp do
-                    let xy =
-                        xxyy
-                        |> Array.map (fun (x, y) -> [|x; y|])
-                        |> Array.concat
-                        |> Array.map string
-                        |> String.concat ","
+                for (loops, color) in prp do
+                    match loops with
+                    | [||] -> ()
+                    | [| outer |] ->
+                        let xy =
+                            outer
+                            |> Array.collect (fun (x, y) -> [| string x; string y |])
+                            |> String.concat ","
 
-                    plgn()
-                        .pt(xy)
-                        .cl(color)
-                        .op("0.75")
-                        .Elt()
+                        plgn()
+                            .pt(xy)
+                            .cl(color)
+                            .op("0.75")
+                            .Elt()
+                    | _ ->
+                        plgnPath()
+                            .d(loopsToSvgPath loops)
+                            .cl(color)
+                            .st("none")
+                            .sw("0")
+                            .op("0.75")
+                            .Elt()
 
                 // Boundary Outlines
                 for boundary in bdr do
@@ -239,7 +259,8 @@ let svgCoxels
 
                 let prp = Array.map2 (fun (crd, col) lblItem -> crd, col, lblItem) (Array.zip crd2 clr) lbl
 
-                for i, (xxyy, color, (fullName, (lx, ly))) in prp |> Array.indexed do
+                for i, (loops, color, (fullName, (lx, ly))) in prp |> Array.indexed do
+                    let xxyy = loops |> Array.tryHead |> Option.defaultValue [||]
                     let x, y =
                         match xxyy with
                         | [||] -> -10.0, -10.0
