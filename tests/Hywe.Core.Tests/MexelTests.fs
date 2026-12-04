@@ -4,7 +4,7 @@ open Xunit
 open Hywe.Core
 open Hywe.Core.Coxel
 
-module MetricsTests =
+module MexelTests =
 
     [<Fact>]
     let ``computeCompactness and classifyProportion return valid values`` () =

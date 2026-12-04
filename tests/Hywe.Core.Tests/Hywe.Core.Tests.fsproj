@@ -10,7 +10,7 @@
     <Compile Include="CoxelTests.fs" />
     <Compile Include="GoxelTests.fs" />
     <Compile Include="LexelZaxelTests.fs" />
-    <Compile Include="MetricsTests.fs" />
+    <Compile Include="MexelTests.fs" />
     <Compile Include="XmlExamplesTests.fs" />
   </ItemGroup>
 
