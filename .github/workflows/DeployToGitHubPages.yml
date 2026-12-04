@@ -28,7 +28,6 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-          dotnet-quality: 'preview'
 
       - name: Run Hywe.Core Tests
         run: dotnet test tests/Hywe.Core.Tests/Hywe.Core.Tests.fsproj --configuration Release
@@ -46,7 +45,6 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-          dotnet-quality: 'preview'
 
       - name: Install wasm-tools workload
         run: dotnet workload install wasm-tools
