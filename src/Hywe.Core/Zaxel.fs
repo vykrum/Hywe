@@ -53,8 +53,10 @@ module Zaxel =
     /// let roomNames = rooms |> Array.map (fun r -> Coxel.prpVlu r.Name)
     /// </code>
     /// </example>
-    let generateMultiLevelLayout (fullStr: string) (entryAtrFallback: string) (initialOcc: Hxl[]) (seqOverride: (int * Sqn) option) (ouStrOverride: string option) (ilStrOverride: string option) =
-        let parsedLevels = processFullString fullStr
+    /// <summary>
+    /// Compiles pre-parsed <c>LexelBlock</c> levels into 3D multi-level layouts without re-parsing the <c>.hyw</c> string.
+    /// </summary>
+    let generateFromParsed (parsedLevels: LexelBlock list) (entryAtrFallback: string) (initialOcc: Hxl[]) (seqOverride: (int * Sqn) option) (ouStrOverride: string option) (ilStrOverride: string option) =
         
         // --- Pass 1: Resolve Attributes & Global Ratio ---
         let resolvedLevels, globalRatio =
@@ -180,6 +182,14 @@ module Zaxel =
 
         finalState.Cxls, finalState.Bounds, finalElvs, Array.replicate parsedLevels.Length (finalState.Ratio |> Option.defaultValue 0.0)
 
+    /// <summary>
+    /// Compiles a multi-level layout configuration across all elevation layers, computing boundaries,
+    /// deterministic spatial placements, and vertical Z-extrusion levels.
+    /// </summary>
+    let generateMultiLevelLayout (fullStr: string) (entryAtrFallback: string) (initialOcc: Hxl[]) (seqOverride: (int * Sqn) option) (ouStrOverride: string option) (ilStrOverride: string option) =
+        let parsedLevels = processFullString fullStr
+        generateFromParsed parsedLevels entryAtrFallback initialOcc seqOverride ouStrOverride ilStrOverride
+
     /// <summary>Named result record returned by <see cref="generateLayoutResult"/> for ergonomic F# and C# interop.</summary>
     type LayoutResult = {
         Rooms: Cxl[]
@@ -207,3 +217,20 @@ module Zaxel =
         let rooms, bounds, elvs, ratios =
             generateMultiLevelLayout fullStr entryAtrFallback initialOcc seqOverride ouStrOverride ilStrOverride
         { Rooms = rooms; Bounds = bounds; Elevations = elvs; Ratios = ratios }
+
+    /// <summary>
+    /// Sweeps all 24 canonical <see cref="Hexel.Sqn"/> operators for a <c>.hyw</c> program,
+    /// parsing the syntax once and reusing the AST across all 24 sequence compilations.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// let sweep = Zaxel.generateSequenceSweep "L0(Q=VRCWEE/W=20/H=20)(1/10/Living)(1.1/6/Entry)" "0,0" [||] 0 None None
+    /// </code>
+    /// </example>
+    let generateSequenceSweep (fullStr: string) (entryAtrFallback: string) (initialOcc: Hxl[]) (elv: int) (ouStrOverride: string option) (ilStrOverride: string option) : (Sqn * LayoutResult)[] =
+        let parsedLevels = processFullString fullStr
+        Hexel.sqnArray
+        |> Array.map (fun sqn ->
+            let rooms, bounds, elvs, ratios =
+                generateFromParsed parsedLevels entryAtrFallback initialOcc (Some (elv, sqn)) ouStrOverride ilStrOverride
+            sqn, { Rooms = rooms; Bounds = bounds; Elevations = elvs; Ratios = ratios })

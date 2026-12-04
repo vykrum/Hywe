@@ -186,13 +186,8 @@ let svgCoxels
                     match loops with
                     | [||] -> ()
                     | [| outer |] ->
-                        let xy =
-                            outer
-                            |> Array.collect (fun (x, y) -> [| string x; string y |])
-                            |> String.concat ","
-
                         plgn()
-                            .pt(xy)
+                            .pt(pointsToSvg outer)
                             .cl("#DDDDDD")
                             .st("#AAAAAA")
                             .sw("1")
@@ -212,13 +207,8 @@ let svgCoxels
                     match loops with
                     | [||] -> ()
                     | [| outer |] ->
-                        let xy =
-                            outer
-                            |> Array.collect (fun (x, y) -> [| string x; string y |])
-                            |> String.concat ","
-
                         plgn()
-                            .pt(xy)
+                            .pt(pointsToSvg outer)
                             .cl(color)
                             .op("0.75")
                             .Elt()
