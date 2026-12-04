@@ -16,14 +16,16 @@ A pure functional library governing the abstract hierarchical data structures.
 *   [Visualization.fs](src/Hywe.Tree/Visualization.fs): Converts standard tree node structures into visual-oriented tree nodes.
 
 ### 2. [Hywe.Core](src/Hywe.Core)
-The geometric and topological computation engine.
-*   [Nexel.fs](src/Hywe.Core/Nexel.fs): Core nodes, attributes, and basic topological configurations.
-*   [Lexel.fs](src/Hywe.Core/Lexel.fs): Parsing system translating `HYWE Syntax` strings into `TreeNode` models.
-*   [Hexel.fs](src/Hywe.Core/Hexel.fs): Defines the **Hexel** (atomic discrete spatial unit on the Hygrid substrate) and basic lattice operations.
-*   [Goxel.fs](src/Hywe.Core/Goxel.fs): Grid configuration, graph relationships, and spatial coordinate grids.
-*   [Coxel.fs](src/Hywe.Core/Coxel.fs): Manages simultaneously evolving Hexel clusters forming macro spatial structures.
-*   [Xyxel.fs](src/Hywe.Core/Xyxel.fs): Resolves 2D spatial layouts, boundary conformance, and planimetric layouts.
-*   [Zaxel.fs](src/Hywe.Core/Zaxel.fs): Computes 3D vertical stacking, programmatic layers, and volumetric massing vectors.
+The geometric and topological computation engine (9 modules in compile order):
+*   [Hexel.fs](src/Hywe.Core/Hexel.fs): Defines the **Hexel** (`Hxl` atomic discrete spatial unit on the Hygrid substrate), $Q_{24}$ sequence operators (`Sqn`), packed `int64` keys, and $O(1)$ neighbor checks.
+*   [Coxel.fs](src/Hywe.Core/Coxel.fs): Manages synchronously growing room clusters (`coxel`), multi-loop donut perimeters (`cxlPrmLoops`), exposure, and adjacency matrices (`cxlAdj`).
+*   [Opxel.fs](src/Hywe.Core/Opxel.fs): *Optimization* spinoff providing connectivity-preserving branch resilience (`coxelChildren`), contiguity repair, and global ledger rebalancing (`redistributeLayout`).
+*   [Goxel.fs](src/Hywe.Core/Goxel.fs): Site boundary and keep-out island rasterization (`hxlLin`, `hxlPgn`), polygon cleanup (`cleanPolygon2x`), and hole-area geometry.
+*   [Lexel.fs](src/Hywe.Core/Lexel.fs): Parsing system translating `HYWE Syntax` (`.hyw`) strings into hierarchical attribute and node blocks.
+*   [Xyxel.fs](src/Hywe.Core/Xyxel.fs): Planar level orchestrator resolving site boundaries via `Goxel`, synthesizing rooms via `Coxel`/`Opxel`, and executing rotation/ratio sweeps.
+*   [Nexel.fs](src/Hywe.Core/Nexel.fs): Recursive nested sub-layout synthesis inside host room boundaries (`N#` markers).
+*   [Zaxel.fs](src/Hywe.Core/Zaxel.fs): Multi-level vertical stacking, floor-to-floor elevations, and 3D volumetric massing (`generateMultiLevelLayout`, `generateLayoutResult`).
+*   [Mexel.fs](src/Hywe.Core/Mexel.fs): *Metrics* spinoff providing quantitative spatial evaluation, compactness, configuration scoring, and Space Syntax graph metrics (`analyzeLayout`).
 
 ### 3. [Hywe.Web](src/Hywe.Web)
 The client-side UI, rendering pipelines, and Bolero/Elmish runtime environment.
@@ -45,7 +47,7 @@ AI agents modifying or reviewing this codebase must maintain the integrity of th
 
 ### 1. Deterministic Topology
 *   **Concepts**: Layout configurations must emerge strictly as a mathematical consequence of declared topological adjacency, without random stochastic placement or manual freeform dragging.
-*   **Code Location**: [Goxel.fs](src/Hywe.Core/Goxel.fs) and [Coxel.fs](src/Hywe.Core/Coxel.fs) resolve proximity and spatial containment. The coordinates are calculated iteratively by adding discrete vectors on the Hygrid substrate, ensuring that adjacent nodes in the tree remain adjacent in the physical layout.
+*   **Code Location**: [Coxel.fs](src/Hywe.Core/Coxel.fs) and [Opxel.fs](src/Hywe.Core/Opxel.fs) resolve proximity, connectivity, and spatial containment on the [Hexel.fs](src/Hywe.Core/Hexel.fs) lattice, while [Goxel.fs](src/Hywe.Core/Goxel.fs) handles site boundary/island rasterization and polygon cleanup. Coordinates are calculated deterministically on the Hygrid substrate, ensuring adjacent nodes in the tree remain connected in the physical layout.
 *   **Rules**: Never introduce random generators (`System.Random`) inside core geometric solvers. Every spatial layout output must be 100% reproducible given the same syntax input.
 
 ### 2. Architectural Programming
@@ -89,11 +91,11 @@ AI agents modifying or reviewing this codebase must maintain the integrity of th
 The client-side F# engine executes a sequence-driven pipeline on every design change:
 
 1.  **State Management**: Bolero/Elmish registers user actions in [Main.fs](src/Hywe.Web/App/Main.fs).
-2.  **String Parsing**: If loading from a URL hash or import, [Lexel.fs](src/Hywe.Core/Lexel.fs) parses the Base34 string into a `TreeNode` state.
-3.  **Adjacency Graphing**: [Goxel.fs](src/Hywe.Core/Goxel.fs) builds spatial cell configurations based on the `TreeNode` structure.
-4.  **2D Layout (Xyxel)**: [Xyxel.fs](src/Hywe.Core/Xyxel.fs) executes integer-based boundary partitioning and produces 2D layout vectors.
-5.  **3D Extrusion (Zaxel)**: [Zaxel.fs](src/Hywe.Core/Zaxel.fs) reads thickness rules (`T` attribute) and layers these 2D layouts into stacked 3D coordinates.
+2.  **String Parsing**: [Lexel.fs](src/Hywe.Core/Lexel.fs) parses `.hyw` syntax strings into hierarchical attribute and node blocks.
+3.  **Site Rasterization & Clustering**: [Goxel.fs](src/Hywe.Core/Goxel.fs) rasterizes site boundaries and keep-out islands onto the [Hexel.fs](src/Hywe.Core/Hexel.fs) lattice, while [Coxel.fs](src/Hywe.Core/Coxel.fs) and [Opxel.fs](src/Hywe.Core/Opxel.fs) grow, repair, and rebalance room clusters.
+4.  **2D Layout & Nesting**: [Xyxel.fs](src/Hywe.Core/Xyxel.fs) orchestrates planar level compilation and [Nexel.fs](src/Hywe.Core/Nexel.fs) synthesizes nested sub-layouts.
+5.  **3D Extrusion & Metrics**: [Zaxel.fs](src/Hywe.Core/Zaxel.fs) stacks multi-level elevations into 3D ensembles and [Mexel.fs](src/Hywe.Core/Mexel.fs) evaluates compactness and Space Syntax metrics.
 6.  **Graphics Dispatch**:
-    *   *SVG Viewport*: Renders vector plans via [Graphics.fs](src/Hywe.Web/Rendering/Graphics.fs).
+    *   *SVG Viewport*: Renders vector plans (including `even-odd` donut cutouts via `cxlPrmLoops2x`) via [Graphics.fs](src/Hywe.Web/Rendering/Graphics.fs) and [Layout.fs](src/Hywe.Web/Panels/Layout.fs).
     *   *WebGPU Viewport*: [ThreeD.fs](src/Hywe.Web/Rendering/ThreeD.fs) maps the 3D meshes to GPU vertex buffers, rendering volumetric models.
 7.  **Data Export**: [Teach.fs](src/Hywe.Web/Panels/Teach.fs) serializes layout tokens, coordinates, and descriptions, and sends them to the serverless `Hynteract` endpoint.
