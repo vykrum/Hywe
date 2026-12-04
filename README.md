@@ -102,7 +102,7 @@ graph TD
 ```
 
 > [!NOTE]
-> **Hygrid as Spatial Substrate**: Hygrid is not an original coordinate system, but a discrete spatial computational substrate. It organizes underlying integer lattice primitives, anisotropic parity constraints, and 24 deterministic sequence operators into a unified environment for compiling architectural programmes into pre-geometric configurations.
+> **Hygrid as Spatial Substrate**: Hygrid is a discrete spatial computational substrate built on integer lattice primitives, anisotropic parity constraints, and 24 deterministic sequence operators ($Q_{24}$) to compile architectural programmes into pre-geometric configurations.
 
 | Architectural Concept | Engine Component | Mathematical Transformation | Output |
 | :--- | :--- | :--- | :--- |
