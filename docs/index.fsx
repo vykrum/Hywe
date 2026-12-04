@@ -26,19 +26,21 @@ Or reference it directly in an F# Interactive script (`.fsx` via `dotnet fsi`):
 
 ## Architectural Pipeline & Modules
 
-The engine compiles abstract architectural programs into resolved 2D floorplans and 3D volumetric massing across seven decoupled stages:
+The engine compiles abstract architectural programs into resolved 2D floorplans, optimized spatial allocations, quantitative metrics, and 3D volumetric massing across nine decoupled modules:
 
-> **Lexel (AST)** &rarr; **Hexel (Lattice)** &rarr; **Coxel (Clustering)** &rarr; **Goxel (Geometry)** &rarr; **Xyxel (Layout)** &rarr; **Nexel (Nesting)** &rarr; **Zaxel (3D Stacking)**
+> **Lexel (AST)** &rarr; **Hexel (Lattice)** &rarr; **Coxel (Clustering)** &rarr; **Opxel (Optimization)** &rarr; **Goxel (Geometry)** &rarr; **Xyxel (Layout)** &rarr; **Nexel (Nesting)** &rarr; **Zaxel (3D Stacking)** &rarr; **Mexel (Metrics)**
 
 | Module | Role | Reference |
 | :--- | :--- | :--- |
 | **Lexel** | `.hyw` syntax parser, attribute blocks, and hierarchical ASTs | [Lexel API & Examples](reference/hywe-core-lexel.html) |
-| **Hexel** | Atomic cell states (`Hxl`), $Q_{24}$ sequence operators (`Sqn`), parity validation, and $O(1)$ neighbor checks | [Hexel API & Examples](reference/hywe-core-hexel.html) |
-| **Coxel** | Deterministic multi-room spatial clustering (`coxel`), exposure, and adjacency matrices (`cxlAdj`) | [Coxel API & Examples](reference/hywe-core-coxel.html) |
+| **Hexel** | Atomic cell states (`Hxl`), $Q_{24}$ sequence operators (`Sqn`), packed `int64` keys, and $O(1)$ neighbor checks | [Hexel API & Examples](reference/hywe-core-hexel.html) |
+| **Coxel** | Deterministic multi-room spatial clustering (`coxel`), multi-loop donut perimeters (`cxlPrmLoops`), and adjacency matrices (`cxlAdj`) | [Coxel API & Examples](reference/hywe-core-coxel.html) |
+| **Opxel** | *Optimization* spinoff: connectivity-preserving branch resilience, proportional rebalancing, and layout redistribution (`coxelChildren`, `redistributeLayout`) | [Opxel API & Examples](reference/hywe-core-opxel.html) |
 | **Goxel** | Discrete-to-continuous geometry, rasterization (`hxlLin`, `hxlPgn`), polygon cleanup, and hole-area metrics | [Goxel API & Examples](reference/hywe-core-goxel.html) |
 | **Xyxel** | 2D planar floorplan compilation, boundary fitting, keep-out voids, and proportional scaling | [Xyxel API & Examples](reference/hywe-core-xyxel.html) |
 | **Nexel** | Recursive sub-layout synthesis inside host room boundaries | [Nexel API & Examples](reference/hywe-core-nexel.html) |
 | **Zaxel** | Multi-level vertical aggregation, floor-to-floor elevations, and 3D massing (`generateMultiLevelLayout`) | [Zaxel API & Examples](reference/hywe-core-zaxel.html) |
+| **Mexel** | *Metrics* spinoff: quantitative spatial evaluation, compactness, configuration scoring, and Space Syntax graph metrics (`analyzeLayout`) | [Mexel API & Examples](reference/hywe-core-mexel.html) |
 
 ---
 
