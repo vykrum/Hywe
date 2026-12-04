@@ -45,3 +45,24 @@ module LexelZaxelTests =
         Assert.True(Nexel.isNestMarker "N1")
         Assert.False(Nexel.isNestMarker "L0")
         Assert.Equal(Some 2, Nexel.getNestIndex "N2")
+
+    [<Fact>]
+    let ``generateMultiLevelLayout produces bit-identical canonical digest across runtimes`` () =
+        let spec = "L0(Q=VRCCEE/L=0/W=30/H=30/X=0/E=0/B=0/O=0,0,30,0,30,30,0,30/I=/T=3)(1/12/Foyer)(1.1/12/Living)(1.1.1/18/Dining)(1.1.1.1/15/Kitchen)(1.1.1.1.1/6/Utility)(1.1.1.2/14/Bed-1)(1.1.1.2.1/8/Bath-1)(1.1.1.3/18/Bed-2)(1.1.1.3.1/10/Closet-2)(1.1.1.3.1.1/10/Bath-2)(1.1.1.4/18/Bed-3)(1.1.1.4.1/10/Bath-3)(1.1.1.4.2/11/Closet-3)(1.1.2/12/Staircase)(1.2/12/Study)"
+        let rooms, _, _, _ = Zaxel.generateMultiLevelLayout spec "0,0" [||] None None None
+        let canonical =
+            rooms
+            |> Array.map (fun r ->
+                let bx, by, bz = Hexel.hxlCrd r.Base
+                let cells =
+                    r.Hxls
+                    |> Array.map Hexel.hxlCrd
+                    |> Array.sort
+                    |> Array.map (fun (x, y, z) -> $"{x},{y},{z}")
+                    |> String.concat ";"
+                $"{Coxel.prpVlu r.Rfid}|{Coxel.prpVlu r.Name}|{bx},{by},{bz}|{cells}")
+            |> String.concat "\n"
+        let digest =
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(canonical))
+            |> System.Convert.ToHexString
+        Assert.Equal("959126911CAAE5C0AA468A7FF0AC37B35CA8F380D5AAA71403D2893807FE9B76", digest)

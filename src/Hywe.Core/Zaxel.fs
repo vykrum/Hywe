@@ -179,3 +179,31 @@ module Zaxel =
             | elvs -> Array.append elvs [| Array.last elvs + topThickness |]
 
         finalState.Cxls, finalState.Bounds, finalElvs, Array.replicate parsedLevels.Length (finalState.Ratio |> Option.defaultValue 0.0)
+
+    /// <summary>Named result record returned by <see cref="generateLayoutResult"/> for ergonomic F# and C# interop.</summary>
+    type LayoutResult = {
+        Rooms: Cxl[]
+        Bounds: (int * int)[][][]
+        Elevations: float[]
+        Ratios: float[]
+    }
+
+    /// <summary>
+    /// Compiles a multi-level <c>.hyw</c> program string into a named <see cref="LayoutResult"/> record.
+    /// </summary>
+    /// <param name="fullStr">Full <c>.hyw</c> specification string.</param>
+    /// <param name="entryAtrFallback">Fallback entry coordinates (e.g. <c>"0,0"</c>).</param>
+    /// <param name="initialOcc">Initial obstacle hexels.</param>
+    /// <param name="seqOverride">Optional level-index and sequence override.</param>
+    /// <param name="ouStrOverride">Optional outer boundary string override.</param>
+    /// <param name="ilStrOverride">Optional islands string override.</param>
+    /// <returns>A <see cref="LayoutResult"/> containing compiled rooms, boundary contours, floor elevations, and scaling ratios.</returns>
+    /// <example>
+    /// <code>
+    /// let res = Zaxel.generateLayoutResult "L0(Q=VRCWEE/W=30/H=20)(1/20/Living)(1.1/10/Entry)" "0,0" [||] None None None
+    /// </code>
+    /// </example>
+    let generateLayoutResult (fullStr: string) (entryAtrFallback: string) (initialOcc: Hxl[]) (seqOverride: (int * Sqn) option) (ouStrOverride: string option) (ilStrOverride: string option) : LayoutResult =
+        let rooms, bounds, elvs, ratios =
+            generateMultiLevelLayout fullStr entryAtrFallback initialOcc seqOverride ouStrOverride ilStrOverride
+        { Rooms = rooms; Bounds = bounds; Elevations = elvs; Ratios = ratios }
