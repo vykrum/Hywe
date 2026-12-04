@@ -376,8 +376,9 @@ module Xyxel =
     let generateCxlLayout (ctx: LayoutContext) (rootCxl: Cxl) (nextOcc: Hxl[]) : Cxl[] * (int*int)[][] * float =
         let seq = rootCxl.Seqn
         let _, _, elv = hxlCrd rootCxl.Base
+        let baseOccKeys = hxlKeySet nextOcc
 
-        let rec buildTree (tre : (Prp*Prp*Prp)[][]) acc occ =
+        let rec buildTree (tre : (Prp*Prp*Prp)[][]) acc (occKeys: System.Collections.Generic.HashSet<int64>) =
             match tre with 
             | [||] -> acc
             | _ ->
@@ -386,33 +387,35 @@ module Xyxel =
                 match acc |> Array.tryFindIndex (fun x -> x.Rfid = parentId) with
                 | Some idx ->
                     let host = acc.[idx]
-                    let updatedHost, newCxls, newOcc = Opxel.coxelChildren seq elv host group occ
+                    let updatedHost, newCxls = Opxel.coxelChildrenWithKeys seq elv host group occKeys
                     let expectedChildren = group.Length - 1
-                    let finalHost, finalNewCxls, finalOcc, finalAcc =
+                    let finalHost, finalNewCxls, finalOccKeys, finalAcc =
                         match newCxls.Length < expectedChildren && acc.Length > 1 with
-                        | false -> updatedHost, newCxls, newOcc, acc
+                        | false -> updatedHost, newCxls, occKeys, acc
                         | true ->
-                            let boostedAcc = Opxel.redistributeLayout seq elv occ acc
+                            let boostedAcc = Opxel.redistributeLayoutWithKeys seq elv baseOccKeys acc
                             let boostedHost = boostedAcc.[idx]
-                            let boostedOcc =
-                                boostedAcc
-                                |> Array.mapi (fun i cx -> match i = idx with true -> [||] | false -> Array.append [| cx.Base |] cx.Hxls)
-                                |> Array.concat
-                                |> Array.append occ
-                                |> hxlUni 2
-                            let uh, nc, no = Opxel.coxelChildren seq elv boostedHost group boostedOcc
-                            uh, nc, no, boostedAcc
+                            let boostedOccKeys = System.Collections.Generic.HashSet<int64>(baseOccKeys)
+                            boostedAcc
+                            |> Array.iteri (fun i cx ->
+                                match i = idx with
+                                | true -> ()
+                                | false ->
+                                    boostedOccKeys.Add(packHxl cx.Base) |> ignore
+                                    cx.Hxls |> Array.iter (fun h -> boostedOccKeys.Add(packHxl h) |> ignore))
+                            let uh, nc = Opxel.coxelChildrenWithKeys seq elv boostedHost group boostedOccKeys
+                            uh, nc, boostedOccKeys, boostedAcc
                     let nextAcc = Array.append (finalAcc |> Array.mapi (fun i cx -> match i = idx with true -> finalHost | false -> cx)) finalNewCxls
-                    buildTree (Array.tail tre) nextAcc finalOcc
-                | None -> buildTree (Array.tail tre) acc occ
+                    buildTree (Array.tail tre) nextAcc finalOccKeys
+                | None -> buildTree (Array.tail tre) acc occKeys
 
         let rawResult =
             let flatCount = ctx.ScaledTree |> Array.concat |> Array.length
             match flatCount < 2 with
             | true -> [| rootCxl |]
-            | false -> buildTree ctx.ScaledTree [| rootCxl |] nextOcc
+            | false -> buildTree ctx.ScaledTree [| rootCxl |] (System.Collections.Generic.HashSet<int64>(baseOccKeys))
 
-        let result = Opxel.redistributeLayout seq elv nextOcc rawResult
+        let result = Opxel.redistributeLayoutWithKeys seq elv baseOccKeys rawResult
 
         let bounds =
             match Array.isEmpty ctx.Boundary with

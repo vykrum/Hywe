@@ -424,17 +424,25 @@ module Goxel =
             let vt1 = Array.concat [| [|xx, yy|]; Array.tail vtx |]
             let verts = cleanPolygon sqn vt1
             
-            verts |> Array.fold (fun (acc: Hxl list, lastOpt) pt ->
-                let (ix, iy) = pt
-                let current = hxlVld sqn (RV(ix, iy, elv))
-                match lastOpt with
-                | None -> 
-                    (current :: acc, Some current)
-                | Some last ->
-                    let seg = hxlLin sqn elv last current
-                    let newAcc = seg |> Array.fold (fun a c -> c :: a) acc
-                    (newAcc, Some (Array.last seg))
-            ) ([], None) |> fst |> List.rev |> List.toArray
+            let raw =
+                verts |> Array.fold (fun (acc: Hxl list, lastOpt) pt ->
+                    let (ix, iy) = pt
+                    let current = hxlVld sqn (RV(ix, iy, elv))
+                    match lastOpt with
+                    | None -> 
+                        (current :: acc, Some current)
+                    | Some last ->
+                        let seg = hxlLin sqn elv last current
+                        let newAcc = seg |> Array.fold (fun a c -> c :: a) acc
+                        (newAcc, Some (Array.last seg))
+                ) ([], None) |> fst |> List.rev
+            let seen = System.Collections.Generic.HashSet<int64>()
+            let dedup = System.Collections.Generic.List<Hxl>()
+            raw |> List.iter (fun h ->
+                match seen.Add(packHxl h) with
+                | true -> dedup.Add(h)
+                | false -> ())
+            dedup.ToArray()
 
     // --- Geometry Parsing ---
 
