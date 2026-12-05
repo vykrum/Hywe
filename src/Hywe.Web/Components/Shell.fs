@@ -9,7 +9,7 @@ let siteHeader (_dispatch: Message -> unit) =
         attr.``class`` "site-header"
         div {
             img {
-                attr.src "https://hywe.in/images/icon-32x32.png"
+                attr.src "images/icon-32x32.png"
                 attr.width "30"
                 attr.height "30"
                 attr.alt "HYWE logo"
@@ -19,7 +19,7 @@ let siteHeader (_dispatch: Message -> unit) =
         div {
             attr.``class`` "logo-acronym"
             img {
-                attr.src "https://vykrum.github.io/Hywe/images/hyweLogoAcronym.png"
+                attr.src "images/hyweLogoAcronym.png"
                 attr.width "200"
                 attr.height "45"
                 attr.alt "HYWE acronym"
@@ -41,28 +41,28 @@ let siteFooter (dispatch: Message -> unit) =
                 attr.href "https://forms.gle/TnH8ghGYz3ugEfWg9"
                 attr.target "_blank"
                 attr.rel "noopener noreferrer"
-                img { attr.width "20"; attr.height "20"; attr.src "https://vykrum.github.io/Hywe/images/message.svg"; attr.alt "Email"; attr.style "display: block;" }
+                img { attr.width "20"; attr.height "20"; attr.src "images/message.svg"; attr.alt "Email"; attr.style "display: block;" }
             }
             a {
                 attr.href "https://linkedin.hywe.in"
                 attr.target "_blank"
-                img { attr.width "20"; attr.height "20"; attr.src "https://vykrum.github.io/Hywe/images/linkedin.svg"; attr.alt "LinkedIn"; attr.style "display: block;" }
+                img { attr.width "20"; attr.height "20"; attr.src "images/linkedin.svg"; attr.alt "LinkedIn"; attr.style "display: block;" }
             }
             a {
                 attr.href "https://x.com/_hywe_"
                 attr.target "_blank"
                 attr.rel "noopener noreferrer"
-                img { attr.width "20"; attr.height "20"; attr.src "https://vykrum.github.io/Hywe/images/X.svg"; attr.alt "X (Twitter)"; attr.style "display: block;" }
+                img { attr.width "20"; attr.height "20"; attr.src "images/X.svg"; attr.alt "X (Twitter)"; attr.style "display: block;" }
             }
             a {
                 attr.href "https://repo.hywe.in"
                 attr.target "_blank"
-                img { attr.width "20"; attr.height "20"; attr.src "https://vykrum.github.io/Hywe/images/github.svg"; attr.alt "GitHub"; attr.style "display: block;" }
+                img { attr.width "20"; attr.height "20"; attr.src "images/github.svg"; attr.alt "GitHub"; attr.style "display: block;" }
             }
             a {
                 attr.href "https://data.hywe.in"
                 attr.target "_blank"
-                img { attr.width "20"; attr.height "20"; attr.src "https://vykrum.github.io/Hywe/images/hugging-face.svg"; attr.alt "HuggingFace"; attr.style "display: block;" }
+                img { attr.width "20"; attr.height "20"; attr.src "images/hugging-face.svg"; attr.alt "HuggingFace"; attr.style "display: block;" }
             }
         }
         div {
