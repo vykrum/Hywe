@@ -23,10 +23,11 @@
     <link rel="alternate" type="text/plain" href="https://hywe.in/llms.txt" title="LLM Context" />
     <link rel="help" type="text/plain" href="https://hywe.in/llms-full.txt" title="LLM Technical Reference" />
 
-    <!-- Fonts -->
+    <!-- Fonts (non-blocking) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet"></noscript>
 
     <!-- Critical Preloads for Instant Visual Paint -->
     <link rel="preload" as="image" href="images/loader.jpeg" />
@@ -221,7 +222,21 @@
     </script>
 
     <base href="/">
-    <link rel="stylesheet" href="css/app.css?v=18" />
+    <style>
+        body { margin: 0; font-family: 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        .site-header { display: flex; flex-direction: row; align-items: flex-start; position: relative; z-index: 1000; width: 100%; height: 37px; background: #2c2e2f; }
+        .site-header > div:first-child, .site-header img:first-child { flex-shrink: 0; }
+        .site-header .title { color: #fff; font-size: 20px; padding: 0 10px 7px 10px; white-space: nowrap; width: 125px; min-width: 125px; flex-shrink: 0; box-sizing: border-box; }
+        .site-header .logo-acronym { z-index: 200; flex-shrink: 1; min-width: 0; }
+        .site-header .logo-acronym img { max-width: 100%; height: auto; object-fit: contain; }
+        #loading-frame { position: fixed; inset: 37px 0 0 0; z-index: 900; overflow: hidden; background: #ffffff url('images/loader.jpeg') center center / cover no-repeat; }
+        .fullscreen-bg-fallback, video.fullscreen-bg { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 100vw; height: 100dvh; min-width: 100vw; min-height: 100dvh; pointer-events: none; }
+        .fullscreen-bg-fallback { z-index: 90; background: #ffffff url('images/loader.jpeg') center center / cover no-repeat; }
+        video.fullscreen-bg { object-fit: cover; z-index: 100; background-color: transparent; }
+        .is-opera-mini video.fullscreen-bg, video.fullscreen-bg.video-hidden { display: none !important; }
+    </style>
+    <link rel="stylesheet" href="css/app.css?v=18" media="print" onload="this.media='all'" />
+    <noscript><link rel="stylesheet" href="css/app.css?v=18" /></noscript>
 
     <link rel="icon" type="image/png" href="/images/favicon-96x96.png" sizes="96x96" />
     <link rel="icon" type="image/svg+xml" href="/images/favicon.svg" />

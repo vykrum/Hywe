@@ -149,7 +149,7 @@ type MyApp() =
                             }
                         | false -> empty()
 
-                        Shell.siteFooter model.CurrentScreen dispatch
+                        Shell.siteFooter dispatch
                     }
                 }
             )

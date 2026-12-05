@@ -29,7 +29,7 @@ let siteHeader (_dispatch: Message -> unit) =
 
 
 /// The site footer with social links and license
-let siteFooter (_current: AppScreen) (dispatch: Message -> unit) =
+let siteFooter (dispatch: Message -> unit) =
     footer {
         attr.id "footer"
         attr.``class`` "fade-in"
