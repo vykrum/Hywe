@@ -94,8 +94,7 @@ type MyApp() =
                         return cAuthor
                     with _ -> return ""
                 }) () (fun cAuthor -> CommunityAuthorCachedLoaded cAuthor)
-                Cmd.OfAsync.perform (fun () -> async { do! Async.Sleep 1000 }) () (fun _ -> TransitionToIntro)
-                Cmd.OfAsync.perform (fun () -> async { do! Async.Sleep 3000 }) () (fun _ -> TransitionToMain)
+                Cmd.OfAsync.perform (fun () -> async { do! Async.Sleep 50 }) () (fun _ -> TransitionToMain)
                 Cmd.OfAsync.perform (fun () -> async { updateMetadata this.JSRuntime; return () }) () (fun _ -> NoOp)
             ])
             (fun msg model -> update this.JSRuntime msg model)
@@ -112,12 +111,8 @@ type MyApp() =
 
                         div {
                             attr.id "main"
-                            match model.CurrentScreen = MainScreen with
-                            | true ->
-                                attr.``class`` "fade-in"
-                                attr.style "display: block; opacity: 1;"
-                            | false ->
-                                attr.style "display: none; opacity: 0;"
+                            attr.``class`` "fade-in"
+                            attr.style "display: block; opacity: 1;"
 
                             view model dispatch this.JSRuntime
                             viewGalleryModal model dispatch
@@ -125,7 +120,7 @@ type MyApp() =
                             viewHarvestModal model dispatch
                         }
 
-                        match model.ShowPrivacyAlert && model.CurrentScreen = MainScreen with
+                        match model.ShowPrivacyAlert with
                         | true ->
                             div {
                                 attr.style "position: fixed; top: 80px; left: 50%; transform: translateX(-50%); z-index: 5000; background: #363636; color: white; padding: 15px 18px; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.3); font-size: 13px; max-width: 260px; display: flex; flex-direction: column; gap: 10px; border: 1px solid rgba(255,255,255,0.1); animation: fadeIn 0.3s ease-out;"

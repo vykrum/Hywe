@@ -151,7 +151,10 @@ let initModel =
         Tree = initialTree
         ParseError = false
         LastValidTree = initialTree
-        Derived = Cache.deriveFromSource beeyond (Map.ofList [0, initialSequence]) initialPolygonExport 0
+        Derived = {
+            cxCxl1 = [||]; cxlAvl = [||]; cxClr1 = [||]; cxOuIl = [||]
+            cxElv1 = [||]; cxRto1 = [||]; cxAdj1 = ([||], [||]); cxB36 = [||]; cxSol1 = None
+        }
         LayoutCache = Map.empty
         NeedsHyweave = false
         IsHyweaving = false
@@ -200,7 +203,7 @@ let initModel =
         DescribeError = None
         PolygonExport = initialPolygonExport
         BatchProgress = 0
-        CurrentScreen = LoadingScreen
+        CurrentScreen = IntroScreen
         ViewLocked = false
         EditsCount = 0
         IsWorkspaceCollapsed = true
