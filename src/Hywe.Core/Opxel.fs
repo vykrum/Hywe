@@ -583,6 +583,7 @@ module Opxel =
                         | true -> transferLedgerCell offsets ledger fromIdx toIdx key
                         | false -> false
 
+        let snapshotBuf = ResizeArray<int64>()
         let rec pass (passesLeft: int) =
             match passesLeft <= 0 with
             | true -> ()
@@ -590,13 +591,18 @@ module Opxel =
                 let anyMoved =
                     [| 0 .. ledger.Buckets.Length - 1 |]
                     |> Array.fold (fun changed idx ->
-                        let snapshot = Seq.toArray ledger.Buckets.[idx]
-                        let movedInRoom =
-                            snapshot
-                            |> Array.fold (fun c key ->
-                                match trySwapOrAbsorb idx key with
-                                | true -> true
-                                | false -> c) false
+                        snapshotBuf.Clear()
+                        snapshotBuf.AddRange(ledger.Buckets.[idx])
+                        let rec scan i moved =
+                            match i >= snapshotBuf.Count with
+                            | true -> moved
+                            | false ->
+                                let nextMoved =
+                                    match trySwapOrAbsorb idx snapshotBuf.[i] with
+                                    | true -> true
+                                    | false -> moved
+                                scan (i + 1) nextMoved
+                        let movedInRoom = scan 0 false
                         changed || movedInRoom) false
                 match anyMoved with
                 | true -> pass (passesLeft - 1)
@@ -861,7 +867,7 @@ module Opxel =
                         growLedgerToBudget offsets emptyHost ledger targets false
                         cycle (cyclesLeft - 1)
                 cycle 2
-                compactifyLedger offsets ledger targets 3
+                compactifyLedger offsets ledger targets 2
                 let final = ledgerToCxls elv cxls ledger
                 let allOccKeys = HashSet<int64>(occSet)
                 final |> Array.iter (fun cx -> cx.Hxls |> Array.iter (fun h -> allOccKeys.Add(packHxl h) |> ignore))
