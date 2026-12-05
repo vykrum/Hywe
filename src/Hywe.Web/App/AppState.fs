@@ -203,7 +203,6 @@ let initModel =
         DescribeError = None
         PolygonExport = initialPolygonExport
         BatchProgress = 0
-        CurrentScreen = MainScreen
         ViewLocked = false
         EditsCount = 0
         IsWorkspaceCollapsed = true
@@ -1451,15 +1450,6 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
 
     | SetIsStandalone isS ->
         { model with IsStandalone = isS }, Cmd.none
-
-    | TransitionToIntro ->
-        { model with CurrentScreen = IntroScreen }, Cmd.none
-
-    | TransitionToMain ->
-        { model with 
-            CurrentScreen = MainScreen
-            IsWorkspaceCollapsed = true
-        }, Cmd.none
 
     | ToggleWorkspaceCollapse ->
         { model with IsWorkspaceCollapsed = not model.IsWorkspaceCollapsed }, Cmd.none

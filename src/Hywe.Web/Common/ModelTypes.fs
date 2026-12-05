@@ -253,12 +253,6 @@ type TeachMetadata = {
     ThumbnailVariation: int
 }
 
-/// <summary> Application workflow view state (loading screen, onboarding intro, or main workspace interface). </summary>
-type AppScreen =
-    | LoadingScreen
-    | IntroScreen
-    | MainScreen
-
 // Batch Export Types
 
 /// <summary> Renderable component shape data for batch export preview SVGs. </summary>
@@ -346,7 +340,6 @@ type Model =
         DescribeError : string option
         PolygonExport: PolygonExportData
         BatchProgress: int
-        CurrentScreen: AppScreen
         ViewLocked: bool
         ReportOptions: ReportOptions
         ReportBatch: Map<int, BatchConfgrtns[]>
@@ -509,8 +502,6 @@ type Message =
     | ToggleWorkspaceCollapse
     | ToggleTreeCollapse
     | SetTreeCollapse of bool
-    | TransitionToIntro
-    | TransitionToMain
     | ToggleViewLock
     | Download3DPng
     | DownloadTreeSvg
