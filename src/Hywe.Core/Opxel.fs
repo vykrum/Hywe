@@ -529,6 +529,86 @@ module Opxel =
                 | true -> step (stepsLeft - 1)
         step maxSteps
 
+    let private compactifyLedger (offsets: (int * int)[]) (ledger: SpatialLedger) (targets: int[]) (maxPasses: int) =
+        let classifyCell (ownerIdx: int) (key: int64) =
+            let x = unpackX key
+            let y = unpackY key
+            let folder (ownCnt: int, otherIdx: int, otherCnt: int, thirdRoom: bool) (dx, dy) =
+                let nk = packXY (x + dx) (y + dy)
+                let mutable nOwner = -1
+                match ledger.Owners.TryGetValue(nk, &nOwner) with
+                | false -> ownCnt, otherIdx, otherCnt, thirdRoom
+                | true ->
+                    match nOwner = ownerIdx with
+                    | true -> ownCnt + 1, otherIdx, otherCnt, thirdRoom
+                    | false ->
+                        match otherIdx = -1 || otherIdx = nOwner with
+                        | true -> ownCnt, nOwner, otherCnt + 1, thirdRoom
+                        | false -> ownCnt, otherIdx, otherCnt, true
+            offsets |> Array.fold folder (0, -1, 0, false)
+
+        let trySwapOrAbsorb (fromIdx: int) (key: int64) : bool =
+            let fromBucket = ledger.Buckets.[fromIdx]
+            match key <> ledger.Bases.[fromIdx] && fromBucket.Count > 1 with
+            | false -> false
+            | true ->
+                let ownCnt, toIdx, toCnt, thirdRoom = classifyCell fromIdx key
+                match ownCnt = 1 && toIdx >= 0 && not thirdRoom && toCnt >= 3 with
+                | false -> false
+                | true ->
+                    let toBucket = ledger.Buckets.[toIdx]
+                    let swapOpt =
+                        toBucket
+                        |> Seq.tryFind (fun sk ->
+                            match sk <> ledger.Bases.[toIdx] && toBucket.Count > 1 && sk <> key with
+                            | false -> false
+                            | true ->
+                                let sOwnCnt, sOtherIdx, sFromCnt, sThird = classifyCell toIdx sk
+                                not sThird &&
+                                sOtherIdx = fromIdx &&
+                                sFromCnt >= 2 &&
+                                sFromCnt >= sOwnCnt &&
+                                (sOwnCnt <= 1 || isConnectedWithout offsets ledger.Bases.[toIdx] toBucket sk))
+                    match swapOpt with
+                    | Some sk ->
+                        let movedTail = transferLedgerCell offsets ledger fromIdx toIdx key
+                        match movedTail with
+                        | false -> false
+                        | true ->
+                            match transferLedgerCell offsets ledger toIdx fromIdx sk with
+                            | true -> true
+                            | false -> true
+                    | None ->
+                        match toCnt >= 4 || fromBucket.Count > targets.[fromIdx] with
+                        | true -> transferLedgerCell offsets ledger fromIdx toIdx key
+                        | false -> false
+
+        let snapshotBuf = ResizeArray<int64>()
+        let rec pass (passesLeft: int) =
+            match passesLeft <= 0 with
+            | true -> ()
+            | false ->
+                let anyMoved =
+                    [| 0 .. ledger.Buckets.Length - 1 |]
+                    |> Array.fold (fun changed idx ->
+                        snapshotBuf.Clear()
+                        snapshotBuf.AddRange(ledger.Buckets.[idx])
+                        let rec scan i moved =
+                            match i >= snapshotBuf.Count with
+                            | true -> moved
+                            | false ->
+                                let nextMoved =
+                                    match trySwapOrAbsorb idx snapshotBuf.[i] with
+                                    | true -> true
+                                    | false -> moved
+                                scan (i + 1) nextMoved
+                        let movedInRoom = scan 0 false
+                        changed || movedInRoom) false
+                match anyMoved with
+                | true -> pass (passesLeft - 1)
+                | false -> ()
+        pass maxPasses
+
     // --- 4. Public Ledger & Branch Operations ---
 
     /// <summary>
@@ -787,6 +867,7 @@ module Opxel =
                         growLedgerToBudget offsets emptyHost ledger targets false
                         cycle (cyclesLeft - 1)
                 cycle 2
+                compactifyLedger offsets ledger targets 2
                 let final = ledgerToCxls elv cxls ledger
                 let allOccKeys = HashSet<int64>(occSet)
                 final |> Array.iter (fun cx -> cx.Hxls |> Array.iter (fun h -> allOccKeys.Add(packHxl h) |> ignore))
