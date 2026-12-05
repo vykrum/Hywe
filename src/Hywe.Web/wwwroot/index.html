@@ -229,7 +229,7 @@
         .fullscreen-bg-fallback, video.fullscreen-bg { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 100vw; height: 100dvh; min-width: 100vw; min-height: 100dvh; pointer-events: none; }
         .fullscreen-bg-fallback { z-index: 90; background: #ffffff; }
         video.fullscreen-bg { object-fit: cover; z-index: 100; background-color: transparent; }
-        .is-opera-mini video.fullscreen-bg, video.fullscreen-bg.video-hidden { display: none !important; }
+        video.fullscreen-bg.video-hidden { display: none !important; }
     </style>
     <link rel="stylesheet" href="css/app.css?v=18" media="print" onload="this.media='all'" />
     <noscript><link rel="stylesheet" href="css/app.css?v=18" /></noscript>
@@ -241,15 +241,6 @@
     <meta name="apple-mobile-web-app-title" content="Hywe" />
     <link rel="manifest" href="site.webmanifest" />
     <script src="scripts/install.js"></script>
-    <script>
-        // Opera Mini / lightweight browser detection to prevent native video placeholder widgets
-        (function() {
-            var isOperaMini = Boolean(window.operamini || Object.prototype.toString.call(window.operamini) === "[object OperaMini]" || (navigator.userAgent && /Opera Mini|Presto/i.test(navigator.userAgent)));
-            if (isOperaMini) {
-                document.documentElement.classList.add('is-opera-mini');
-            }
-        })();
-    </script>
 </head>
 
 <body>

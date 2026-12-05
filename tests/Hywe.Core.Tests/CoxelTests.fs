@@ -202,3 +202,30 @@ module CoxelTests =
         Assert.Equal(2, loops.Length)
         Assert.True(Goxel.polygonArea loops.[0] > Goxel.polygonArea loops.[1])
         Assert.Equal(6, loops.[1].Length)
+
+    [<Fact>]
+    let ``compactifyLedger eliminates leaf tail cells on 15-room villa program`` () =
+        let spec =
+            "L0(Q=VRCCEE/L=0/W=76/H=76/X=2/E=0/B=0/O=0,0,76,0,76,76,0,76/I=/T=3)" +
+            "(1/12/Foyer)(1.1/12/Living)(1.1.1/18/Dining)(1.1.1.1/15/Kitchen)(1.1.1.1.1/6/Utility)" +
+            "(1.1.1.2/14/Bed-1)(1.1.1.2.1/8/Bath-1)(1.1.1.3/18/Bed-2)(1.1.1.3.1/10/Closet-2)" +
+            "(1.1.1.3.1.1/10/Bath-2)(1.1.1.4/18/Bed-3)(1.1.1.4.1/10/Bath-3)(1.1.1.4.2/11/Closet-3)" +
+            "(1.1.2/12/Staircase)(1.2/12/Study)"
+        let rooms, _, _, _ = Zaxel.generateMultiLevelLayout spec "0,0" [||] None None None
+        Assert.Equal(15, rooms.Length)
+        let offsets = Hexel.neighborOffsets Hexel.Sqn.VRCCEE
+        let leafTailCount =
+            rooms
+            |> Array.sumBy (fun r ->
+                let coords = r.Hxls |> Array.map Hexel.hxlCrd |> Set.ofArray
+                r.Hxls
+                |> Array.filter (fun h ->
+                    let x, y, z = Hexel.hxlCrd h
+                    let ownCnt =
+                        offsets
+                        |> Array.filter (fun (dx, dy) -> coords.Contains(x + dx, y + dy, z))
+                        |> Array.length
+                    ownCnt = 1 && h <> r.Base)
+                |> Array.length)
+        Assert.True(leafTailCount <= 2, $"Expected <= 2 non-base leaf tail cells, got {leafTailCount}")
+        rooms |> Array.iter (fun r -> Assert.True(Opxel.isConnected Hexel.Sqn.VRCCEE r))
