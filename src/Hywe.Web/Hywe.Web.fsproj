@@ -71,7 +71,10 @@
 		<!-- Application Composition & Shell -->
 		<Compile Include="App/Overlays.fs" />
 		<Compile Include="App/ModelHelpers.fs" />
+		<Compile Include="App/PanelViews.fs" />
 		<Compile Include="Components/Shell.fs" />
+		<Compile Include="App/StateHelpers.fs" />
+		<Compile Include="App/TutorialState.fs" />
 		<Compile Include="App/AppState.fs" />
 		<Compile Include="../../benchmarks/Hywe.Core.Benchmarks/BenchmarkCases.fs" Condition="'$(Configuration)' == 'Debug'" />
 		<Compile Include="App/Benchmarks.fs" Condition="'$(Configuration)' == 'Debug'" />

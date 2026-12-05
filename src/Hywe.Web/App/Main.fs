@@ -7,6 +7,7 @@ open Bolero
 open Bolero.Html
 open ModelTypes
 open ModelHelpers
+open PanelViews
 open Overlays
 open Shell
 open AppState
@@ -109,7 +110,7 @@ type MyApp() =
                             attr.``class`` "fade-in"
                             attr.style "display: block; opacity: 1;"
 
-                            view model dispatch this.JSRuntime
+                            PanelViews.view model dispatch this.JSRuntime
                             viewGalleryModal model dispatch
                             viewAboutModal model dispatch
                             viewHarvestModal model dispatch
