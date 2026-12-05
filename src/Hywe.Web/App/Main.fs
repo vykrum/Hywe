@@ -94,7 +94,6 @@ type MyApp() =
                         return cAuthor
                     with _ -> return ""
                 }) () (fun cAuthor -> CommunityAuthorCachedLoaded cAuthor)
-                Cmd.OfAsync.perform (fun () -> async { do! Async.Sleep 50 }) () (fun _ -> TransitionToMain)
                 Cmd.OfAsync.perform (fun () -> async { updateMetadata this.JSRuntime; return () }) () (fun _ -> NoOp)
             ])
             (fun msg model -> update this.JSRuntime msg model)
@@ -103,11 +102,7 @@ type MyApp() =
                     Shell.siteHeader dispatch
                     div {
                         attr.id "page-content"
-                        match model.CurrentScreen <> LoadingScreen with
-                        | true -> attr.``class`` "fade-container fade-in"
-                        | false -> attr.``class`` "fade-container"
-                        
-                        Shell.introSplash model.CurrentScreen dispatch
+                        attr.``class`` "fade-container fade-in"
 
                         div {
                             attr.id "main"
@@ -156,6 +151,5 @@ type MyApp() =
 
                         Shell.siteFooter model.CurrentScreen dispatch
                     }
-                    Shell.loadingScreen model.CurrentScreen
                 }
             )

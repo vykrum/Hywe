@@ -1048,52 +1048,15 @@ video::-webkit-media-controls-start-playback-button {
 /* =============================
    INTRO / LOADING / TRANSITIONS
    ============================= */
-#loading-frame,
-#introduction {
+#loading-frame {
     position: fixed;
     inset: 37px 0 0 0;
     transition: opacity 0.8s ease;
     background: #ffffff url('../images/loader.jpeg') center center / cover no-repeat;
-}
-
-#loading-frame {
     z-index: 900;
     opacity: 1;
     will-change: opacity;
     overflow: hidden;
-}
-
-#introduction {
-    z-index: 800;
-    opacity: 0;
-    overflow-y: auto;
-    -webkit-tap-highlight-color: transparent;
-    cursor: pointer;
-}
-
-#introduction * {
-    -webkit-tap-highlight-color: transparent;
-}
-
-#introduction.ready {
-    opacity: 1;
-}
-
-#introduction section {
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.5s ease;
-    z-index: 550;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-}
-
-
-
-#introduction.ready section {
-    opacity: 1;
-    pointer-events: auto;
-    cursor: pointer;
 }
 
 .intro-section {
@@ -1120,27 +1083,6 @@ video::-webkit-media-controls-start-playback-button {
     /* limit width */
     box-sizing: border-box;
 }
-
-.tapText {
-    font-size: 11px;
-    text-align: center;
-    margin-top: 6px;
-    opacity: 0;
-    transition: opacity 0.8s ease;
-    line-height: 1.5;
-}
-
-.tapText.visible {
-    opacity: 0.6;
-    /* Faded until user hovers/taps */
-}
-
-.tapText:hover {
-    opacity: 1;
-    /* Optional for visual feedback */
-}
-
-
 
 @media (max-width: 220px) {
     .intro-section {
@@ -1216,13 +1158,6 @@ video::-webkit-media-controls-start-playback-button {
 .fade-in {
     opacity: 1 !important;
     transition: opacity 0.8s ease;
-}
-
-#introduction.fade-out {
-    opacity: 0;
-    transform: translateY(42vh) scale(0.12);
-    visibility: hidden;
-    transition: transform 0.65s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.55s ease, visibility 0s linear 0.65s;
 }
 
 
