@@ -1003,8 +1003,7 @@ video.fullscreen-bg {
     }
 }
 
-/* Prevent video placeholder from displaying on Opera Mini or when autoplay is blocked */
-.is-opera-mini video.fullscreen-bg,
+/* Prevent video placeholder from displaying when autoplay is blocked */
 video.fullscreen-bg.video-hidden {
     display: none !important;
 }

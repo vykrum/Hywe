@@ -529,85 +529,145 @@ module Opxel =
                 | true -> step (stepsLeft - 1)
         step maxSteps
 
-    let private compactifyLedger (offsets: (int * int)[]) (ledger: SpatialLedger) (targets: int[]) (maxPasses: int) =
+    let private compactifyLedger (offsets: (int * int)[]) (occSet: HashSet<int64>) (ledger: SpatialLedger) (targets: int[]) (maxPasses: int) : bool =
+        let neighborIds = Array.zeroCreate<int> 6
+        let neighborCnts = Array.zeroCreate<int> 6
+
         let classifyCell (ownerIdx: int) (key: int64) =
             let x = unpackX key
             let y = unpackY key
-            let folder (ownCnt: int, otherIdx: int, otherCnt: int, thirdRoom: bool) (dx, dy) =
+            let mutable ownCnt = 0
+            let mutable distinct = 0
+            for i = 0 to offsets.Length - 1 do
+                let dx, dy = offsets.[i]
                 let nk = packXY (x + dx) (y + dy)
                 let mutable nOwner = -1
-                match ledger.Owners.TryGetValue(nk, &nOwner) with
-                | false -> ownCnt, otherIdx, otherCnt, thirdRoom
-                | true ->
-                    match nOwner = ownerIdx with
-                    | true -> ownCnt + 1, otherIdx, otherCnt, thirdRoom
-                    | false ->
-                        match otherIdx = -1 || otherIdx = nOwner with
-                        | true -> ownCnt, nOwner, otherCnt + 1, thirdRoom
-                        | false -> ownCnt, otherIdx, otherCnt, true
-            offsets |> Array.fold folder (0, -1, 0, false)
+                if ledger.Owners.TryGetValue(nk, &nOwner) then
+                    if nOwner = ownerIdx then
+                        ownCnt <- ownCnt + 1
+                    else
+                        let mutable found = -1
+                        let mutable j = 0
+                        while j < distinct && found = -1 do
+                            if neighborIds.[j] = nOwner then found <- j
+                            j <- j + 1
+                        if found >= 0 then
+                            neighborCnts.[found] <- neighborCnts.[found] + 1
+                        else
+                            neighborIds.[distinct] <- nOwner
+                            neighborCnts.[distinct] <- 1
+                            distinct <- distinct + 1
+            let mutable bestIdx = -1
+            let mutable bestCnt = 0
+            for j = 0 to distinct - 1 do
+                if neighborCnts.[j] > bestCnt then
+                    bestCnt <- neighborCnts.[j]
+                    bestIdx <- neighborIds.[j]
+            ownCnt, bestIdx, bestCnt, distinct
+
+        let countNeighborsOf (targetIdx: int) (key: int64) (excludeKey: int64) =
+            let x = unpackX key
+            let y = unpackY key
+            let mutable cnt = 0
+            for i = 0 to offsets.Length - 1 do
+                let dx, dy = offsets.[i]
+                let nk = packXY (x + dx) (y + dy)
+                if nk <> excludeKey then
+                    let mutable nOwner = -1
+                    if ledger.Owners.TryGetValue(nk, &nOwner) && nOwner = targetIdx then
+                        cnt <- cnt + 1
+            cnt
+
+        let tryRelocateOuterTail (fromIdx: int) (key: int64) : bool =
+            let fromBucket = ledger.Buckets.[fromIdx]
+            let mutable bestEmpty = 0L
+            let mutable bestCnt = 2
+            for bKey in fromBucket do
+                if bKey <> key then
+                    let bx = unpackX bKey
+                    let by = unpackY bKey
+                    for i = 0 to offsets.Length - 1 do
+                        let dx, dy = offsets.[i]
+                        let ek = packXY (bx + dx) (by + dy)
+                        if not (occSet.Contains(ek)) && not (ledger.Owners.ContainsKey(ek)) then
+                            let c = countNeighborsOf fromIdx ek key
+                            if c > bestCnt then
+                                bestCnt <- c
+                                bestEmpty <- ek
+            if bestEmpty <> 0L then
+                fromBucket.Remove(key) |> ignore
+                ledger.Owners.Remove(key) |> ignore
+                fromBucket.Add(bestEmpty) |> ignore
+                ledger.Owners.[bestEmpty] <- fromIdx
+                true
+            else
+                false
 
         let trySwapOrAbsorb (fromIdx: int) (key: int64) : bool =
             let fromBucket = ledger.Buckets.[fromIdx]
-            match key <> ledger.Bases.[fromIdx] && fromBucket.Count > 1 with
-            | false -> false
-            | true ->
-                let ownCnt, toIdx, toCnt, thirdRoom = classifyCell fromIdx key
-                match ownCnt = 1 && toIdx >= 0 && not thirdRoom && toCnt >= 3 with
-                | false -> false
-                | true ->
+            if key = ledger.Bases.[fromIdx] || fromBucket.Count <= 1 then
+                false
+            else
+                let ownCnt, toIdx, toCnt, _ = classifyCell fromIdx key
+                let isTailCandidate =
+                    toIdx >= 0 &&
+                    ((ownCnt = 1 && toCnt >= 2) ||
+                     (ownCnt = 2 && toCnt >= 4 && isConnectedWithout offsets ledger.Bases.[fromIdx] fromBucket key))
+                if isTailCandidate then
                     let toBucket = ledger.Buckets.[toIdx]
                     let swapOpt =
                         toBucket
                         |> Seq.tryFind (fun sk ->
-                            match sk <> ledger.Bases.[toIdx] && toBucket.Count > 1 && sk <> key with
-                            | false -> false
-                            | true ->
-                                let sOwnCnt, sOtherIdx, sFromCnt, sThird = classifyCell toIdx sk
-                                not sThird &&
-                                sOtherIdx = fromIdx &&
+                            if sk = ledger.Bases.[toIdx] || toBucket.Count <= 1 || sk = key then
+                                false
+                            else
+                                let sOwnCnt = countNeighborsOf toIdx sk -1L
+                                let sFromCnt = countNeighborsOf fromIdx sk -1L
                                 sFromCnt >= 2 &&
                                 sFromCnt >= sOwnCnt &&
                                 (sOwnCnt <= 1 || isConnectedWithout offsets ledger.Bases.[toIdx] toBucket sk))
                     match swapOpt with
                     | Some sk ->
-                        let movedTail = transferLedgerCell offsets ledger fromIdx toIdx key
-                        match movedTail with
-                        | false -> false
-                        | true ->
-                            match transferLedgerCell offsets ledger toIdx fromIdx sk with
-                            | true -> true
-                            | false -> true
+                        if transferLedgerCell offsets ledger fromIdx toIdx key then
+                            transferLedgerCell offsets ledger toIdx fromIdx sk |> ignore
+                            true
+                        else
+                            false
                     | None ->
-                        match toCnt >= 4 || fromBucket.Count > targets.[fromIdx] with
-                        | true -> transferLedgerCell offsets ledger fromIdx toIdx key
-                        | false -> false
+                        if toCnt >= 4 || (toCnt >= 3 && fromBucket.Count > targets.[fromIdx]) then
+                            transferLedgerCell offsets ledger fromIdx toIdx key
+                        elif ownCnt = 1 then
+                            tryRelocateOuterTail fromIdx key
+                        else
+                            false
+                elif ownCnt = 1 then
+                    tryRelocateOuterTail fromIdx key
+                else
+                    false
 
         let snapshotBuf = ResizeArray<int64>()
-        let rec pass (passesLeft: int) =
-            match passesLeft <= 0 with
-            | true -> ()
-            | false ->
+        let rec pass (passesLeft: int) (everMoved: bool) =
+            if passesLeft <= 0 then
+                everMoved
+            else
                 let anyMoved =
                     [| 0 .. ledger.Buckets.Length - 1 |]
                     |> Array.fold (fun changed idx ->
                         snapshotBuf.Clear()
                         snapshotBuf.AddRange(ledger.Buckets.[idx])
                         let rec scan i moved =
-                            match i >= snapshotBuf.Count with
-                            | true -> moved
-                            | false ->
-                                let nextMoved =
-                                    match trySwapOrAbsorb idx snapshotBuf.[i] with
-                                    | true -> true
-                                    | false -> moved
+                            if i >= snapshotBuf.Count then
+                                moved
+                            else
+                                let nextMoved = if trySwapOrAbsorb idx snapshotBuf.[i] then true else moved
                                 scan (i + 1) nextMoved
                         let movedInRoom = scan 0 false
                         changed || movedInRoom) false
-                match anyMoved with
-                | true -> pass (passesLeft - 1)
-                | false -> ()
-        pass maxPasses
+                if anyMoved then
+                    pass (passesLeft - 1) true
+                else
+                    everMoved
+        pass maxPasses false
 
     // --- 4. Public Ledger & Branch Operations ---
 
@@ -851,23 +911,29 @@ module Opxel =
             let totalTarget = Array.sum targets
             let actualTotal = cxls |> Array.sumBy (fun c -> c.Hxls.Length)
             let allBalanced = actualTotal >= totalTarget && Array.forall2 (fun c t -> c.Hxls.Length >= t) cxls targets
-            match allBalanced with
-            | true -> cxls
-            | false ->
-                let offsets = neighborOffsets sqn
-                let emptyHost = HashSet<int64>()
-                let ledger = ledgerOfCxls occSet cxls
-                let rec cycle (cyclesLeft: int) =
-                    match cyclesLeft <= 0 with
-                    | true -> ()
-                    | false ->
-                        growLedgerToBudget offsets emptyHost ledger targets false
-                        growLedgerToBudget offsets emptyHost ledger targets true
-                        rebalanceLedger offsets ledger targets true (cxls.Length * 6)
-                        growLedgerToBudget offsets emptyHost ledger targets false
-                        cycle (cyclesLeft - 1)
-                cycle 2
-                compactifyLedger offsets ledger targets 2
+            let offsets = neighborOffsets sqn
+            let emptyHost = HashSet<int64>()
+            let ledger = ledgerOfCxls occSet cxls
+            let changed =
+                match allBalanced with
+                | true ->
+                    compactifyLedger offsets occSet ledger targets 6
+                | false ->
+                    let rec cycle (cyclesLeft: int) =
+                        match cyclesLeft <= 0 with
+                        | true -> ()
+                        | false ->
+                            growLedgerToBudget offsets emptyHost ledger targets false
+                            growLedgerToBudget offsets emptyHost ledger targets true
+                            rebalanceLedger offsets ledger targets true (cxls.Length * 6)
+                            growLedgerToBudget offsets emptyHost ledger targets false
+                            cycle (cyclesLeft - 1)
+                    cycle 2
+                    compactifyLedger offsets occSet ledger targets 6 |> ignore
+                    true
+            match changed with
+            | false -> cxls
+            | true ->
                 let final = ledgerToCxls elv cxls ledger
                 let allOccKeys = HashSet<int64>(occSet)
                 final |> Array.iter (fun cx -> cx.Hxls |> Array.iter (fun h -> allOccKeys.Add(packHxl h) |> ignore))
