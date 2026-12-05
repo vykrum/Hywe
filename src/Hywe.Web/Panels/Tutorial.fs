@@ -98,7 +98,7 @@ let private def t b a badge panel = { Title = t; Body = b; Annotation = a; Badge
 /// </summary>
 let basicStepDefs = [|
     def "Welcome to HYWE"
-        "Begin pre-geometry exploration by charting spatial intent. Extend your relational hierarchy by adding child space nodes."
+        "A relational computational spatial design environment for early-stage architecture. Define spaces and their relationships — HYWE generates discrete spatial configurations from that programme. Begin by adding a child space node."
         "Add Child node" BadgeAdd (Some TreePanel)
 
     def "Tweak labels and area weights"
