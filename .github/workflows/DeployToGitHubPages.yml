@@ -96,6 +96,7 @@ jobs:
         run: |
           dotnet publish ${{ env.PROJECT_PATH }} -c Release \
             -p:BlazorEnableTimeZoneSupport=false \
+            -p:BlazorEnableCompression=false \
             -p:RunAOTCompilation=false \
             -p:PublishTrimmed=true \
             -o ${{ env.PUBLISH_DIR }}
@@ -172,11 +173,6 @@ jobs:
 
       - name: Ensure .nojekyll exists
         run: touch ${{ env.PUBLISH_DIR }}/wwwroot/.nojekyll
-
-      - name: Compress WASM and DLL files
-        run: |
-          find ${{ env.PUBLISH_DIR }}/wwwroot -name '*.wasm' ! -name '*.wasm.gz' -exec gzip -9 -k {} \;
-          find ${{ env.PUBLISH_DIR }}/wwwroot -name '*.dll' ! -name '*.dll.gz' -exec gzip -9 -k {} \;
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
