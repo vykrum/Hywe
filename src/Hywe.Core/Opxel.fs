@@ -770,15 +770,23 @@ module Opxel =
             let targets = cxls |> Array.map (fun c -> max 1 (int (prpVlu c.Size)))
             let totalTarget = Array.sum targets
             let actualTotal = cxls |> Array.sumBy (fun c -> c.Hxls.Length)
-            match actualTotal >= totalTarget with
+            let allBalanced = actualTotal >= totalTarget && Array.forall2 (fun c t -> c.Hxls.Length >= t) cxls targets
+            match allBalanced with
             | true -> cxls
             | false ->
                 let offsets = neighborOffsets sqn
                 let emptyHost = HashSet<int64>()
                 let ledger = ledgerOfCxls occSet cxls
-                growLedgerToBudget offsets emptyHost ledger targets false
-                growLedgerToBudget offsets emptyHost ledger targets true
-                rebalanceLedger offsets ledger targets true cxls.Length
+                let rec cycle (cyclesLeft: int) =
+                    match cyclesLeft <= 0 with
+                    | true -> ()
+                    | false ->
+                        growLedgerToBudget offsets emptyHost ledger targets false
+                        growLedgerToBudget offsets emptyHost ledger targets true
+                        rebalanceLedger offsets ledger targets true (cxls.Length * 6)
+                        growLedgerToBudget offsets emptyHost ledger targets false
+                        cycle (cyclesLeft - 1)
+                cycle 2
                 let final = ledgerToCxls elv cxls ledger
                 let allOccKeys = HashSet<int64>(occSet)
                 final |> Array.iter (fun cx -> cx.Hxls |> Array.iter (fun h -> allOccKeys.Add(packHxl h) |> ignore))
