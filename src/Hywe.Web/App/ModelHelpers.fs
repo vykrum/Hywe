@@ -775,6 +775,11 @@ let private viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRu
                 attr.style "display: flex; flex-direction: column; align-items: center; gap: 15px; position: relative; width: 100%;"
 
                 div {
+                    attr.style "width: 100%; display: flex; justify-content: center;"
+                    NodeTree.viewLevelNav false model.Tree (TreeMsg >> dispatch)
+                }
+
+                div {
                     attr.id "hywe-sequence-selector"
                     attr.``class`` (if isSliderTutorialHl then "tutorial-hl-slider" else "")
                     attr.style "width: 100%;"
@@ -825,6 +830,10 @@ let private viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRu
             div {
                 attr.id "hywe-analyze-panel"
                 attr.style "display: flex; flex-direction: column; align-items: center; gap: 15px; position: relative; width: 100%;"
+                div {
+                    attr.style "width: 100%; display: flex; justify-content: center;"
+                    NodeTree.viewLevelNav false model.Tree (TreeMsg >> dispatch)
+                }
                 div {
                     attr.id "hywe-sequence-selector"; attr.style "width: 100%;"
                     sequenceSlider currentSqn minIdx maxIdx (fun i -> SetSqnIndex i |> dispatch)
@@ -899,6 +908,10 @@ let private viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRu
         | BatchPanel ->
             div {
                 attr.style "width: 100vw; margin-left: calc(-50vw + 50%); min-height: 500px; display: flex; flex-direction: column; align-items: center; background: #ffffff;"
+                div {
+                    attr.style "width: 100%; max-width: 800px; display: flex; justify-content: center; padding: 8px 10px 0; box-sizing: border-box;"
+                    NodeTree.viewLevelNav false model.Tree (TreeMsg >> dispatch)
+                }
                 let toMarker lvl = match lvl with 0 -> "L0" | _ -> sprintf "L%d" lvl
                 let rawResults = Cache.getAllVariations (toMarker model.Tree.ActiveLevel) model.LayoutCache
                 match rawResults.Length > 0 && model.BatchProgress = 24 with
