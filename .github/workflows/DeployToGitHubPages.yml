@@ -163,10 +163,7 @@ jobs:
         run: find ${{ env.PUBLISH_DIR }}/wwwroot -name "*.pdb" -type f -delete
 
       - name: Rewrite base href
-        uses: SteveSandersonMS/ghaction-rewrite-base-href@v1
-        with:
-          html_path: ${{ env.PUBLISH_DIR }}/wwwroot/index.html
-          base_href: /
+        run: sed -i -E 's|<base href="[^"]*"\s*/?>|<base href="/" />|' ${{ env.PUBLISH_DIR }}/wwwroot/index.html
 
       - name: Create CNAME file
         run: echo 'hywe.in' > ${{ env.PUBLISH_DIR }}/wwwroot/CNAME
@@ -175,7 +172,7 @@ jobs:
         run: touch ${{ env.PUBLISH_DIR }}/wwwroot/.nojekyll
 
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
           path: ${{ env.PUBLISH_DIR }}/wwwroot
 
@@ -190,4 +187,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
