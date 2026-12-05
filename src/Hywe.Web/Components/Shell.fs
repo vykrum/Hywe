@@ -28,40 +28,6 @@ let siteHeader (_dispatch: Message -> unit) =
     }
 
 
-/// The fullscreen loading screen shown before WASM is ready
-let loadingScreen (_current: AppScreen) = empty()
-
-/// The introduction splash screen shown after loading
-let introSplash (current: AppScreen) (dispatch: Message -> unit) =
-    div {
-        attr.id "introduction"
-        match current with
-        | IntroScreen -> attr.``class`` "ready"
-        | MainScreen -> attr.``class`` "fade-out"
-        | LoadingScreen -> attr.empty()
-
-        match current with
-        | MainScreen -> attr.style "pointer-events: none;"
-        | _ -> attr.empty()
-            
-        on.click (fun _ -> dispatch TransitionToMain)
-
-        section {
-            attr.id "intro-main"
-            attr.``class`` "intro-section"
-            text "Weave spatial configurations with"
-            br {}
-            br {}
-            strong { text " H Y W E " }
-            br {}
-            br {}
-            text "A relational computational spatial design environment for early-stage architecture."
-            br {}
-            br {}
-            text "Define spaces and their relationships. HYWE generates discrete spatial configurations from that programme."
-        }
-    }
-
 /// The site footer with social links and license
 let siteFooter (_current: AppScreen) (dispatch: Message -> unit) =
     footer {
