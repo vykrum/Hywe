@@ -52,6 +52,32 @@
     <meta name="twitter:site" content="@_hywe_" />
     <meta name="twitter:creator" content="@_hywe_" />
 
+    <base href="/">
+    <link rel="preload" as="script" href="_framework/blazor.webassembly.js" />
+    <style>
+        body { margin: 0; font-family: 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        .site-header { display: flex; flex-direction: row; align-items: flex-start; position: relative; z-index: 1000; width: 100%; height: 37px; background: #2c2e2f; }
+        .site-header > div:first-child, .site-header img:first-child { flex-shrink: 0; }
+        .site-header .title { color: #fff; font-size: 20px; padding: 0 10px 7px 10px; white-space: nowrap; width: 125px; min-width: 125px; flex-shrink: 0; box-sizing: border-box; }
+        .site-header .logo-acronym { z-index: 200; flex-shrink: 1; min-width: 0; }
+        .site-header .logo-acronym img { max-width: 100%; height: auto; object-fit: contain; }
+        #loading-frame { position: fixed; inset: 37px 0 0 0; z-index: 900; overflow: hidden; background: #ffffff; }
+        .fullscreen-bg-fallback, video.fullscreen-bg { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 100vw; height: 100dvh; min-width: 100vw; min-height: 100dvh; pointer-events: none; }
+        .fullscreen-bg-fallback { z-index: 90; background: #ffffff; }
+        video.fullscreen-bg { object-fit: cover; z-index: 100; background-color: transparent; }
+        video.fullscreen-bg.video-hidden { display: none !important; }
+    </style>
+    <link rel="stylesheet" href="css/app.css?v=18" media="print" onload="this.media='all'" />
+    <noscript><link rel="stylesheet" href="css/app.css?v=18" /></noscript>
+
+    <link rel="icon" type="image/png" href="/images/favicon-96x96.png" sizes="96x96" />
+    <link rel="icon" type="image/svg+xml" href="/images/favicon.svg" />
+    <link rel="shortcut icon" href="/images/favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Hywe" />
+    <link rel="manifest" href="site.webmanifest" />
+    <script src="scripts/install.js"></script>
+
     <!-- JSON-LD Structured Data Schema for HYWE -->
     <script type="application/ld+json" id="hywe-schema">
     {
@@ -216,32 +242,6 @@
       ]
     }
     </script>
-
-    <base href="/">
-    <link rel="preload" as="script" href="_framework/blazor.webassembly.js" />
-    <style>
-        body { margin: 0; font-family: 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-        .site-header { display: flex; flex-direction: row; align-items: flex-start; position: relative; z-index: 1000; width: 100%; height: 37px; background: #2c2e2f; }
-        .site-header > div:first-child, .site-header img:first-child { flex-shrink: 0; }
-        .site-header .title { color: #fff; font-size: 20px; padding: 0 10px 7px 10px; white-space: nowrap; width: 125px; min-width: 125px; flex-shrink: 0; box-sizing: border-box; }
-        .site-header .logo-acronym { z-index: 200; flex-shrink: 1; min-width: 0; }
-        .site-header .logo-acronym img { max-width: 100%; height: auto; object-fit: contain; }
-        #loading-frame { position: fixed; inset: 37px 0 0 0; z-index: 900; overflow: hidden; background: #ffffff; }
-        .fullscreen-bg-fallback, video.fullscreen-bg { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 100vw; height: 100dvh; min-width: 100vw; min-height: 100dvh; pointer-events: none; }
-        .fullscreen-bg-fallback { z-index: 90; background: #ffffff; }
-        video.fullscreen-bg { object-fit: cover; z-index: 100; background-color: transparent; }
-        video.fullscreen-bg.video-hidden { display: none !important; }
-    </style>
-    <link rel="stylesheet" href="css/app.css?v=18" media="print" onload="this.media='all'" />
-    <noscript><link rel="stylesheet" href="css/app.css?v=18" /></noscript>
-
-    <link rel="icon" type="image/png" href="/images/favicon-96x96.png" sizes="96x96" />
-    <link rel="icon" type="image/svg+xml" href="/images/favicon.svg" />
-    <link rel="shortcut icon" href="/images/favicon.ico" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png" />
-    <meta name="apple-mobile-web-app-title" content="Hywe" />
-    <link rel="manifest" href="site.webmanifest" />
-    <script src="scripts/install.js"></script>
 </head>
 
 <body>
