@@ -314,6 +314,67 @@ let updateSub (js: IJSRuntime) msg model =
 let renderNode = NodeElement.renderNode
 
 
+/// <summary>
+/// Renders the level and nest selector navigation bar.
+/// </summary>
+let viewLevelNav (showHeightInput: bool) (model: SubModel) (dispatch: SubMsg -> unit) =
+    let elevations = Serialization.getElevations model
+    let maxLevel = if model.Levels.IsEmpty then 0 else model.Levels.Keys |> Seq.max
+    div {
+        attr.``class`` "level-controls-container"
+        span { attr.``class`` "level-label"; text "LEVELS:" }
+        forEach (List.init (maxLevel + 1) id) (fun i ->
+            let elv = if i < elevations.Length then elevations.[i] else 0.0
+            let elvStr = if elv = floor elv then string (int elv) else string elv
+            let levelTab =
+                button {
+                    attr.``class`` (if model.ActiveLevel = i && model.ActiveNest.IsNone then "level-tab active" else "level-tab")
+                    on.pointerdown (fun _ -> dispatch (SetLevel i))
+                    text elvStr
+                }
+            
+            let nestTabs = 
+                model.Nests 
+                |> Map.toList 
+                |> List.filter (fun (_, tree) -> tree.Level = i)
+                |> List.map (fun (nId, _) ->
+                    let isActive = model.ActiveNest = Some nId
+                    button {
+                        attr.``class`` (if isActive then "level-tab nest active" else "level-tab nest")
+                        on.pointerdown (fun _ -> dispatch (SetNest nId))
+                        text $"N{nId}"
+                    }
+                )
+            
+            concat {
+                levelTab
+                for t in nestTabs do t
+            }
+        )
+        
+        if showHeightInput then
+            // Terminal Level Height Input
+            let topElv = if elevations.Length > 0 then elevations.[elevations.Length - 1] else model.TopExtrusion
+            let baseOfTop = if elevations.Length > 1 then elevations.[elevations.Length - 2] else 0.0
+            
+            div {
+                attr.``class`` "level-input-wrapper"
+                input {
+                    attr.``type`` "text"
+                    attr.``class`` "level-tab level-input"
+                    attr.value (if topElv = floor topElv then string (int topElv) else string topElv)
+                    on.input (fun ev -> 
+                        let newVal = string ev.Value
+                        match Double.TryParse newVal with
+                        | true, v -> 
+                            let relative = max 0.1 (v - baseOfTop)
+                            dispatch (SetTopExtrusion (string relative))
+                        | _ -> ()
+                    )
+                }
+            }
+    }
+
 let viewTreeEditor (model: SubModel) (colorList: string[]) (dispatch: SubMsg -> unit) : Node =      
 
     let currentLvlRoot = getCurrentTree model
@@ -349,67 +410,13 @@ let viewTreeEditor (model: SubModel) (colorList: string[]) (dispatch: SubMsg -> 
                 renderAll child $"{prefix}.{i + 1}" colorList allNodes
         }
 
-    let elevations = Serialization.getElevations model
-    let maxLevel = if model.Levels.IsEmpty then 0 else model.Levels.Keys |> Seq.max
     let containerClasses = if model.DraggingId.IsSome then "tree-container is-dragging-any" else "tree-container"
 
     let touchAction = if model.DraggingId.IsSome || model.PendingDragId.IsSome then "none" else "pan-x pan-y pinch-zoom"
 
     concat {
         // Level Nav
-        div {
-            attr.``class`` "level-controls-container"
-            span { attr.``class`` "level-label"; text "LEVELS:" }
-            forEach (List.init (maxLevel + 1) id) (fun i ->
-                let elv = if i < elevations.Length then elevations.[i] else 0.0
-                let elvStr = if elv = floor elv then string (int elv) else string elv
-                let levelTab =
-                    button {
-                        attr.``class`` (if model.ActiveLevel = i && model.ActiveNest.IsNone then "level-tab active" else "level-tab")
-                        on.pointerdown (fun _ -> dispatch (SetLevel i))
-                        text elvStr
-                    }
-                
-                let nestTabs = 
-                    model.Nests 
-                    |> Map.toList 
-                    |> List.filter (fun (_, tree) -> tree.Level = i)
-                    |> List.map (fun (nId, _) ->
-                        let isActive = model.ActiveNest = Some nId
-                        button {
-                            attr.``class`` (if isActive then "level-tab nest active" else "level-tab nest")
-                            on.pointerdown (fun _ -> dispatch (SetNest nId))
-                            text $"N{nId}"
-                        }
-                    )
-                
-                concat {
-                    levelTab
-                    for t in nestTabs do t
-                }
-            )
-            
-            // Terminal Level Height Input
-            let topElv = if elevations.Length > 0 then elevations.[elevations.Length - 1] else model.TopExtrusion
-            let baseOfTop = if elevations.Length > 1 then elevations.[elevations.Length - 2] else 0.0
-            
-            div {
-                attr.``class`` "level-input-wrapper"
-                input {
-                    attr.``type`` "text"
-                    attr.``class`` "level-tab level-input"
-                    attr.value (if topElv = floor topElv then string (int topElv) else string topElv)
-                    on.input (fun ev -> 
-                        let newVal = string ev.Value
-                        match Double.TryParse newVal with
-                        | true, v -> 
-                            let relative = max 0.1 (v - baseOfTop)
-                            dispatch (SetTopExtrusion (string relative))
-                        | _ -> ()
-                    )
-                }
-            }
-        }
+        viewLevelNav true model dispatch
 
         // Tree Container
         div {
