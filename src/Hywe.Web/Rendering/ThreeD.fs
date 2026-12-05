@@ -149,6 +149,9 @@ let extrudePolygons
     (viewLocked: bool)
     : Async<unit> =
     async {
+        // Lazy-load WebGPU script on first 3D view
+        do! js.InvokeVoidAsync("ensureWebGpuLoaded").AsTask() |> Async.AwaitTask
+
         // Register shaders before initialization
         do! js.InvokeVoidAsync("registerWebGPUShaders", 
                                 Shaders.computeWgsl, 

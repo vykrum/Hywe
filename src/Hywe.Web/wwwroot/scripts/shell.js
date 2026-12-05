@@ -961,3 +961,24 @@ document.addEventListener('selectionchange', function () {
         }
     }
 });
+
+// --- Lazy-Load WebGPU Runtime on First 3D View ---
+window._webGpuLoadPromise = null;
+window.ensureWebGpuLoaded = function () {
+    if (typeof window.registerWebGPUShaders === "function") {
+        return Promise.resolve();
+    }
+    if (!window._webGpuLoadPromise) {
+        window._webGpuLoadPromise = new Promise((resolve, reject) => {
+            const s = document.createElement("script");
+            s.src = "scripts/webgpu.js";
+            s.onload = () => resolve();
+            s.onerror = (err) => {
+                window._webGpuLoadPromise = null;
+                reject(err);
+            };
+            document.body.appendChild(s);
+        });
+    }
+    return window._webGpuLoadPromise;
+};

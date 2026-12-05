@@ -603,7 +603,7 @@ module Opxel =
             else
                 false
 
-        let trySwapOrAbsorb (fromIdx: int) (key: int64) : bool =
+        let trySwapOrAbsorb (allowOuterReloc: bool) (fromIdx: int) (key: int64) : bool =
             let fromBucket = ledger.Buckets.[fromIdx]
             if key = ledger.Bases.[fromIdx] || fromBucket.Count <= 1 then
                 false
@@ -636,38 +636,42 @@ module Opxel =
                     | None ->
                         if toCnt >= 4 || (toCnt >= 3 && fromBucket.Count > targets.[fromIdx]) then
                             transferLedgerCell offsets ledger fromIdx toIdx key
-                        elif ownCnt = 1 then
+                        elif allowOuterReloc && ownCnt = 1 then
                             tryRelocateOuterTail fromIdx key
                         else
                             false
-                elif ownCnt = 1 then
+                elif allowOuterReloc && ownCnt = 1 then
                     tryRelocateOuterTail fromIdx key
                 else
                     false
 
         let snapshotBuf = ResizeArray<int64>()
+        let runPass (allowOuterReloc: bool) =
+            [| 0 .. ledger.Buckets.Length - 1 |]
+            |> Array.fold (fun changed idx ->
+                snapshotBuf.Clear()
+                snapshotBuf.AddRange(ledger.Buckets.[idx])
+                let rec scan i moved =
+                    if i >= snapshotBuf.Count then
+                        moved
+                    else
+                        let nextMoved = if trySwapOrAbsorb allowOuterReloc idx snapshotBuf.[i] then true else moved
+                        scan (i + 1) nextMoved
+                let movedInRoom = scan 0 false
+                changed || movedInRoom) false
+
         let rec pass (passesLeft: int) (everMoved: bool) =
             if passesLeft <= 0 then
                 everMoved
             else
-                let anyMoved =
-                    [| 0 .. ledger.Buckets.Length - 1 |]
-                    |> Array.fold (fun changed idx ->
-                        snapshotBuf.Clear()
-                        snapshotBuf.AddRange(ledger.Buckets.[idx])
-                        let rec scan i moved =
-                            if i >= snapshotBuf.Count then
-                                moved
-                            else
-                                let nextMoved = if trySwapOrAbsorb idx snapshotBuf.[i] then true else moved
-                                scan (i + 1) nextMoved
-                        let movedInRoom = scan 0 false
-                        changed || movedInRoom) false
-                if anyMoved then
+                if runPass false then
                     pass (passesLeft - 1) true
                 else
                     everMoved
-        pass maxPasses false
+
+        let movedNeighbors = pass (max 0 (maxPasses - 1)) false
+        let movedOuter = if maxPasses > 0 then runPass true else false
+        movedNeighbors || movedOuter
 
     // --- 4. Public Ledger & Branch Operations ---
 

@@ -218,6 +218,7 @@
     </script>
 
     <base href="/">
+    <link rel="preload" as="script" href="_framework/blazor.webassembly.js" />
     <style>
         body { margin: 0; font-family: 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
         .site-header { display: flex; flex-direction: row; align-items: flex-start; position: relative; z-index: 1000; width: 100%; height: 37px; background: #2c2e2f; }
@@ -335,7 +336,6 @@
     </script>
     <script src="_framework/blazor.webassembly.js" defer></script>
     <script src="scripts/shell.js" defer></script>
-    <script src="scripts/webgpu.js" defer></script>
     <script src="scripts/hymap.js?v=7" defer></script>
     <script>
         // Autoplay verification: gracefully fallback to animated background if autoplay is disallowed
