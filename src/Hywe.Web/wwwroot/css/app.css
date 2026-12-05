@@ -964,7 +964,7 @@ video.fullscreen-bg {
 
 .fullscreen-bg-fallback {
     z-index: 90;
-    background: #ffffff url('../images/loader.jpeg') center center / cover no-repeat;
+    background: #ffffff;
     animation: bg-ambient-drift 10s ease-in-out infinite;
     will-change: transform;
 }
@@ -1026,7 +1026,7 @@ video::-webkit-media-controls-start-playback-button {
     position: fixed;
     inset: 37px 0 0 0;
     transition: opacity 0.8s ease;
-    background: #ffffff url('../images/loader.jpeg') center center / cover no-repeat;
+    background: #ffffff;
     z-index: 900;
     opacity: 1;
     will-change: opacity;

@@ -29,10 +29,6 @@
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet"></noscript>
 
-    <!-- Critical Preloads for Instant Visual Paint -->
-    <link rel="preload" as="image" href="images/loader.jpeg" />
-
-
     <!-- Open Graph (Facebook, LinkedIn, etc.) -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="HYWE" />
@@ -229,9 +225,9 @@
         .site-header .title { color: #fff; font-size: 20px; padding: 0 10px 7px 10px; white-space: nowrap; width: 125px; min-width: 125px; flex-shrink: 0; box-sizing: border-box; }
         .site-header .logo-acronym { z-index: 200; flex-shrink: 1; min-width: 0; }
         .site-header .logo-acronym img { max-width: 100%; height: auto; object-fit: contain; }
-        #loading-frame { position: fixed; inset: 37px 0 0 0; z-index: 900; overflow: hidden; background: #ffffff url('images/loader.jpeg') center center / cover no-repeat; }
+        #loading-frame { position: fixed; inset: 37px 0 0 0; z-index: 900; overflow: hidden; background: #ffffff; }
         .fullscreen-bg-fallback, video.fullscreen-bg { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 100vw; height: 100dvh; min-width: 100vw; min-height: 100dvh; pointer-events: none; }
-        .fullscreen-bg-fallback { z-index: 90; background: #ffffff url('images/loader.jpeg') center center / cover no-repeat; }
+        .fullscreen-bg-fallback { z-index: 90; background: #ffffff; }
         video.fullscreen-bg { object-fit: cover; z-index: 100; background-color: transparent; }
         .is-opera-mini video.fullscreen-bg, video.fullscreen-bg.video-hidden { display: none !important; }
     </style>
@@ -271,7 +267,7 @@
 
         <div id="loading-frame">
             <div class="fullscreen-bg-fallback" aria-hidden="true"></div>
-            <video class="fullscreen-bg" autoplay muted loop playsinline webkit-playsinline poster="images/loader.jpeg" onerror="this.classList.add('video-hidden')" onpause="if(!this.ended && this.currentTime===0){this.classList.add('video-hidden')}">
+            <video class="fullscreen-bg" autoplay muted loop playsinline webkit-playsinline onerror="this.classList.add('video-hidden')" onpause="if(!this.ended && this.currentTime===0){this.classList.add('video-hidden')}">
                 <source src="images/loader.webm" type="video/webm">
                 <source src="images/loader.mp4" type="video/mp4">
             </video>
@@ -346,7 +342,6 @@
         };
         window.triggerHaptic = window.vibrateHaptic;
     </script>
-    <script src="scripts/benchmarks.js" defer></script>
     <script src="_framework/blazor.webassembly.js" defer></script>
     <script src="scripts/shell.js" defer></script>
     <script src="scripts/webgpu.js" defer></script>

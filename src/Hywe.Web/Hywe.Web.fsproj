@@ -7,6 +7,15 @@
 		<PublishTrimmed>true</PublishTrimmed>
 		<TrimMode>full</TrimMode>
 	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(Configuration)' == 'Release'">
+		<DebuggerSupport>false</DebuggerSupport>
+		<EnableUnsafeUTF7Encoding>false</EnableUnsafeUTF7Encoding>
+		<EventSourceSupport>false</EventSourceSupport>
+		<HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
+		<MetricsSupport>false</MetricsSupport>
+		<StackTraceSupport>false</StackTraceSupport>
+	</PropertyGroup>
 	
 	<ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
 		<ServiceWorker Include="wwwroot\service-worker.js" PublishedContent="wwwroot\service-worker.published.js" />
@@ -64,8 +73,8 @@
 		<Compile Include="App/ModelHelpers.fs" />
 		<Compile Include="Components/Shell.fs" />
 		<Compile Include="App/AppState.fs" />
-		<Compile Include="../../benchmarks/Hywe.Core.Benchmarks/BenchmarkCases.fs" />
-		<Compile Include="App/Benchmarks.fs" />
+		<Compile Include="../../benchmarks/Hywe.Core.Benchmarks/BenchmarkCases.fs" Condition="'$(Configuration)' == 'Debug'" />
+		<Compile Include="App/Benchmarks.fs" Condition="'$(Configuration)' == 'Debug'" />
 		<Compile Include="App/Main.fs" />
 		<Compile Include="App/Startup.fs" />
 	</ItemGroup>
