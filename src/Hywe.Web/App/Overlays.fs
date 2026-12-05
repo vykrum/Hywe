@@ -424,6 +424,19 @@ let viewAboutModal (model: Model) (dispatch: Message -> unit) =
                     }
                 }
 
+                div {
+                    attr.``class`` "hywe-card"
+                    attr.style "margin: 14px 0 16px 0; padding: 14px 16px; background: #f8fafc; border-left: 3px solid #18181b;"
+                    p {
+                        attr.style "font-size: 14px; font-weight: 600; color: #18181b; margin: 0 0 6px 0;"
+                        text "Weave spatial configurations with H Y W E"
+                    }
+                    p {
+                        attr.style "font-size: 13px; line-height: 1.5; color: #444; margin: 0;"
+                        text "A relational computational spatial design environment for early-stage architecture. Define spaces and their relationships—HYWE generates discrete spatial configurations from that programme."
+                    }
+                }
+
                 p {
                     attr.style "font-size: 15px; line-height: 1.6; color: #1a1a1a; margin: 16px 0 12px 0;"
                     text "HYWE is a computational spatial design environment for exploring architecture from "

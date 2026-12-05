@@ -29,53 +29,7 @@ let siteHeader (_dispatch: Message -> unit) =
 
 
 /// The fullscreen loading screen shown before WASM is ready
-let loadingScreen (current: AppScreen) =
-    div {
-        attr.id "loading-frame"
-        match current with
-        | LoadingScreen -> attr.empty()
-        | _ -> attr.style "opacity: 0; pointer-events: none;"
-        
-        match current with
-        | LoadingScreen ->
-            div {
-                attr.``class`` "fullscreen-bg-fallback"
-                "aria-hidden" => "true"
-            }
-            video {
-                attr.``class`` "fullscreen-bg"
-                attr.autoplay true
-                attr.muted true
-                attr.loop true
-                "poster" => "images/loader.jpeg"
-                "playsinline" => "playsinline"
-                "webkit-playsinline" => "webkit-playsinline"
-                "onerror" => "this.classList.add('video-hidden')"
-                source { attr.src "images/loader.webm"; attr.``type`` "video/webm" }
-                source { attr.src "images/loader.mp4"; attr.``type`` "video/mp4" }
-            }
-        | _ -> empty()
-        
-        section {
-            attr.id "intro-load"
-            attr.``class`` "intro-section"
-            text "Weave spatial configurations with"
-            br {}
-            br {}
-            strong { text " H Y W E " }
-            br {}
-            br {}
-            text "A relational computational spatial design environment for early-stage architecture."
-            br {}
-            br {}
-            text "Define spaces and their relationships. HYWE generates discrete spatial configurations from that programme."
-            div {
-                attr.``class`` "loadingText"
-                text "Loading"
-                span {}
-            }
-        }
-    }
+let loadingScreen (_current: AppScreen) = empty()
 
 /// The introduction splash screen shown after loading
 let introSplash (current: AppScreen) (dispatch: Message -> unit) =
@@ -87,31 +41,11 @@ let introSplash (current: AppScreen) (dispatch: Message -> unit) =
         | LoadingScreen -> attr.empty()
 
         match current with
-        | MainScreen -> attr.style "pointer-events: none; display: none;"
+        | MainScreen -> attr.style "pointer-events: none;"
         | _ -> attr.empty()
             
         on.click (fun _ -> dispatch TransitionToMain)
 
-        match current with
-        | MainScreen -> empty()
-        | _ ->
-            div {
-                attr.``class`` "fullscreen-bg-fallback"
-                "aria-hidden" => "true"
-            }
-            video {
-                attr.id "intro-video"
-                attr.``class`` "fullscreen-bg"
-                attr.autoplay true
-                attr.muted true
-                attr.loop true
-                "poster" => "images/loader.jpeg"
-                "playsinline" => "playsinline"
-                "webkit-playsinline" => "webkit-playsinline"
-                "onerror" => "this.classList.add('video-hidden')"
-                source { attr.src "images/loader.webm"; attr.``type`` "video/webm" }
-                source { attr.src "images/loader.mp4"; attr.``type`` "video/mp4" }
-            }
         section {
             attr.id "intro-main"
             attr.``class`` "intro-section"
@@ -125,30 +59,15 @@ let introSplash (current: AppScreen) (dispatch: Message -> unit) =
             br {}
             br {}
             text "Define spaces and their relationships. HYWE generates discrete spatial configurations from that programme."
-            
-            div {
-                let tapCls = match current with IntroScreen -> "tapText visible" | _ -> "tapText"
-                attr.``class`` tapCls
-                attr.style "margin-top: 16px;"
-                text "Tap to Continue"
-                span {}
-            }
         }
     }
 
 /// The site footer with social links and license
-let siteFooter (current: AppScreen) (dispatch: Message -> unit) =
+let siteFooter (_current: AppScreen) (dispatch: Message -> unit) =
     footer {
         attr.id "footer"
-        match current with
-        | MainScreen -> attr.``class`` "fade-in"
-        | _ -> attr.empty()
-
-        match current with
-        | MainScreen ->
-            attr.style "flex-wrap: wrap; justify-content: center; display: flex; opacity: 1; transition: opacity 0.5s ease; flex-direction: column; align-items: center;"
-        | _ ->
-            attr.style "display: none; opacity: 0;"
+        attr.``class`` "fade-in"
+        attr.style "flex-wrap: wrap; justify-content: center; display: flex; opacity: 1; transition: opacity 0.5s ease; flex-direction: column; align-items: center;"
         
         div {
             attr.style "display: flex; gap: 25px; padding: 20px;"

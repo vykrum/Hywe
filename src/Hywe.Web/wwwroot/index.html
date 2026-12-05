@@ -222,8 +222,6 @@
 
     <base href="/">
     <link rel="stylesheet" href="css/app.css?v=18" />
-    <link id="leaflet-css" rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link id="leaflet-geocoder-css" rel="stylesheet" href="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.css" />
 
     <link rel="icon" type="image/png" href="/images/favicon-96x96.png" sizes="96x96" />
     <link rel="icon" type="image/svg+xml" href="/images/favicon.svg" />
@@ -255,108 +253,6 @@
                 <img src="images/hyweLogoAcronym.png" width="200" height="45" alt="HYWE acronym">
             </div>
         </header>
-
-        <dialog id="pre-about-dialog" class="hywe-prose">
-            <button type="button" class="hywe-modal-close" onclick="document.getElementById('pre-about-dialog').close()" aria-label="Close dialog">✕</button>
-            <h1>HYWE <span style="font-size: 15px; font-weight: 400; color: #666; margin-left: 8px;">Hygrid Woven Ensemble</span></h1>
-            <p style="font-size: 15px; line-height: 1.6; color: #1a1a1a; margin: 16px 0 12px 0;">
-                HYWE is a computational spatial design environment for exploring architecture from <strong>relationships rather than geometry</strong>.
-            </p>
-            <p style="font-size: 14px; line-height: 1.6; color: #444; margin-bottom: 12px;">
-                Instead of beginning by drawing rooms and then deciding how they connect, HYWE begins with spatial intent: hierarchy, sequence, adjacency, containment, boundaries, and flow.
-            </p>
-            <p style="font-size: 14px; line-height: 1.6; color: #444; margin-bottom: 22px;">
-                These relationships are compiled into spatial configurations through a deterministic computational process. The result is not a single prescribed solution, but a spatial system that can be generated, inspected, modified, compared, and explored.
-            </p>
-
-            <h2>Define → Generate → Explore</h2>
-            <div class="hywe-auto-grid">
-                <div class="hywe-card hywe-card-accent">
-                    <strong>Define</strong>
-                    <p>Express architectural intent through hierarchical structure, spatial relationships, sequence, boundaries, and constraints.</p>
-                    <p style="margin-top: 8px; color: #777; font-size: 12px;">Intent can be constructed visually or represented through HYWE's compact spatial syntax.</p>
-                </div>
-                <div class="hywe-card hywe-card-accent">
-                    <strong>Generate</strong>
-                    <p>HYWE translates this relational structure into spatial configurations using its discrete Hygrid model.</p>
-                    <p style="margin-top: 8px; margin-bottom: 4px; font-weight: 500; font-size: 12px; color: #555;">The same underlying relationships can resolve into:</p>
-                    <ul style="margin: 0 0 8px 16px; padding: 0; font-size: 12px; color: #666; line-height: 1.5;">
-                        <li>planar spatial layouts</li>
-                        <li>site-bounded configurations</li>
-                        <li>hierarchical spatial arrangements</li>
-                        <li>volumetric massing</li>
-                    </ul>
-                    <p style="margin: 0; color: #777; font-size: 12px;">Because the process is deterministic, the same encoded intent produces the same configuration.</p>
-                </div>
-                <div class="hywe-card hywe-card-accent">
-                    <strong>Explore</strong>
-                    <p>The generated configurations become a space for investigation.</p>
-                    <p style="margin-top: 8px; color: #666; font-size: 12px;">Inspect relationships, modify constraints, compare alternatives, analyse spatial properties, and explore permutations of the same underlying intent.</p>
-                    <p style="margin-top: 8px; color: #777; font-size: 12px;">HYWE therefore treats early-stage design not simply as drawing, but as exploring a structured space of possibilities.</p>
-                </div>
-            </div>
-
-            <h2>Why HYWE?</h2>
-            <p style="font-size: 14px; line-height: 1.6; color: #444; margin-bottom: 10px;">
-                Most architectural computational tools begin with geometry: points, curves, surfaces, solids, or predefined components.
-            </p>
-            <p style="font-size: 14.5px; line-height: 1.6; color: #1a1a1a; margin-bottom: 10px; background: #fafafa; border-left: 3px solid #111; padding: 10px 14px; border-radius: 0 4px 4px 0;">
-                <strong>HYWE asks a different question:</strong><br>
-                <em>Can architectural intent be represented as relationships first, and can those relationships be computationally resolved into geometry?</em>
-            </p>
-            <p style="font-size: 14px; line-height: 1.6; color: #444; margin-bottom: 14px;">
-                This shifts the emphasis from drawing a solution toward defining a system from which solutions can emerge.
-            </p>
-            <p style="font-size: 13.5px; line-height: 1.5; color: #333; margin-bottom: 6px; font-weight: 500;">
-                HYWE is a computational investigation into:
-            </p>
-            <ul style="margin: 0 0 22px 20px; padding: 0; font-size: 13.5px; color: #555; line-height: 1.65;">
-                <li>relational and flow-based spatial design</li>
-                <li>deterministic generative systems</li>
-                <li>computational architectural programming</li>
-                <li>discrete spatial topology</li>
-                <li>hierarchical space formation</li>
-                <li>systematic exploration of spatial permutations</li>
-            </ul>
-
-            <h2>An Evolving Research Environment</h2>
-            <p style="font-size: 13.5px; line-height: 1.6; color: #444; margin-bottom: 10px;">
-                HYWE is not intended to replace comprehensive architectural modelling, structural coordination, or construction documentation.
-            </p>
-            <p style="font-size: 13.5px; line-height: 1.6; color: #444; margin-bottom: 12px;">
-                It focuses deliberately on the early and exploratory stages of architectural design — where relationships are established, alternatives are generated, and the boundaries of a design problem are still being discovered.
-            </p>
-            <p style="font-size: 13.5px; line-height: 1.6; color: #555; margin-bottom: 18px;">
-                The application, computational engine, documentation, and growing dataset form parts of the same ongoing research.
-            </p>
-
-            <div class="hywe-auto-grid">
-                <a href="https://wiki.hywe.in" target="_blank" rel="noopener noreferrer" class="hywe-card-link">
-                    <div class="hywe-card-link-header"><span>HYWE Wiki</span><span>→</span></div>
-                    <div class="hywe-card-link-url">wiki.hywe.in</div>
-                </a>
-                <a href="https://repo.hywe.in" target="_blank" rel="noopener noreferrer" class="hywe-card-link">
-                    <div class="hywe-card-link-header"><span>HYWE Engine</span><span>→</span></div>
-                    <div class="hywe-card-link-url">repo.hywe.in</div>
-                </a>
-                <a href="https://hywe.in/api/" target="_blank" rel="noopener noreferrer" class="hywe-card-link">
-                    <div class="hywe-card-link-header"><span>HYWE API</span><span>→</span></div>
-                    <div class="hywe-card-link-url">api.hywe.in</div>
-                </a>
-                <a href="https://data.hywe.in" target="_blank" rel="noopener noreferrer" class="hywe-card-link">
-                    <div class="hywe-card-link-header"><span>HYWE Data</span><span>→</span></div>
-                    <div class="hywe-card-link-url">data.hywe.in</div>
-                </a>
-                <a href="https://linkedin.hywe.in" target="_blank" rel="noopener noreferrer" class="hywe-card-link">
-                    <div class="hywe-card-link-header"><span>LinkedIn</span><span>→</span></div>
-                    <div class="hywe-card-link-url">linkedin.hywe.in</div>
-                </a>
-                <a href="https://x.com/_hywe_" target="_blank" rel="noopener noreferrer" class="hywe-card-link">
-                    <div class="hywe-card-link-header"><span>X (Twitter)</span><span>→</span></div>
-                    <div class="hywe-card-link-url">x.com/_hywe_</div>
-                </a>
-            </div>
-        </dialog>
 
         <div id="loading-frame">
             <div class="fullscreen-bg-fallback" aria-hidden="true"></div>
@@ -446,9 +342,6 @@
     <script src="_framework/blazor.webassembly.js" defer></script>
     <script src="scripts/shell.js" defer></script>
     <script src="scripts/webgpu.js" defer></script>
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
-    <script src="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.js" defer></script>
-    <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js" defer></script>
     <script src="scripts/hymap.js?v=7" defer></script>
     <script>
         // Autoplay verification: gracefully fallback to animated background if autoplay is disallowed

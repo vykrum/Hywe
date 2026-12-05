@@ -1219,8 +1219,10 @@ video::-webkit-media-controls-start-playback-button {
 }
 
 #introduction.fade-out {
-    opacity: 0.25;
-    transition: opacity 0.8s ease;
+    opacity: 0;
+    transform: translateY(42vh) scale(0.12);
+    visibility: hidden;
+    transition: transform 0.65s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.55s ease, visibility 0s linear 0.65s;
 }
 
 
