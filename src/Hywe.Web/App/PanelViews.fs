@@ -339,17 +339,18 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                 | false ->
                     div {
                         attr.style "text-align:center; padding: 40px 20px; color: #888; width: 100%; display: flex; flex-direction: column; align-items: center;"
+
+                        // Text Above - Multi-line, width constrained to match 4x6 grid (156px)
                         div {
                             attr.style "font-family: 'Outfit', system-ui, sans-serif; font-size: 1.1em; letter-spacing: 0.5px; color: #666; width: 156px; margin-bottom: 15px; text-align: center; font-weight: 500; line-height: 1.3;"
-                            text (sprintf "W e a v i n g  %d / 24" model.BatchProgress)
+                            text "Generating Configurations"
                         }
+
+                        span { attr.``class`` "spinner"; attr.style "display: block; margin-bottom: 25px;" }
+
+                        // Progress Grid (4x6) - Delicate filleted squares
                         div {
-                            attr.style "width: 156px; margin: 0 auto 24px; background: #eee; border-radius: 3px; height: 6px; overflow: hidden;"
-                            div {
-                                attr.style (sprintf "width: %d%%; height: 100%%; background: #363636; transition: width 0.5s ease;" (int (float model.BatchProgress / 24.0 * 100.0)))
-                            }
-                        }
-                        div {
+                            // 4 columns * 14px + 3 gaps * 14px = 56 + 42 = 98px
                             attr.style "display: grid; grid-template-columns: repeat(4, 14px); grid-template-rows: repeat(6, 14px); gap: 14px; margin: 0 auto; justify-content: center; width: 98px;"
                             forEach [0 .. 23] (fun i ->
                                 let isComplete = i < model.BatchProgress
@@ -359,6 +360,15 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                                 }
                             )
                         }
+
+                        if model.IsHyweaving then
+                            button {
+                                attr.``class`` "hywe-btn"
+                                attr.style "margin-top: 24px; color: #E67E22; font-weight: 600; letter-spacing: 0.5px;"
+                                attr.disabled model.IsCancelling
+                                on.click (fun _ -> dispatch CancelBatch)
+                                text (if model.IsCancelling then "S T O P P I N G . . ." else "S T O P")
+                            }
                     }
             }
 
