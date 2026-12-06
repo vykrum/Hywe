@@ -194,7 +194,7 @@ module Hexel =
     /// <summary>Advances multiple active cluster seeds (as packed <c>int64</c> keys) reusing a caller-supplied batch <see cref="System.Collections.Generic.HashSet{T}"/>.</summary>
     let incrementsKeysInto (offsets: (int * int)[]) (elv: int) (localBatchSet: System.Collections.Generic.HashSet<int64>) (hxo: (int64 * int)[]) (occKeys: System.Collections.Generic.HashSet<int64>) : (int64 * int)[] =
         let invalidKey = packXY 0 0
-        hxo |> Array.iter (fun (k, _) -> occKeys.Add(k) |> ignore)
+        hxo |> Array.iter (fun (k, w) -> if w >= 0 then occKeys.Add(k) |> ignore)
         let inc =
             hxo
             |> Array.map (fun st ->

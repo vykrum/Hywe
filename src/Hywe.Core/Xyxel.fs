@@ -356,7 +356,7 @@ module Xyxel =
     /// Executes spatial construction for a single level, growing child Coxels recursively from the root Coxel according to the architectural tree.
     /// </summary>
     /// <remarks>
-    /// Iteratively folds over <c>ctx.ScaledTree</c> branches, invoking <see cref="Coxel.coxelChildren"/> to grow
+    /// Iteratively folds over <c>ctx.ScaledTree</c> branches, invoking <see cref="Coxel.coxelChildrenWithKeys"/> and <see cref="Opxel.optimizeBranchWithKeys"/> to grow
     /// child rooms against the updated parent and cumulative obstacle set, then extracts cleaned outer perimeter
     /// polygons for each synthesized Coxel.
     /// </remarks>
@@ -387,7 +387,8 @@ module Xyxel =
                 match acc |> Array.tryFindIndex (fun x -> x.Rfid = parentId) with
                 | Some idx ->
                     let host = acc.[idx]
-                    let updatedHost, newCxls = Opxel.coxelChildrenWithKeys seq elv host group occKeys
+                    let rawHost, rawChildren = Coxel.coxelChildrenWithKeys seq elv host group occKeys
+                    let updatedHost, newCxls = Opxel.optimizeBranchWithKeys seq elv rawHost rawChildren group occKeys
                     let expectedChildren = group.Length - 1
                     let finalHost, finalNewCxls, finalOccKeys, finalAcc =
                         match newCxls.Length < expectedChildren && acc.Length > 1 with
@@ -403,7 +404,8 @@ module Xyxel =
                                 | false ->
                                     boostedOccKeys.Add(packHxl cx.Base) |> ignore
                                     cx.Hxls |> Array.iter (fun h -> boostedOccKeys.Add(packHxl h) |> ignore))
-                            let uh, nc = Opxel.coxelChildrenWithKeys seq elv boostedHost group boostedOccKeys
+                            let rh, rc = Coxel.coxelChildrenWithKeys seq elv boostedHost group boostedOccKeys
+                            let uh, nc = Opxel.optimizeBranchWithKeys seq elv rh rc group boostedOccKeys
                             uh, nc, boostedOccKeys, boostedAcc
                     let nextAcc = Array.append (finalAcc |> Array.mapi (fun i cx -> match i = idx with true -> finalHost | false -> cx)) finalNewCxls
                     buildTree (Array.tail tre) nextAcc finalOccKeys

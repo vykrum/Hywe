@@ -104,78 +104,7 @@ module Opxel =
             offsets |> Array.exists (fun (dx, dy) -> bSet.Contains(packXY (x + dx) (y + dy)))
         hasNbr a.Base || (a.Hxls |> Array.exists hasNbr)
 
-    // --- 2. Host Expansion & Branch Seed Selection ---
-
-    let private isBlocked (occSet: HashSet<int64>) (localSet: HashSet<int64>) (k: int64) =
-        occSet.Contains(k) || localSet.Contains(k)
-
-    let private openNeighborCountKey (offsets: (int * int)[]) (occSet: HashSet<int64>) (localSet: HashSet<int64>) (k: int64) =
-        let x = unpackX k
-        let y = unpackY k
-        offsets
-        |> Array.filter (fun (dx, dy) -> not (isBlocked occSet localSet (packXY (x + dx) (y + dy))))
-        |> Array.length
-
-    let private viableHostCells (offsets: (int * int)[]) (hostHxls: Hxl[]) (occSet: HashSet<int64>) =
-        let localSet = hxlKeySet hostHxls
-        hostHxls
-        |> Array.filter (fun x -> AV(hxlCrd x) = x && openNeighborCountKey offsets occSet localSet (packHxl x) > 0)
-        |> Array.sortByDescending (fun x -> openNeighborCountKey offsets occSet localSet (packHxl x))
-
-    let private expandHostForChildren (offsets: (int * int)[]) (elv: int) (bsCx: Cxl) (needed: int) (occSet: HashSet<int64>) =
-        let initial =
-            match Array.isEmpty bsCx.Hxls with
-            | true -> [| unpackAV elv (packHxl bsCx.Base) |]
-            | false -> bsCx.Hxls
-        let maxSteps = max 12 (needed * 4)
-
-        let checkCur (cur: Hxl[]) =
-            let chkSet = HashSet<int64>(occSet)
-            cur |> Array.iter (fun h -> chkSet.Add(packHxl h) |> ignore)
-            hxlChkKeys offsets elv chkSet cur
-
-        let rec grow (cur: Hxl[]) (stepsLeft: int) =
-            let viable = viableHostCells offsets cur occSet
-            match viable.Length >= needed || stepsLeft <= 0 with
-            | true ->
-                let checkedHxls = checkCur cur
-                checkedHxls, viableHostCells offsets checkedHxls occSet
-            | false ->
-                let localSet = hxlKeySet cur
-                let candidates =
-                    cur
-                    |> Array.collect (fun h ->
-                        let k = packHxl h
-                        let x = unpackX k
-                        let y = unpackY k
-                        offsets |> Array.map (fun (dx, dy) -> packXY (x + dx) (y + dy)))
-                    |> Array.distinct
-                    |> Array.filter (fun nk -> not (isBlocked occSet localSet nk))
-
-                match Array.isEmpty candidates with
-                | true ->
-                    let checkedHxls = checkCur cur
-                    checkedHxls, viableHostCells offsets checkedHxls occSet
-                | false ->
-                    let bestKey = candidates |> Array.maxBy (openNeighborCountKey offsets occSet localSet)
-                    let nextCur = checkCur (Array.append cur [| unpackAV elv bestKey |])
-                    grow nextCur (stepsLeft - 1)
-
-        grow initial maxSteps
-
-    let private selectChildSeeds (offsets: (int * int)[]) (viableSeeds: Hxl[]) (needed: int) (occSet: HashSet<int64>) =
-        let emptyLocal = HashSet<int64>()
-        match needed <= 0 || Array.isEmpty viableSeeds with
-        | true -> [||]
-        | false ->
-            match viableSeeds.Length <= needed with
-            | true -> viableSeeds
-            | false ->
-                let divs = viableSeeds.Length / needed
-                viableSeeds
-                |> Array.chunkBySize divs
-                |> Array.take needed
-                |> Array.map (fun chunk -> chunk |> Array.maxBy (fun h -> openNeighborCountKey offsets occSet emptyLocal (packHxl h)))
+    // --- 2. Branch Repair & Resilience ---
 
     let private repairMissingChildren (sqn: Sqn) (offsets: (int * int)[]) (elv: int) (updatedHost: Cxl) (children: Cxl[]) (tre: (Prp*Prp*Prp)[]) (occSet: HashSet<int64>) =
         let expected = Array.tail tre
@@ -284,41 +213,6 @@ module Opxel =
             expected |> Array.fold step (updatedHost, children |> Array.filter childValid)
 
     // --- 3. Pure Functional SpatialLedger ---
-
-    let private computeProportionalTargets (desired: int[]) (totalBudget: int) =
-        let count = desired.Length
-        match count = 0 || totalBudget <= 0 with
-        | true -> desired
-        | false ->
-            let sumDesired = desired |> Array.sum |> max 1
-            let raw =
-                desired
-                |> Array.map (fun d -> max 1 (int (System.Math.Round(float d * float totalBudget / float sumDesired))))
-            let diff = totalBudget - Array.sum raw
-
-            let rec adjust (arr: int[]) (rem: int) =
-                match rem = 0 with
-                | true -> arr
-                | false ->
-                    match rem > 0 with
-                    | true ->
-                        let idx =
-                            arr
-                            |> Array.indexed
-                            |> Array.maxBy (fun (i, v) -> desired.[i] - v)
-                            |> fst
-                        let next = arr |> Array.mapi (fun i v -> match i = idx with true -> v + 1 | false -> v)
-                        adjust next (rem - 1)
-                    | false ->
-                        let candidates = arr |> Array.indexed |> Array.filter (fun (_, v) -> v > 1)
-                        match Array.isEmpty candidates with
-                        | true -> arr
-                        | false ->
-                            let idx = candidates |> Array.maxBy (fun (i, v) -> v - desired.[i]) |> fst
-                            let next = arr |> Array.mapi (fun i v -> match i = idx with true -> v - 1 | false -> v)
-                            adjust next (rem + 1)
-
-            adjust raw diff
 
     type private SpatialLedger = {
         OccSet: HashSet<int64>
@@ -478,6 +372,7 @@ module Opxel =
     let private rebalanceLedger (offsets: (int * int)[]) (ledger: SpatialLedger) (targets: int[]) (ratioMode: bool) (maxSteps: int) =
         let countOf i = ledgerCellCount ledger i
         let defRing = HashSet<int64>()
+        let candidateBuf = ResizeArray<int64>()
         let rec step (stepsLeft: int) =
             match stepsLeft <= 0 with
             | true -> ()
@@ -501,9 +396,9 @@ module Opxel =
                         | false -> arr |> Array.sortByDescending (fun j -> countOf j - targets.[j])
 
                 let transferred =
-                    deficits
-                    |> Array.exists (fun defIdx ->
-                        let la = countOf defIdx
+                    (false, deficits)
+                    ||> Array.fold (fun moved defIdx ->
+                        let mutable la = countOf defIdx
                         let ta = targets.[defIdx]
                         let defBucket = ledger.Buckets.[defIdx]
                         defRing.Clear()
@@ -511,18 +406,24 @@ module Opxel =
                             let x = unpackX k
                             let y = unpackY k
                             offsets |> Array.iter (fun (dx, dy) -> defRing.Add(packXY (x + dx) (y + dy)) |> ignore)
-                        donors
-                        |> Array.filter (fun donIdx ->
-                            donIdx <> defIdx &&
-                            (not ratioMode || (countOf donIdx - 1) * ta > (la + 1) * targets.[donIdx]))
-                        |> Array.exists (fun donIdx ->
-                            let donBucket = ledger.Buckets.[donIdx]
-                            let candidate =
-                                donBucket
-                                |> Seq.tryFind (fun key ->
-                                    defRing.Contains(key) &&
-                                    transferLedgerCell offsets ledger donIdx defIdx key)
-                            candidate.IsSome))
+                        let mutable anyMoved = false
+                        let mutable dIdx = 0
+                        while dIdx < donors.Length && la < ta do
+                            let donIdx = donors.[dIdx]
+                            dIdx <- dIdx + 1
+                            if donIdx <> defIdx && (not ratioMode || (countOf donIdx - 1) * ta > (la + 1) * targets.[donIdx]) then
+                                candidateBuf.Clear()
+                                for key in ledger.Buckets.[donIdx] do
+                                    if defRing.Contains(key) then
+                                        candidateBuf.Add(key)
+                                let mutable cIdx = 0
+                                while cIdx < candidateBuf.Count && la < ta && countOf donIdx > 1 && (not ratioMode || (countOf donIdx - 1) * ta > (la + 1) * targets.[donIdx]) do
+                                    let key = candidateBuf.[cIdx]
+                                    cIdx <- cIdx + 1
+                                    if transferLedgerCell offsets ledger donIdx defIdx key then
+                                        anyMoved <- true
+                                        la <- la + 1
+                        moved || anyMoved)
 
                 match transferred with
                 | false -> ()
@@ -559,32 +460,28 @@ module Opxel =
                             distinct <- distinct + 1
             let mutable bestIdx = -1
             let mutable bestCnt = 0
+            let mutable totalOtherCnt = 0
             for j = 0 to distinct - 1 do
+                totalOtherCnt <- totalOtherCnt + neighborCnts.[j]
                 if neighborCnts.[j] > bestCnt || (neighborCnts.[j] = bestCnt && (bestIdx = -1 || neighborIds.[j] < bestIdx)) then
                     bestCnt <- neighborCnts.[j]
                     bestIdx <- neighborIds.[j]
-            ownCnt, bestIdx, bestCnt, distinct
-
-        let countNeighborsOf (targetIdx: int) (key: int64) (excludeKey: int64) =
-            let x = unpackX key
-            let y = unpackY key
-            let mutable cnt = 0
-            for i = 0 to offsets.Length - 1 do
-                let dx, dy = offsets.[i]
-                let nk = packXY (x + dx) (y + dy)
-                if nk <> excludeKey then
-                    let mutable nOwner = -1
-                    if ledger.Owners.TryGetValue(nk, &nOwner) && nOwner = targetIdx then
-                        cnt <- cnt + 1
-            cnt
+            ownCnt, bestIdx, bestCnt, totalOtherCnt
 
         let tryMajorityTransfer (fromIdx: int) (key: int64) : bool =
             let fromBucket = ledger.Buckets.[fromIdx]
             if key = ledger.Bases.[fromIdx] || fromBucket.Count <= 1 then
                 false
             else
-                let ownCnt, toIdx, toCnt, _ = classifyCell fromIdx key
-                if toIdx >= 0 && toCnt > ownCnt then
+                let ownCnt, toIdx, toCnt, totalOtherCnt = classifyCell fromIdx key
+                let canTransfer =
+                    toIdx >= 0 &&
+                    totalOtherCnt > ownCnt &&
+                    (toCnt > ownCnt || (toCnt = ownCnt && toIdx < fromIdx)) &&
+                    (ownCnt <= 1 ||
+                     fromBucket.Count > targets.[fromIdx] ||
+                     float fromBucket.Count / float (max 1 targets.[fromIdx]) > float ledger.Buckets.[toIdx].Count / float (max 1 targets.[toIdx]))
+                if canTransfer then
                     ledger.Owners.[key] <- toIdx
                     fromBucket.Remove(key) |> ignore
                     ledger.Buckets.[toIdx].Add(key) |> ignore
@@ -642,22 +539,25 @@ module Opxel =
             let seen = HashSet<int64>()
             input
             |> Array.map (fun cxl ->
+                let (_, _, elv) = hxlCrd cxl.Base
+                let baseKey = packHxl cxl.Base
                 let uniqueHxls =
                     cxl.Hxls
                     |> Array.filter (fun h -> seen.Add(packHxl h))
-                let baseKey = packHxl cxl.Base
                 let finalHxls =
-                    match Array.isEmpty uniqueHxls && seen.Add(baseKey) with
-                    | true -> [| cxl.Base |]
+                    match Array.isEmpty uniqueHxls with
+                    | true ->
+                        match cxl.Base <> identity elv && seen.Add(baseKey) with
+                        | true -> [| cxl.Base |]
+                        | false -> [||]
                     | false -> uniqueHxls
                 let newBase =
-                    match seen.Contains(baseKey) || not (Array.contains cxl.Base finalHxls) with
-                    | true ->
+                    match finalHxls |> Array.tryFind (fun h -> packHxl h = baseKey) with
+                    | Some h -> h
+                    | None ->
                         match Array.tryHead finalHxls with
                         | Some h -> h
-                        | None -> cxl.Base
-                    | false -> cxl.Base
-                seen.Add(packHxl newBase) |> ignore
+                        | None -> identity elv
                 { cxl with Base = newBase; Hxls = finalHxls })
 
         let deduped = deduplicateOwnership cxls
@@ -693,15 +593,16 @@ module Opxel =
                         | [] -> cxl, [||]
                         | mainComp :: rest ->
                             let mainArr = mainComp |> Seq.map (unpackAV elv) |> Seq.toArray
-                            let newBase =
-                                match mainComp.Contains(packHxl cxl.Base) with
-                                | true -> cxl.Base
-                                | false -> mainArr.[0]
                             let keptHxls = cxl.Hxls |> Array.filter (fun h -> mainComp.Contains(packHxl h))
                             let finalHxls =
                                 match Array.isEmpty keptHxls with
                                 | true -> mainArr
                                 | false -> keptHxls
+                            let baseKey = packHxl cxl.Base
+                            let newBase =
+                                match finalHxls |> Array.tryFind (fun h -> packHxl h = baseKey) with
+                                | Some h -> h
+                                | None -> finalHxls.[0]
                             let orphanCells = rest |> List.toArray |> Array.collect (fun s -> s |> Seq.map (unpackAV elv) |> Seq.toArray)
                             { cxl with Base = newBase; Hxls = finalHxls }, orphanCells)
                 |> Array.unzip
@@ -730,32 +631,33 @@ module Opxel =
             allOrphans |> Array.fold absorb keepMain
 
     /// <summary>
-    /// High-performance variant of <see cref="coxelChildren"/> that threads a caller-owned <c>HashSet&lt;int64&gt;</c>
-    /// of occupied keys in place, avoiding per-branch array deduplication and set reconstruction.
+    /// Optimizes a synthesized parent-children branch by repairing starved children,
+    /// proportionally rebalancing cell counts, enforcing single-owner contiguity, and updating <paramref name="occSet"/>.
     /// </summary>
-    let coxelChildrenWithKeys (sqn : Sqn) (elv : int) (bsCx : Cxl) (tre : (Prp*Prp*Prp)[]) (occSet : HashSet<int64>) =
+    let optimizeBranchWithKeys (sqn : Sqn) (elv : int) (initialHost : Cxl) (rawChildren : Cxl[]) (tre : (Prp*Prp*Prp)[]) (occSet : HashSet<int64>) =
         let offsets = neighborOffsets sqn
         let cnt = (Array.length tre) - 1
         let desiredHostCount = int (prpVlu (let (_, c, _) = tre.[0] in c))
         let desiredChildCounts = Array.tail tre |> Array.map (fun (_, c, _) -> max 1 (int (prpVlu c)))
         let desiredChildrenTotal = desiredChildCounts |> Array.sum
 
-        let finalParentHxls, chHx = expandHostForChildren offsets elv bsCx cnt occSet
-        let initialHost = { bsCx with Hxls = finalParentHxls }
+        let hostExtra = max 0 (initialHost.Hxls.Length - desiredHostCount)
+        let hasMissingOrEmpty =
+            rawChildren.Length < cnt ||
+            (rawChildren |> Array.exists (fun c -> Array.isEmpty c.Hxls))
 
-        let hostExtra = max 0 (finalParentHxls.Length - desiredHostCount)
-        let preTargets = computeProportionalTargets desiredChildCounts (max cnt (desiredChildrenTotal - hostExtra))
-        let adjustedTre =
-            tre
-            |> Array.mapi (fun i (r, c, l) ->
-                match i = 0 with
-                | true -> (r, c, l)
-                | false -> (r, Count preTargets.[i - 1], l))
-
-        let chBs = selectChildSeeds offsets chHx cnt occSet
-        let ini = Array.map2 (fun a (b, c, d) -> a, b, c, d) chBs (Array.tail adjustedTre |> Array.take chBs.Length)
-        let cxc1 = coxelWithKeys sqn elv ini occSet
-        let updatedBsCx, repaired = repairMissingChildren sqn offsets elv initialHost cxc1 adjustedTre occSet
+        let updatedBsCx, repaired =
+            match hasMissingOrEmpty with
+            | false -> initialHost, rawChildren
+            | true ->
+                let preTargets = computeProportionalTargets desiredChildCounts (max cnt (desiredChildrenTotal - hostExtra))
+                let adjustedTre =
+                    tre
+                    |> Array.mapi (fun i (r, c, l) ->
+                        match i = 0 with
+                        | true -> (r, c, l)
+                        | false -> (r, Count preTargets.[i - 1], l))
+                repairMissingChildren sqn offsets elv initialHost rawChildren adjustedTre occSet
 
         let actualChildrenTotal = repaired |> Array.sumBy (fun c -> c.Hxls.Length)
         let postTargets = computeProportionalTargets desiredChildCounts (max actualChildrenTotal (desiredChildrenTotal - hostExtra))
@@ -800,10 +702,16 @@ module Opxel =
                     cx.Hxls |> Array.iter (fun h -> chOcKeys.Add(packHxl h) |> ignore))
 
                 let finalCxc =
-                    balanced |> Array.map (fun x -> 
+                    balanced |> Array.map (fun x ->
                         let h2 = hxlChkKeys offsets elv chOcKeys x.Hxls
-                        let baseCheck = hxlChkKeys offsets elv chOcKeys [|x.Base|]
-                        let b2 = match baseCheck with | [||] -> x.Base | _ -> baseCheck.[0]
+                        let baseKey = packHxl x.Base
+                        let b2 =
+                            match h2 |> Array.tryFind (fun h -> packHxl h = baseKey) with
+                            | Some h -> h
+                            | None ->
+                                match Array.tryHead h2 with
+                                | Some h -> h
+                                | None -> x.Base
                         { x with Hxls = h2; Base = b2 })
 
                 let verifiedAll = ensureContiguous sqn (Array.append [| updatedBsCx |] finalCxc)
@@ -818,27 +726,21 @@ module Opxel =
         verifiedHost, verifiedChildren
 
     /// <summary>
-    /// Generates child Coxels hierarchically around a parent Coxel host with deterministic host expansion,
-    /// missing-child repair, proportional ledger rebalancing, and single-owner contiguity verification.
+    /// Optimizes a synthesized parent-children branch and returns the updated occupied hexels.
     /// </summary>
-    /// <param name="sqn">Traversal sequence.</param>
-    /// <param name="elv">Elevation layer.</param>
-    /// <param name="bsCx">Parent host Coxel.</param>
-    /// <param name="tre">Array of (RefId, Count, Label) specifications for the branch.</param>
-    /// <param name="occ">Already occupied hexels.</param>
-    /// <returns>Updated parent Coxel, generated child Coxels, and updated occupied hexels.</returns>
     /// <example>
     /// <code>
     /// let sqn = Hexel.Sqn.VRCWEE
     /// let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
     /// let parentCxl = (Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 4, Coxel.Label "Living") |] [||]).[0]
     /// let branch = [| (Coxel.Refid "1", Coxel.Count 4, Coxel.Label "Living"); (Coxel.Refid "1.1", Coxel.Count 2, Coxel.Label "Balcony") |]
-    /// let updatedParent, children, newOcc = Opxel.coxelChildren sqn 0 parentCxl branch [||]
+    /// let rawHost, rawChildren, _ = Coxel.coxelChildren sqn 0 parentCxl branch [||]
+    /// let updatedParent, children, newOcc = Opxel.optimizeBranch sqn 0 rawHost rawChildren branch [||]
     /// </code>
     /// </example>
-    let coxelChildren (sqn : Sqn) (elv : int) (bsCx : Cxl) (tre : (Prp*Prp*Prp)[]) (occ : Hxl[]) =
+    let optimizeBranch (sqn : Sqn) (elv : int) (initialHost : Cxl) (rawChildren : Cxl[]) (tre : (Prp*Prp*Prp)[]) (occ : Hxl[]) =
         let occSet = hxlKeySet occ
-        let verifiedHost, verifiedChildren = coxelChildrenWithKeys sqn elv bsCx tre occSet
+        let verifiedHost, verifiedChildren = optimizeBranchWithKeys sqn elv initialHost rawChildren tre occSet
         let verifiedOcc =
             Array.concat [|
                 occ
@@ -867,7 +769,7 @@ module Opxel =
             let changed =
                 match allBalanced with
                 | true ->
-                    compactifyLedger offsets occSet ledger targets 6
+                    compactifyLedger offsets occSet ledger targets 10
                 | false ->
                     let rec cycle (cyclesLeft: int) =
                         match cyclesLeft <= 0 with
@@ -875,11 +777,11 @@ module Opxel =
                         | false ->
                             growLedgerToBudget offsets emptyHost ledger targets false
                             growLedgerToBudget offsets emptyHost ledger targets true
-                            rebalanceLedger offsets ledger targets true (cxls.Length * 6)
+                            rebalanceLedger offsets ledger targets true (max (cxls.Length * 8) (ledgerTotalCount ledger / 16))
                             growLedgerToBudget offsets emptyHost ledger targets false
                             cycle (cyclesLeft - 1)
                     cycle 2
-                    compactifyLedger offsets occSet ledger targets 6 |> ignore
+                    compactifyLedger offsets occSet ledger targets 10 |> ignore
                     true
             match changed with
             | false -> cxls
@@ -891,8 +793,14 @@ module Opxel =
                     final
                     |> Array.map (fun x ->
                         let h2 = hxlChkKeys offsets elv allOccKeys x.Hxls
-                        let baseCheck = hxlChkKeys offsets elv allOccKeys [| x.Base |]
-                        let b2 = match baseCheck with | [||] -> x.Base | _ -> baseCheck.[0]
+                        let baseKey = packHxl x.Base
+                        let b2 =
+                            match h2 |> Array.tryFind (fun h -> packHxl h = baseKey) with
+                            | Some h -> h
+                            | None ->
+                                match Array.tryHead h2 with
+                                | Some h -> h
+                                | None -> x.Base
                         { x with Hxls = h2; Base = b2 })
                 match Array.forall (isConnected sqn) normalized with
                 | true -> normalized
