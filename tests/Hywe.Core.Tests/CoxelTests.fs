@@ -230,3 +230,79 @@ module CoxelTests =
                 |> Array.length)
         Assert.True(leafTailCount <= 2, $"Expected <= 2 non-base leaf tail cells, got {leafTailCount}")
         rooms |> Array.iter (fun r -> Assert.True(Opxel.isConnected Hexel.Sqn.VRCCEE r))
+
+    [<Fact>]
+    let ``coxelChildrenWithKeys and optimizeBranchWithKeys do not overlap host or root coxel`` () =
+        let sqn = Hexel.Sqn.HRCWNE
+        let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
+        let root = (Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 20, Coxel.Label "EntryFoyer") |] [||]).[0]
+        let branch =
+            [| (Coxel.Refid "1", Coxel.Count 20, Coxel.Label "EntryFoyer")
+               (Coxel.Refid "1.1", Coxel.Count 20, Coxel.Label "Veranda 1")
+               (Coxel.Refid "1.2", Coxel.Count 20, Coxel.Label "Veranda 2") |]
+        let occ = System.Collections.Generic.HashSet<int64>()
+        let rawHost, rawChildren = Coxel.coxelChildrenWithKeys sqn 0 root branch occ
+        let optHost, optChildren = Opxel.optimizeBranchWithKeys sqn 0 rawHost rawChildren branch occ
+
+        let assertDisjoint (rooms: Coxel.Cxl[]) =
+            let seen = System.Collections.Generic.HashSet<int * int * int>()
+            for r in rooms do
+                let coords =
+                    Array.append [| r.Base |] r.Hxls
+                    |> Array.map Hexel.hxlCrd
+                    |> Array.distinct
+                for c in coords do
+                    Assert.True(seen.Add(c), $"Duplicate coordinate {c} in room {Coxel.prpVlu r.Name}")
+
+        assertDisjoint (Array.append [| rawHost |] rawChildren)
+        assertDisjoint (Array.append [| optHost |] optChildren)
+
+    [<Fact>]
+    let ``generateMultiLevelLayout produces zero overlapping hexels across all rooms including root`` () =
+        let spec =
+            "L0(Q=HRCWNE/L=0/W=100/H=100/X=0/E=0/B=0/O=0,0,100,0,100,100,0,100/I=30,39,60,39,60,69,30,69/T=3)" +
+            "(1/115/EntryFoyer)(1.1/120/Veranda 1)(1.1.1/122/Living)(1.1.1.1/120/Master)(1.1.1.2/114/Kitchen)" +
+            "(1.2/118/Veranda 2)(1.2.1/116/Dining)(1.2.2/118/Guest)(1.2.3/112/Pavilion)"
+        let rooms, _, _, _ = Zaxel.generateMultiLevelLayout spec "0,0" [||] None None None
+        Assert.Equal(9, rooms.Length)
+        let seen = System.Collections.Generic.HashSet<int * int * int>()
+        for r in rooms do
+            Assert.NotEmpty(r.Hxls)
+            Assert.True(Opxel.isConnected Hexel.Sqn.HRCWNE r)
+            Assert.Contains(r.Base, r.Hxls)
+            let roomCoords = r.Hxls |> Array.map Hexel.hxlCrd
+            Assert.Equal(roomCoords.Length, (roomCoords |> Array.distinct).Length)
+            for c in roomCoords do
+                Assert.True(seen.Add(c), $"Overlapping coordinate {c} on room {Coxel.prpVlu r.Name}")
+
+    [<Fact>]
+    let ``generateMultiLevelLayout VRCCEE with odd-y entry preserves sub-lattice parity and has zero overlaps`` () =
+        let spec =
+            "L0(Q=VRCCEE/L=0/W=100/H=100/X=0/E=0/B=0/O=0,0,100,0,100,100,0,100/I=30,39,60,39,60,69,30,69/T=3)" +
+            "(1/115/EntryFoyer)(1.1/120/Veranda 1)(1.1.1/122/Living)(1.1.1.1/120/Master)(1.1.1.2/114/Kitchen)" +
+            "(1.2/118/Veranda 2)(1.2.1/116/Dining)(1.2.2/118/Guest)(1.2.3/112/Pavilion)"
+        let rooms, _, _, _ = Zaxel.generateMultiLevelLayout spec "15,5" [||] None None None
+        Assert.Equal(9, rooms.Length)
+        let seen = System.Collections.Generic.HashSet<int * int * int>()
+        for r in rooms do
+            Assert.NotEmpty(r.Hxls)
+            Assert.True(Opxel.isConnected Hexel.Sqn.VRCCEE r)
+            Assert.Contains(r.Base, r.Hxls)
+            for h in r.Hxls do
+                let _, y, _ = Hexel.hxlCrd h
+                Assert.True(y % 2 <> 0, $"Room {Coxel.prpVlu r.Name} jumped to even-y cell {Hexel.hxlCrd h}")
+                Assert.True(seen.Add(Hexel.hxlCrd h), $"Overlapping coordinate {Hexel.hxlCrd h} on room {Coxel.prpVlu r.Name}")
+
+    [<Fact>]
+    let ``redistributeLayout avoids extreme room size imbalance on VRCWEE`` () =
+        let spec =
+            "L0(Q=VRCWEE/L=0/W=100/H=100/X=0/E=0/B=0/O=0,0,100,0,100,100,0,100/I=30,39,60,39,60,69,30,69/T=3)" +
+            "(1/115/EntryFoyer)(1.1/120/Veranda 1)(1.1.1/122/Living)(1.1.1.1/120/Master)(1.1.1.2/114/Kitchen)" +
+            "(1.2/118/Veranda 2)(1.2.1/116/Dining)(1.2.2/118/Guest)(1.2.3/112/Pavilion)"
+        let rooms, _, _, _ = Zaxel.generateMultiLevelLayout spec "15,5" [||] None None None
+        Assert.Equal(9, rooms.Length)
+        let counts = rooms |> Array.map (fun r -> r.Hxls.Length)
+        let minC = Array.min counts
+        let maxC = Array.max counts
+        Assert.True(minC >= 100, $"Expected min room count >= 100, got {minC} (counts=%A{counts})")
+        Assert.True(maxC <= 350, $"Expected max room count <= 350, got {maxC} (counts=%A{counts})")

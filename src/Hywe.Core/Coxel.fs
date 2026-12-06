@@ -143,9 +143,10 @@ module Coxel =
                     | false -> ()
                     | true ->
                         let newEl = inc.[i]
-                        acc.[i].Add(newEl)
-                        let k, _ = newEl
-                        occKeys.Add(k) |> ignore
+                        let k, w = newEl
+                        if w >= 0 then
+                            acc.[i].Add(newEl)
+                            occKeys.Add(k) |> ignore
                         updateAcc (i + 1)
                 updateAcc 0
                 
@@ -312,7 +313,15 @@ module Coxel =
 
         let chBs = selectChildSeeds offsets chHx cnt occSet
         let ini = Array.map2 (fun a (b, c, d) -> a, b, c, d) chBs (Array.tail adjustedTre |> Array.take chBs.Length)
-        let cxc1 = coxelWithKeys sqn elv ini occSet
+        let childOccSet = System.Collections.Generic.HashSet<int64>(occSet)
+        childOccSet.Add(packHxl initialHost.Base) |> ignore
+        initialHost.Hxls |> Array.iter (fun h -> childOccSet.Add(packHxl h) |> ignore)
+        let cxc1 =
+            coxelWithKeys sqn elv ini childOccSet
+            |> Array.map (fun cx ->
+                match cx.Hxls with
+                | [||] -> { cx with Base = identity elv; Hxls = [||] }
+                | hs -> { cx with Base = hs.[0] })
         initialHost, cxc1
 
     /// <summary>

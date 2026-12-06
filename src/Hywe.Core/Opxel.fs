@@ -372,6 +372,7 @@ module Opxel =
     let private rebalanceLedger (offsets: (int * int)[]) (ledger: SpatialLedger) (targets: int[]) (ratioMode: bool) (maxSteps: int) =
         let countOf i = ledgerCellCount ledger i
         let defRing = HashSet<int64>()
+        let candidateBuf = ResizeArray<int64>()
         let rec step (stepsLeft: int) =
             match stepsLeft <= 0 with
             | true -> ()
@@ -395,9 +396,9 @@ module Opxel =
                         | false -> arr |> Array.sortByDescending (fun j -> countOf j - targets.[j])
 
                 let transferred =
-                    deficits
-                    |> Array.exists (fun defIdx ->
-                        let la = countOf defIdx
+                    (false, deficits)
+                    ||> Array.fold (fun moved defIdx ->
+                        let mutable la = countOf defIdx
                         let ta = targets.[defIdx]
                         let defBucket = ledger.Buckets.[defIdx]
                         defRing.Clear()
@@ -405,18 +406,24 @@ module Opxel =
                             let x = unpackX k
                             let y = unpackY k
                             offsets |> Array.iter (fun (dx, dy) -> defRing.Add(packXY (x + dx) (y + dy)) |> ignore)
-                        donors
-                        |> Array.filter (fun donIdx ->
-                            donIdx <> defIdx &&
-                            (not ratioMode || (countOf donIdx - 1) * ta > (la + 1) * targets.[donIdx]))
-                        |> Array.exists (fun donIdx ->
-                            let donBucket = ledger.Buckets.[donIdx]
-                            let candidate =
-                                donBucket
-                                |> Seq.tryFind (fun key ->
-                                    defRing.Contains(key) &&
-                                    transferLedgerCell offsets ledger donIdx defIdx key)
-                            candidate.IsSome))
+                        let mutable anyMoved = false
+                        let mutable dIdx = 0
+                        while dIdx < donors.Length && la < ta do
+                            let donIdx = donors.[dIdx]
+                            dIdx <- dIdx + 1
+                            if donIdx <> defIdx && (not ratioMode || (countOf donIdx - 1) * ta > (la + 1) * targets.[donIdx]) then
+                                candidateBuf.Clear()
+                                for key in ledger.Buckets.[donIdx] do
+                                    if defRing.Contains(key) then
+                                        candidateBuf.Add(key)
+                                let mutable cIdx = 0
+                                while cIdx < candidateBuf.Count && la < ta && countOf donIdx > 1 && (not ratioMode || (countOf donIdx - 1) * ta > (la + 1) * targets.[donIdx]) do
+                                    let key = candidateBuf.[cIdx]
+                                    cIdx <- cIdx + 1
+                                    if transferLedgerCell offsets ledger donIdx defIdx key then
+                                        anyMoved <- true
+                                        la <- la + 1
+                        moved || anyMoved)
 
                 match transferred with
                 | false -> ()
@@ -453,32 +460,28 @@ module Opxel =
                             distinct <- distinct + 1
             let mutable bestIdx = -1
             let mutable bestCnt = 0
+            let mutable totalOtherCnt = 0
             for j = 0 to distinct - 1 do
+                totalOtherCnt <- totalOtherCnt + neighborCnts.[j]
                 if neighborCnts.[j] > bestCnt || (neighborCnts.[j] = bestCnt && (bestIdx = -1 || neighborIds.[j] < bestIdx)) then
                     bestCnt <- neighborCnts.[j]
                     bestIdx <- neighborIds.[j]
-            ownCnt, bestIdx, bestCnt, distinct
-
-        let countNeighborsOf (targetIdx: int) (key: int64) (excludeKey: int64) =
-            let x = unpackX key
-            let y = unpackY key
-            let mutable cnt = 0
-            for i = 0 to offsets.Length - 1 do
-                let dx, dy = offsets.[i]
-                let nk = packXY (x + dx) (y + dy)
-                if nk <> excludeKey then
-                    let mutable nOwner = -1
-                    if ledger.Owners.TryGetValue(nk, &nOwner) && nOwner = targetIdx then
-                        cnt <- cnt + 1
-            cnt
+            ownCnt, bestIdx, bestCnt, totalOtherCnt
 
         let tryMajorityTransfer (fromIdx: int) (key: int64) : bool =
             let fromBucket = ledger.Buckets.[fromIdx]
             if key = ledger.Bases.[fromIdx] || fromBucket.Count <= 1 then
                 false
             else
-                let ownCnt, toIdx, toCnt, _ = classifyCell fromIdx key
-                if toIdx >= 0 && toCnt > ownCnt then
+                let ownCnt, toIdx, toCnt, totalOtherCnt = classifyCell fromIdx key
+                let canTransfer =
+                    toIdx >= 0 &&
+                    totalOtherCnt > ownCnt &&
+                    (toCnt > ownCnt || (toCnt = ownCnt && toIdx < fromIdx)) &&
+                    (ownCnt <= 1 ||
+                     fromBucket.Count > targets.[fromIdx] ||
+                     float fromBucket.Count / float (max 1 targets.[fromIdx]) > float ledger.Buckets.[toIdx].Count / float (max 1 targets.[toIdx]))
+                if canTransfer then
                     ledger.Owners.[key] <- toIdx
                     fromBucket.Remove(key) |> ignore
                     ledger.Buckets.[toIdx].Add(key) |> ignore
@@ -536,22 +539,25 @@ module Opxel =
             let seen = HashSet<int64>()
             input
             |> Array.map (fun cxl ->
+                let (_, _, elv) = hxlCrd cxl.Base
+                let baseKey = packHxl cxl.Base
                 let uniqueHxls =
                     cxl.Hxls
                     |> Array.filter (fun h -> seen.Add(packHxl h))
-                let baseKey = packHxl cxl.Base
                 let finalHxls =
-                    match Array.isEmpty uniqueHxls && seen.Add(baseKey) with
-                    | true -> [| cxl.Base |]
+                    match Array.isEmpty uniqueHxls with
+                    | true ->
+                        match cxl.Base <> identity elv && seen.Add(baseKey) with
+                        | true -> [| cxl.Base |]
+                        | false -> [||]
                     | false -> uniqueHxls
                 let newBase =
-                    match seen.Contains(baseKey) || not (Array.contains cxl.Base finalHxls) with
-                    | true ->
+                    match finalHxls |> Array.tryFind (fun h -> packHxl h = baseKey) with
+                    | Some h -> h
+                    | None ->
                         match Array.tryHead finalHxls with
                         | Some h -> h
-                        | None -> cxl.Base
-                    | false -> cxl.Base
-                seen.Add(packHxl newBase) |> ignore
+                        | None -> identity elv
                 { cxl with Base = newBase; Hxls = finalHxls })
 
         let deduped = deduplicateOwnership cxls
@@ -587,15 +593,16 @@ module Opxel =
                         | [] -> cxl, [||]
                         | mainComp :: rest ->
                             let mainArr = mainComp |> Seq.map (unpackAV elv) |> Seq.toArray
-                            let newBase =
-                                match mainComp.Contains(packHxl cxl.Base) with
-                                | true -> cxl.Base
-                                | false -> mainArr.[0]
                             let keptHxls = cxl.Hxls |> Array.filter (fun h -> mainComp.Contains(packHxl h))
                             let finalHxls =
                                 match Array.isEmpty keptHxls with
                                 | true -> mainArr
                                 | false -> keptHxls
+                            let baseKey = packHxl cxl.Base
+                            let newBase =
+                                match finalHxls |> Array.tryFind (fun h -> packHxl h = baseKey) with
+                                | Some h -> h
+                                | None -> finalHxls.[0]
                             let orphanCells = rest |> List.toArray |> Array.collect (fun s -> s |> Seq.map (unpackAV elv) |> Seq.toArray)
                             { cxl with Base = newBase; Hxls = finalHxls }, orphanCells)
                 |> Array.unzip
@@ -697,8 +704,14 @@ module Opxel =
                 let finalCxc =
                     balanced |> Array.map (fun x ->
                         let h2 = hxlChkKeys offsets elv chOcKeys x.Hxls
-                        let baseCheck = hxlChkKeys offsets elv chOcKeys [|x.Base|]
-                        let b2 = match baseCheck with | [||] -> x.Base | _ -> baseCheck.[0]
+                        let baseKey = packHxl x.Base
+                        let b2 =
+                            match h2 |> Array.tryFind (fun h -> packHxl h = baseKey) with
+                            | Some h -> h
+                            | None ->
+                                match Array.tryHead h2 with
+                                | Some h -> h
+                                | None -> x.Base
                         { x with Hxls = h2; Base = b2 })
 
                 let verifiedAll = ensureContiguous sqn (Array.append [| updatedBsCx |] finalCxc)
@@ -756,7 +769,7 @@ module Opxel =
             let changed =
                 match allBalanced with
                 | true ->
-                    compactifyLedger offsets occSet ledger targets 6
+                    compactifyLedger offsets occSet ledger targets 10
                 | false ->
                     let rec cycle (cyclesLeft: int) =
                         match cyclesLeft <= 0 with
@@ -764,11 +777,11 @@ module Opxel =
                         | false ->
                             growLedgerToBudget offsets emptyHost ledger targets false
                             growLedgerToBudget offsets emptyHost ledger targets true
-                            rebalanceLedger offsets ledger targets true (cxls.Length * 6)
+                            rebalanceLedger offsets ledger targets true (max (cxls.Length * 8) (ledgerTotalCount ledger / 16))
                             growLedgerToBudget offsets emptyHost ledger targets false
                             cycle (cyclesLeft - 1)
                     cycle 2
-                    compactifyLedger offsets occSet ledger targets 6 |> ignore
+                    compactifyLedger offsets occSet ledger targets 10 |> ignore
                     true
             match changed with
             | false -> cxls
@@ -780,8 +793,14 @@ module Opxel =
                     final
                     |> Array.map (fun x ->
                         let h2 = hxlChkKeys offsets elv allOccKeys x.Hxls
-                        let baseCheck = hxlChkKeys offsets elv allOccKeys [| x.Base |]
-                        let b2 = match baseCheck with | [||] -> x.Base | _ -> baseCheck.[0]
+                        let baseKey = packHxl x.Base
+                        let b2 =
+                            match h2 |> Array.tryFind (fun h -> packHxl h = baseKey) with
+                            | Some h -> h
+                            | None ->
+                                match Array.tryHead h2 with
+                                | Some h -> h
+                                | None -> x.Base
                         { x with Hxls = h2; Base = b2 })
                 match Array.forall (isConnected sqn) normalized with
                 | true -> normalized
