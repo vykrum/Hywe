@@ -181,6 +181,140 @@ module Coxel =
     let coxel (sqn : Sqn) (elv : int) (ini : (Hxl*Prp*Prp*Prp)[]) (occ : Hxl[]) = 
         coxelWithKeys sqn elv ini (hxlKeySet occ)
 
+    let internal computeProportionalTargets (desired: int[]) (totalBudget: int) =
+        let count = desired.Length
+        match count = 0 || totalBudget <= 0 with
+        | true -> desired
+        | false ->
+            let sumDesired = desired |> Array.sum |> max 1
+            let raw =
+                desired
+                |> Array.map (fun d -> max 1 (int (System.Math.Round(float d * float totalBudget / float sumDesired))))
+            let diff = totalBudget - Array.sum raw
+
+            let rec adjust (arr: int[]) (rem: int) =
+                match rem = 0 with
+                | true -> arr
+                | false ->
+                    match rem > 0 with
+                    | true ->
+                        let idx =
+                            arr
+                            |> Array.indexed
+                            |> Array.maxBy (fun (i, v) -> desired.[i] - v)
+                            |> fst
+                        let next = arr |> Array.mapi (fun i v -> match i = idx with true -> v + 1 | false -> v)
+                        adjust next (rem - 1)
+                    | false ->
+                        let candidates = arr |> Array.indexed |> Array.filter (fun (_, v) -> v > 1)
+                        match Array.isEmpty candidates with
+                        | true -> arr
+                        | false ->
+                            let idx = candidates |> Array.maxBy (fun (i, v) -> v - desired.[i]) |> fst
+                            let next = arr |> Array.mapi (fun i v -> match i = idx with true -> v - 1 | false -> v)
+                            adjust next (rem + 1)
+
+            adjust raw diff
+
+    let internal isBlocked (occSet: System.Collections.Generic.HashSet<int64>) (localSet: System.Collections.Generic.HashSet<int64>) (k: int64) =
+        occSet.Contains(k) || localSet.Contains(k)
+
+    let internal openNeighborCountKey (offsets: (int * int)[]) (occSet: System.Collections.Generic.HashSet<int64>) (localSet: System.Collections.Generic.HashSet<int64>) (k: int64) =
+        let x = unpackX k
+        let y = unpackY k
+        offsets
+        |> Array.filter (fun (dx, dy) -> not (isBlocked occSet localSet (packXY (x + dx) (y + dy))))
+        |> Array.length
+
+    let private viableHostCells (offsets: (int * int)[]) (hostHxls: Hxl[]) (occSet: System.Collections.Generic.HashSet<int64>) =
+        let localSet = hxlKeySet hostHxls
+        hostHxls
+        |> Array.filter (fun x -> AV(hxlCrd x) = x && openNeighborCountKey offsets occSet localSet (packHxl x) > 0)
+        |> Array.sortByDescending (fun x -> openNeighborCountKey offsets occSet localSet (packHxl x))
+
+    let private expandHostForChildren (offsets: (int * int)[]) (elv: int) (bsCx: Cxl) (needed: int) (occSet: System.Collections.Generic.HashSet<int64>) =
+        let initial =
+            match Array.isEmpty bsCx.Hxls with
+            | true -> [| unpackAV elv (packHxl bsCx.Base) |]
+            | false -> bsCx.Hxls
+        let maxSteps = max 12 (needed * 4)
+
+        let checkCur (cur: Hxl[]) =
+            let chkSet = System.Collections.Generic.HashSet<int64>(occSet)
+            cur |> Array.iter (fun h -> chkSet.Add(packHxl h) |> ignore)
+            hxlChkKeys offsets elv chkSet cur
+
+        let rec grow (cur: Hxl[]) (stepsLeft: int) =
+            let viable = viableHostCells offsets cur occSet
+            match viable.Length >= needed || stepsLeft <= 0 with
+            | true ->
+                let checkedHxls = checkCur cur
+                checkedHxls, viableHostCells offsets checkedHxls occSet
+            | false ->
+                let localSet = hxlKeySet cur
+                let candidates =
+                    cur
+                    |> Array.collect (fun h ->
+                        let k = packHxl h
+                        let x = unpackX k
+                        let y = unpackY k
+                        offsets |> Array.map (fun (dx, dy) -> packXY (x + dx) (y + dy)))
+                    |> Array.distinct
+                    |> Array.filter (fun nk -> not (isBlocked occSet localSet nk))
+
+                match Array.isEmpty candidates with
+                | true ->
+                    let checkedHxls = checkCur cur
+                    checkedHxls, viableHostCells offsets checkedHxls occSet
+                | false ->
+                    let bestKey = candidates |> Array.maxBy (openNeighborCountKey offsets occSet localSet)
+                    let nextCur = checkCur (Array.append cur [| unpackAV elv bestKey |])
+                    grow nextCur (stepsLeft - 1)
+
+        grow initial maxSteps
+
+    let private selectChildSeeds (offsets: (int * int)[]) (viableSeeds: Hxl[]) (needed: int) (occSet: System.Collections.Generic.HashSet<int64>) =
+        let emptyLocal = System.Collections.Generic.HashSet<int64>()
+        match needed <= 0 || Array.isEmpty viableSeeds with
+        | true -> [||]
+        | false ->
+            match viableSeeds.Length <= needed with
+            | true -> viableSeeds
+            | false ->
+                let divs = viableSeeds.Length / needed
+                viableSeeds
+                |> Array.chunkBySize divs
+                |> Array.take needed
+                |> Array.map (fun chunk -> chunk |> Array.maxBy (fun h -> openNeighborCountKey offsets occSet emptyLocal (packHxl h)))
+
+    /// <summary>
+    /// High-performance variant of <see cref="coxelChildren"/> that threads a caller-owned <c>HashSet&lt;int64&gt;</c>
+    /// of occupied keys, expanding the host if needed, selecting child seeds, and synthesizing child Coxels.
+    /// </summary>
+    let coxelChildrenWithKeys (sqn : Sqn) (elv : int) (bsCx : Cxl) (tre : (Prp*Prp*Prp)[]) (occSet : System.Collections.Generic.HashSet<int64>) =
+        let offsets = neighborOffsets sqn
+        let cnt = (Array.length tre) - 1
+        let desiredHostCount = int (prpVlu (let (_, c, _) = tre.[0] in c))
+        let desiredChildCounts = Array.tail tre |> Array.map (fun (_, c, _) -> max 1 (int (prpVlu c)))
+        let desiredChildrenTotal = desiredChildCounts |> Array.sum
+
+        let finalParentHxls, chHx = expandHostForChildren offsets elv bsCx cnt occSet
+        let initialHost = { bsCx with Hxls = finalParentHxls }
+
+        let hostExtra = max 0 (finalParentHxls.Length - desiredHostCount)
+        let preTargets = computeProportionalTargets desiredChildCounts (max cnt (desiredChildrenTotal - hostExtra))
+        let adjustedTre =
+            tre
+            |> Array.mapi (fun i (r, c, l) ->
+                match i = 0 with
+                | true -> (r, c, l)
+                | false -> (r, Count preTargets.[i - 1], l))
+
+        let chBs = selectChildSeeds offsets chHx cnt occSet
+        let ini = Array.map2 (fun a (b, c, d) -> a, b, c, d) chBs (Array.tail adjustedTre |> Array.take chBs.Length)
+        let cxc1 = coxelWithKeys sqn elv ini occSet
+        initialHost, cxc1
+
     /// <summary>
     /// Generates child Coxels hierarchically grown around a parent Coxel host according to a branch specification.
     /// </summary>
@@ -197,54 +331,17 @@ module Coxel =
     /// </code>
     /// </example>
     let coxelChildren (sqn : Sqn) (elv : int) (bsCx : Cxl) (tre : (Prp*Prp*Prp)[]) (occ : Hxl[]) =
-        let cnt = (Array.length tre) - 1
-        
-        let rec growParent (hxls: Hxl[]) =
-            let chHx = hxls |> Array.filter (fun x -> (AV(hxlCrd x))=x)
-            match chHx.Length >= cnt with
-            | true -> hxls, chHx
-            | false ->
-                let nextRing = 
-                    hxls 
-                    |> hxlUni 1 
-                    |> Array.collect (adjacent sqn)
-                    |> Array.distinct
-                    |> Array.except (Array.append occ hxls |> hxlUni 1)
-                
-                match nextRing.Length = 0 with
-                | true -> hxls, chHx
-                | false -> 
-                    let newHxls = Array.append hxls nextRing |> hxlChk sqn elv occ
-                    growParent newHxls
-
-        let finalParentHxls, chHx = growParent bsCx.Hxls
-        let updatedBsCx = { bsCx with Hxls = finalParentHxls }
-        
-        let chBs = 
-            match (Array.length chHx) >= cnt with 
-            | true -> 
-                let divs = match cnt > 0 with | true -> (Array.length chHx) / cnt | false -> 1
-                chHx |> Array.chunkBySize divs |> Array.map (fun chunk -> chunk.[chunk.Length / 2]) |> Array.take cnt
-            | false -> chHx
-                
-        let ini = Array.map2 (fun a (b, c, d) -> a, b, c, d) chBs (Array.tail tre |> Array.take chBs.Length)
-        let cxc1 = coxel sqn elv ini occ
-        
-        let chOc1 = 
-            cxc1
-            |> Array.collect (fun cx -> cx.Hxls)
-            |> Array.append occ
+        let occSet = hxlKeySet occ
+        let updatedHost, children = coxelChildrenWithKeys sqn elv bsCx tre occSet
+        let verifiedOcc =
+            Array.concat [|
+                occ
+                [| updatedHost.Base |]
+                updatedHost.Hxls
+                children |> Array.collect (fun cx -> Array.append [| cx.Base |] cx.Hxls)
+            |]
             |> hxlUni 2
-        
-        let finalCxc =
-            cxc1 |> Array.map (fun x -> 
-                let clusterOcc = hxlSet (Array.append chOc1 x.Hxls)
-                let h2 = hxlChkSet sqn elv clusterOcc x.Hxls
-                let baseCheck = hxlChkSet sqn elv clusterOcc [|x.Base|]
-                let b2 = match baseCheck with | [||] -> x.Base | _ -> baseCheck.[0]
-                { x with Hxls = h2; Base = b2 })
-                
-        updatedBsCx, finalCxc, chOc1
+        updatedHost, children, verifiedOcc
 
     /// <summary>
     /// Creates the base/root Coxel for a layout, either initialized from entry point coordinates or inherited from a parent Coxel.

@@ -79,7 +79,7 @@ module CoxelTests =
             (Coxel.Refid "1.3", Coxel.Count 4, Coxel.Label "Study")
         |]
 
-        let updatedHost, children, _ = Opxel.coxelChildren sqn 0 singleCellHost branch [||]
+        let updatedHost, children, _ = Coxel.coxelChildren sqn 0 singleCellHost branch [||]
         Assert.Equal(3, children.Length)
         Assert.True(Opxel.isConnected sqn updatedHost)
         children
@@ -106,7 +106,8 @@ module CoxelTests =
             (Coxel.Refid "1.3", Coxel.Count 5, Coxel.Label "C")
         |]
 
-        let updatedHost, children, _ = Opxel.coxelChildren sqn 0 host branch occ
+        let rawHost, rawChildren, _ = Coxel.coxelChildren sqn 0 host branch occ
+        let updatedHost, children, _ = Opxel.optimizeBranch sqn 0 rawHost rawChildren branch occ
         Assert.Equal(3, children.Length)
         Assert.True(Opxel.isConnected sqn updatedHost)
         let branchCoords =
