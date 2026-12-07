@@ -25,6 +25,7 @@ module Zaxel =
         RootH: int option
         RootO: string option
         RootI: string option
+        PropagatedCourtHxls: Hxl[]
     }
 
     /// <summary>
@@ -90,7 +91,40 @@ module Zaxel =
             |> fun ((_, _, _, _, r, _), levels) -> List.rev levels, r
 
         // --- Pass 2: Generation ---
-        let initialState = { Cxls = [||]; Bounds = [||]; Elvs = [||]; Ratio = globalRatio; RootW = None; RootH = None; RootO = None; RootI = None }
+        let protectedByLevel =
+            resolvedLevels
+            |> List.choose (fun (seg, _, _, _, _, _, lIdx) ->
+                match seg with
+                | Level b when lIdx > 0 && b.Attributes.Entry <> "0" && b.Attributes.Entry <> "" ->
+                    Some (lIdx - 1, b.Attributes.Entry)
+                | _ -> None)
+            |> List.groupBy fst
+            |> List.map (fun (lvl, items) -> lvl, items |> List.map snd |> Set.ofList)
+            |> Map.ofList
+
+        let levelExtrusions =
+            resolvedLevels
+            |> List.choose (fun (seg, _, _, _, _, _, lIdx) ->
+                match seg with
+                | Level b ->
+                    let ext =
+                        b.Tree
+                        |> List.tryHead
+                        |> Option.bind List.tryHead
+                        |> Option.bind (fun n -> n.Extrusion)
+                        |> Option.defaultValue 3.0
+                    Some (lIdx, ext)
+                | _ -> None)
+            |> Map.ofList
+
+        let rootAutoCourts =
+            resolvedLevels
+            |> List.tryPick (function
+                | Level b, _, _, _, _, _, 0 -> Some b.Attributes.AutoCourts
+                | _ -> None)
+            |> Option.defaultValue false
+
+        let initialState = { Cxls = [||]; Bounds = [||]; Elvs = [||]; Ratio = globalRatio; RootW = None; RootH = None; RootO = None; RootI = None; PropagatedCourtHxls = [||] }
         
         let finalState = 
             (initialState, resolvedLevels) 
@@ -99,7 +133,7 @@ module Zaxel =
                 | Level a_block ->
                     let attrs = a_block.Attributes
                     let treeObj = treeObjOpt.Value
-                    let attrMap = Map.ofList [ "Q", attrs.Sequence; "L", string attrs.Level; "X", string attrs.Scale; "E", attrs.Entry; "O", attrs.OuterBoundary; "I", attrs.Islands; "T", string attrs.Thickness ]
+                    let attrMap = Map.ofList [ "Q", attrs.Sequence; "L", string attrs.Level; "X", string attrs.Scale; "E", attrs.Entry; "O", attrs.OuterBoundary; "I", attrs.Islands; "T", string attrs.Thickness; "C", (if attrs.AutoCourts || rootAutoCourts then "1" else "0") ]
                     
                     let bsHx = 
                         match lvlIdx with
@@ -129,15 +163,22 @@ module Zaxel =
                             else None
 
                     let ctx = prepareLayoutContext attrMap treeObj { 
-                        EntryFallback = entryAtrFallback; InitialOcc = initialOcc; Ratio = state.Ratio
+                        EntryFallback = entryAtrFallback; InitialOcc = Array.append initialOcc state.PropagatedCourtHxls; Ratio = state.Ratio
                         Seq = targetSeq
                         Width = w; Height = h; OuterStr = o; IslandsStr = iStr; ParentCxl = bsHx; Elevation = Some lvlIdx 
                     }
                     
                     match generateBaseCxl ctx with
                     | Some (root, occ) ->
-                        let cxls, bounds, _ = generateCxlLayout ctx root occ
-                        { state with Cxls = Array.append state.Cxls cxls; Bounds = Array.append state.Bounds [| bounds |]; Elvs = Array.append state.Elvs [| float attrs.Level |] }
+                        let protectedSet = protectedByLevel |> Map.tryFind lvlIdx |> Option.defaultValue Set.empty
+                        let heightAbove =
+                            levelExtrusions
+                            |> Map.toSeq
+                            |> Seq.filter (fun (k, _) -> k >= lvlIdx)
+                            |> Seq.sumBy snd
+                            |> max 3.0
+                        let cxls, bounds, _, newCourts = generateCxlLayoutWithCourts ctx root occ protectedSet heightAbove
+                        { state with Cxls = Array.append state.Cxls cxls; Bounds = Array.append state.Bounds [| bounds |]; Elvs = Array.append state.Elvs [| float attrs.Level |]; PropagatedCourtHxls = Array.append state.PropagatedCourtHxls newCourts }
                     | None -> { state with Elvs = Array.append state.Elvs [| float attrs.Level |] }
                 | Nest n_block ->
                     let targetId = n_block.Attributes.Base

@@ -229,6 +229,7 @@ type PolygonExportData = {
     Height: int
     Latitude: float option
     MapScale: float
+    AutoCourts: bool
 }
 
 /// <summary> Minimal snapshot of undoable editor state. </summary>
@@ -567,4 +568,4 @@ let syncPolygonState (p: PolygonEditorModel) =
         p.TopographyData
         |> Option.map (tryExtractLatitude >> Option.defaultValue 0.0)
 
-    { Elevation = elv; BaseStr = baseS; OuterStr = outer'; IslandsStr = islands'; AbsStr = absolute; EntryStr = entry'; Width = w'; Height = h'; Latitude = lat; MapScale = p.MapScale }
+    { Elevation = elv; BaseStr = baseS; OuterStr = outer'; IslandsStr = islands'; AbsStr = absolute; EntryStr = entry'; Width = w'; Height = h'; Latitude = lat; MapScale = p.MapScale; AutoCourts = p.AutoCourts }

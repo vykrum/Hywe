@@ -35,6 +35,7 @@ type PolygonEditorModel =
     {
         UseBoundary: bool
         UseAbsolute: bool
+        AutoCourts: bool
         PolygonEnabled: bool
         UseMapBase: bool
         IsMapLocked: bool
@@ -79,6 +80,7 @@ type EditorState =
 type PolygonEditorMessage =
     | ToggleBoundary of bool
     | ToggleAbsolute of bool
+    | ToggleAutoCourts of bool
     | ToggleMapBase of bool
     | ToggleMapLock of bool
     | ToggleInstructions

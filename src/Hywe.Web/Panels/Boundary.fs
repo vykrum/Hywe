@@ -91,10 +91,15 @@ let controlAndInstructions model dispatch (js: IJSRuntime) canUndo canRedo =
                     js.InvokeVoidAsync("Hymap.init").AsTask() |> ignore
                 )
             ]
+            let courtOptions = [
+                "Off", not model.AutoCourts, (fun () -> Haptics.trigger js HapticPattern.Tick; dispatch (ToggleAutoCourts false))
+                "Auto", model.AutoCourts, (fun () -> Haptics.trigger js HapticPattern.Tick; dispatch (ToggleAutoCourts true))
+            ]
 
             toggleRow "Site:" true siteOptions
             toggleRow "Count:" model.UseBoundary countOptions
             toggleRow "Base:" model.UseBoundary baseOptions
+            toggleRow "Courts:" true courtOptions
         }
 
         // Col 2: Dimensions & Scale

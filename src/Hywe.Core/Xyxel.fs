@@ -68,6 +68,7 @@ module Xyxel =
         ScaledTree: (Prp * Prp * Prp)[][]
         Ratio: float
         Parent: Cxl option
+        AutoCourts: bool
     }
 
     /// <summary>
@@ -196,6 +197,11 @@ module Xyxel =
             | _ -> opts.Ratio
         let scaledTree, finalRatio = applyReproportioning ntArea tree ratioOverride
 
+        let autoCourts =
+            match attrs |> Map.tryFind "C" with
+            | Some "1" | Some "true" -> true
+            | _ -> false
+
         {
             Seq = seq
             Elevation = elv
@@ -207,6 +213,7 @@ module Xyxel =
             ScaledTree = scaledTree
             Ratio = finalRatio
             Parent = opts.ParentCxl
+            AutoCourts = autoCourts
         }
 
     /// <summary>
@@ -369,7 +376,7 @@ module Xyxel =
     /// | None -> ()
     /// </code>
     /// </example>
-    let generateCxlLayout (ctx: LayoutContext) (rootCxl: Cxl) (nextOcc: Hxl[]) : Cxl[] * (int*int)[][] * float =
+    let internal generateCxlLayoutWithCourts (ctx: LayoutContext) (rootCxl: Cxl) (nextOcc: Hxl[]) (protectedRfids: Set<string>) (heightAbove: float) : Cxl[] * (int*int)[][] * float * Hxl[] =
         let seq = rootCxl.Seqn
         let _, _, elv = hxlCrd rootCxl.Base
         let baseOccKeys = hxlKeySet nextOcc
@@ -413,12 +420,20 @@ module Xyxel =
             | true -> [| rootCxl |]
             | false -> buildTree ctx.ScaledTree [| rootCxl |] (System.Collections.Generic.HashSet<int64>(baseOccKeys))
 
-        let result = Opxel.redistributeLayoutWithKeys seq elv baseOccKeys rawResult
+        let redistributed = Opxel.redistributeLayoutWithKeys seq elv baseOccKeys rawResult
+        let result, carvedCourts =
+            match ctx.AutoCourts with
+            | true -> Opxel.applyAutoCourts seq elv baseOccKeys protectedRfids heightAbove redistributed
+            | false -> redistributed, [||]
 
         let bounds =
             match Array.isEmpty ctx.Boundary with
             | true -> ctx.Islands
             | false -> Array.append [|ctx.Boundary|] ctx.Islands
 
-        result, bounds, ctx.Ratio
+        result, bounds, ctx.Ratio, carvedCourts
+
+    let generateCxlLayout (ctx: LayoutContext) (rootCxl: Cxl) (nextOcc: Hxl[]) : Cxl[] * (int*int)[][] * float =
+        let result, bounds, ratio, _ = generateCxlLayoutWithCourts ctx rootCxl nextOcc Set.empty 3.0
+        result, bounds, ratio
 

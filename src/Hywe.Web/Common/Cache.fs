@@ -49,9 +49,13 @@ module Cache
     let rec computeFullLayout (src: string) (sqn: Hexel.Sqn) (polyExport: PolygonExportData) (elv: int) =
         let ouOpt = match String.IsNullOrWhiteSpace polyExport.OuterStr with true -> None | false -> Some polyExport.OuterStr
         let ilOpt = match String.IsNullOrWhiteSpace polyExport.IslandsStr with true -> None | false -> Some polyExport.IslandsStr
+        let effectiveSrc =
+            match polyExport.AutoCourts with
+            | false -> src
+            | true -> Regex.Replace(src, @"(L0\([^)]*)\)", fun m -> if m.Value.Contains("/C=") || m.Value.Contains("(C=") then m.Value else m.Groups.[1].Value + "/C=1)")
         let fullData = 
             Zaxel.generateMultiLevelLayout 
-                src 
+                effectiveSrc 
                 polyExport.EntryStr 
                 [||] 
                 (Some (elv, sqn)) 
