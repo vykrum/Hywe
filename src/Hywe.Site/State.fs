@@ -267,6 +267,7 @@ let initModel =
     {
         UseBoundary = false
         UseAbsolute = true
+        AutoCourts = false
         PolygonEnabled = false
         UseMapBase = false
         IsMapLocked = false
@@ -574,6 +575,11 @@ let update (js: IJSRuntime) (msg: PolygonEditorMessage) (model: PolygonEditorMod
                                             let updated = if model.UseBoundary then { model with UseAbsolute = isChecked } else model
                                             return updated
                                         }
+
+    | ToggleAutoCourts isChecked ->
+        async {
+            return { model with AutoCourts = isChecked }
+        }
 
     | ToggleMapBase isChecked -> 
         async {

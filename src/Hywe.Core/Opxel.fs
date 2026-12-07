@@ -893,3 +893,178 @@ module Opxel =
     /// </example>
     let redistributeLayout (sqn: Sqn) (elv: int) (occ: Hxl[]) (cxls: Cxl[]) : Cxl[] =
         redistributeLayoutWithKeys sqn elv (hxlKeySet occ) cxls
+
+    let internal applyAutoCourts (sqn: Sqn) (elv: int) (occSet: HashSet<int64>) (protectedRfids: Set<string>) (heightAbove: float) (cxls: Cxl[]) : Cxl[] * Hxl[] =
+        match cxls.Length = 0 with
+        | true -> cxls, [||]
+        | false ->
+            let offsets = neighborOffsets sqn
+            let isProtected (rfid: string) =
+                protectedRfids |> Set.exists (fun p -> rfid = p || rfid.EndsWith("." + p))
+            let ledger = ledgerOfCxls occSet cxls
+
+            let cellHasExterior (key: int64) =
+                let x = unpackX key
+                let y = unpackY key
+                offsets |> Array.exists (fun (dx, dy) -> not (ledger.Owners.ContainsKey(packXY (x + dx) (y + dy))))
+
+            let exposedCount (bucket: HashSet<int64>) =
+                let mutable cnt = 0
+                for k in bucket do
+                    if cellHasExterior k then cnt <- cnt + 1
+                cnt
+
+            let isLandlocked idx =
+                not (isProtected (prpVlu cxls.[idx].Rfid)) &&
+                ledger.Buckets.[idx].Count > 0 &&
+                exposedCount ledger.Buckets.[idx] = 0
+
+            // Step A: Try 1-cell boundary nudge/swap from an adjacent room that has spare exposure
+            for idx = 0 to cxls.Length - 1 do
+                if isLandlocked idx then
+                    let mutable nudged = false
+                    let candidates = ResizeArray<int64 * int>()
+                    for k in ledger.Buckets.[idx] do
+                        let x = unpackX k
+                        let y = unpackY k
+                        for dx, dy in offsets do
+                            let nk = packXY (x + dx) (y + dy)
+                            let mutable donIdx = -1
+                            if ledger.Owners.TryGetValue(nk, &donIdx) && donIdx <> idx then
+                                if not (isProtected (prpVlu cxls.[donIdx].Rfid)) && ledger.Buckets.[donIdx].Count > 2 && cellHasExterior nk && exposedCount ledger.Buckets.[donIdx] > 1 then
+                                    candidates.Add(nk, donIdx)
+                    let mutable ci = 0
+                    while ci < candidates.Count && not nudged do
+                        let nk, donIdx = candidates.[ci]
+                        ci <- ci + 1
+                        if transferLedgerCell offsets ledger donIdx idx nk then
+                            nudged <- true
+
+            // Step B: Carve proportional lightwell/court voids for any remaining landlocked rooms
+            // Prefer sharing/bridging into an existing carved court before opening a second court.
+            let carvedSet = HashSet<int64>()
+            let carveCell (k: int64) (owner: int) =
+                ledger.Owners.Remove(k) |> ignore
+                ledger.Buckets.[owner].Remove(k) |> ignore
+                carvedSet.Add(k) |> ignore
+
+            let tryBridgeToExistingCourt (idx: int) =
+                if carvedSet.Count = 0 then
+                    false
+                else
+                    let mutable bridged = false
+                    for k in ledger.Buckets.[idx] do
+                        if not bridged then
+                            let x = unpackX k
+                            let y = unpackY k
+                            for dx, dy in offsets do
+                                if not bridged then
+                                    let nk = packXY (x + dx) (y + dy)
+                                    let mutable donIdx = -1
+                                    if ledger.Owners.TryGetValue(nk, &donIdx) && donIdx <> idx then
+                                        if not (isProtected (prpVlu cxls.[donIdx].Rfid)) && nk <> ledger.Bases.[donIdx] && ledger.Buckets.[donIdx].Count > 2 then
+                                            let nx = unpackX nk
+                                            let ny = unpackY nk
+                                            let touchesCarved =
+                                                offsets |> Array.exists (fun (dx2, dy2) -> carvedSet.Contains(packXY (nx + dx2) (ny + dy2)))
+                                            if touchesCarved && isConnectedWithout offsets ledger.Bases.[donIdx] ledger.Buckets.[donIdx] nk then
+                                                carveCell nk donIdx
+                                                bridged <- true
+                    bridged
+
+            for idx = 0 to cxls.Length - 1 do
+                if isLandlocked idx && not (tryBridgeToExistingCourt idx) then
+                    let tryFindCarveSeed () =
+                        let mutable bestKey = 0L
+                        let mutable bestScore = -1
+                        for k in ledger.Buckets.[idx] do
+                            if k <> ledger.Bases.[idx] && ledger.Buckets.[idx].Count > 2 then
+                                if isConnectedWithout offsets ledger.Bases.[idx] ledger.Buckets.[idx] k then
+                                    let x = unpackX k
+                                    let y = unpackY k
+                                    let mutable otherRooms = 0
+                                    let mutable landlockedNbrs = 0
+                                    for dx, dy in offsets do
+                                        let nk = packXY (x + dx) (y + dy)
+                                        let mutable nOwner = -1
+                                        if ledger.Owners.TryGetValue(nk, &nOwner) && nOwner <> idx then
+                                            otherRooms <- otherRooms + 1
+                                            if isLandlocked nOwner then
+                                                landlockedNbrs <- landlockedNbrs + 1
+                                    let score = landlockedNbrs * 10 + otherRooms
+                                    if score > bestScore then
+                                        bestScore <- score
+                                        bestKey <- k
+                        if bestScore >= 0 then Some bestKey else None
+
+                    match tryFindCarveSeed () with
+                    | None -> ()
+                    | Some seedKey ->
+                        let localCarved = ResizeArray<int64>()
+                        let mutable maxServedCells = ledger.Buckets.[idx].Count
+                        let updateMaxServed (ck: int64) =
+                            let cx = unpackX ck
+                            let cy = unpackY ck
+                            for dx, dy in offsets do
+                                let mutable nOwner = -1
+                                if ledger.Owners.TryGetValue(packXY (cx + dx) (cy + dy), &nOwner) then
+                                    if ledger.Buckets.[nOwner].Count > maxServedCells then
+                                        maxServedCells <- ledger.Buckets.[nOwner].Count
+
+                        carveCell seedKey idx
+                        localCarved.Add(seedKey)
+                        updateMaxServed seedKey
+
+                        let totalLevelCells = max 1 (ledger.Owners.Count + carvedSet.Count)
+                        let s = max 1.0 (heightAbove / 3.0)
+                        let minCells = max 1 (int (System.Math.Round(s * s)))
+                        let rawCells = max minCells (int (System.Math.Round(0.12 * float maxServedCells * sqrt s)))
+                        let maxCells = max 1 (min (maxServedCells / 3) (totalLevelCells / 10))
+                        let targetCourt = min rawCells maxCells
+
+                        let mutable growing = true
+                        while localCarved.Count < targetCourt && growing do
+                            growing <- false
+                            let mutable nextCand = 0L
+                            let mutable nextOwner = -1
+                            let mutable found = false
+                            let mutable li = 0
+                            while li < localCarved.Count && not found do
+                                let ck = localCarved.[li]
+                                li <- li + 1
+                                let cx = unpackX ck
+                                let cy = unpackY ck
+                                let mutable oi = 0
+                                while oi < offsets.Length && not found do
+                                    let dx, dy = offsets.[oi]
+                                    oi <- oi + 1
+                                    let nk = packXY (cx + dx) (cy + dy)
+                                    let mutable owner = -1
+                                    if ledger.Owners.TryGetValue(nk, &owner) && owner = idx then
+                                        if nk <> ledger.Bases.[owner] && ledger.Buckets.[owner].Count > 2 && isConnectedWithout offsets ledger.Bases.[owner] ledger.Buckets.[owner] nk then
+                                            nextCand <- nk
+                                            nextOwner <- owner
+                                            found <- true
+                            if found then
+                                carveCell nextCand nextOwner
+                                localCarved.Add(nextCand)
+                                updateMaxServed nextCand
+                                growing <- true
+
+            if carvedSet.Count = 0 then
+                let res = ledgerToCxls elv cxls ledger
+                let allOccKeys = HashSet<int64>(occSet)
+                res |> Array.iter (fun cx -> cx.Hxls |> Array.iter (fun h -> allOccKeys.Add(packHxl h) |> ignore))
+                normalizeCxls offsets elv allOccKeys res, [||]
+            else
+                let carvedHxls = carvedSet |> Seq.map (unpackAV elv) |> Seq.toArray
+                let res = ledgerToCxls elv cxls ledger
+                let allOccKeys = HashSet<int64>(occSet)
+                allOccKeys.UnionWith(carvedSet)
+                res |> Array.iter (fun cx -> cx.Hxls |> Array.iter (fun h -> allOccKeys.Add(packHxl h) |> ignore))
+                let normalized = normalizeCxls offsets elv allOccKeys res
+                let verified =
+                    match Array.forall (isConnected sqn) normalized with
+                    | true -> normalized
+                    | false -> ensureContiguous sqn normalized
+                verified, carvedHxls

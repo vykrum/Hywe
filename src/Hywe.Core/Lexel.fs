@@ -22,6 +22,7 @@ module Lexel =
         Thickness: float
         Width: float option
         Height: float option
+        AutoCourts: bool
     }
 
     type LexelNode = { 
@@ -98,6 +99,10 @@ module Lexel =
             Thickness = getVal "T" (|Float|_|) 3.0
             Width = attrs |> Map.tryFind "W" |> Option.bind (|Float|_|)
             Height = attrs |> Map.tryFind "H" |> Option.bind (|Float|_|)
+            AutoCourts =
+                match attrs |> Map.tryFind "C" with
+                | Some "1" | Some "true" -> true
+                | _ -> false
         }
 
     /// <summary> 

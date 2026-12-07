@@ -356,3 +356,41 @@ module CoxelTests =
                 let x, y, _ = Hexel.hxlCrd h
                 Assert.True(Goxel.pointInPolygon (x, y) outer, $"Cell ({x},{y}) outside outer boundary")
                 Assert.False(Goxel.pointInPolygon (x, y) island, $"Cell ({x},{y}) inside island")
+
+    [<Fact>]
+    let ``AutoCourts C=1 gives non-elevated rooms exposure in bounded and unbounded layouts without mutating Islands`` () =
+        let assertExposureAndNoExtraBounds (spec: string) (expectedBoundCount: int) =
+            let rooms, bounds, _, _ = Zaxel.generateMultiLevelLayout spec "40,40" [||] None None None
+            Assert.True(rooms.Length >= 10)
+            Assert.Equal(expectedBoundCount, bounds.[0].Length)
+            Assert.Equal(expectedBoundCount, bounds.[1].Length)
+            let offsets = Hexel.neighborOffsets Hexel.Sqn.VRCCEE
+            let l0Rooms = rooms |> Array.filter (fun r -> let _, _, z = Hexel.hxlCrd r.Base in z = 0)
+            let l0Owned =
+                l0Rooms
+                |> Array.collect (fun r -> r.Hxls |> Array.map Hexel.hxlCrd)
+                |> Set.ofArray
+            for r in l0Rooms do
+                Assert.True(Opxel.isConnected Hexel.Sqn.VRCCEE r)
+                let rfid = Coxel.prpVlu r.Rfid
+                if rfid <> "L0.1.1" then
+                    let hasExposure =
+                        r.Hxls
+                        |> Array.exists (fun h ->
+                            let x, y, z = Hexel.hxlCrd h
+                            offsets |> Array.exists (fun (dx, dy) -> not (l0Owned.Contains(x + dx, y + dy, z))))
+                    Assert.True(hasExposure, $"Expected L0 room {Coxel.prpVlu r.Name} ({rfid}) to border exterior or carved court")
+
+        let boundedSpec =
+            "L0(Q=VRCCEE/L=0/W=80/H=80/X=0/E=0/B=0/O=0,0,80,0,80,80,0,80/I=/T=3/C=1)" +
+            "(1/20/Entry)(1.1/16/Stair)(1.2/25/Hall)(1.2.1/20/Dining)(1.2.2/20/Kitchen)(1.2.3/20/Study)(1.2.4/20/Lounge)(1.2.5/20/Den)" +
+            "L1(Q=VRCCEE/L=3/W=80/H=80/X=0/E=1.1/B=3/O=0,0,80,0,80,80,0,80/I=/T=3)" +
+            "(1/16/UpperHall)(1.1/25/Master)(1.2/20/Guest)"
+        assertExposureAndNoExtraBounds boundedSpec 1
+
+        let unboundedSpec =
+            "L0(Q=VRCCEE/L=0/W=80/H=80/X=1/E=0/B=0/O=/I=/T=3/C=1)" +
+            "(1/120/Entry)(1.1/100/Stair)(1.2/140/Hall)(1.2.1/120/Dining)(1.2.2/120/Kitchen)(1.2.3/120/Study)(1.2.4/120/Lounge)(1.2.5/120/Den)" +
+            "L1(Q=VRCCEE/L=3/W=80/H=80/X=1/E=1.1/B=3/O=/I=/T=3)" +
+            "(1/100/UpperHall)(1.1/120/Master)(1.2/120/Guest)"
+        assertExposureAndNoExtraBounds unboundedSpec 0

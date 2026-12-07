@@ -172,7 +172,8 @@ let private processSegment multiplier (state: PolygonEditorModel) segment =
         Elevation = attrs.Level
         UseAbsolute = if hasPolygons then false else (attrs.Scale = 1.0)
         UseBoundary = if hasPolygons then true else (attrs.Scale <> 1.0)
-        UseMapBase = (attrs.Scale = 2.0) }
+        UseMapBase = (attrs.Scale = 2.0)
+        AutoCourts = attrs.AutoCourts }
     |> updateEntryPoint multiplier attrs.Entry
     |> updateOuterBoundary multiplier attrs.OuterBoundary
     |> updateIslands multiplier attrs.Islands

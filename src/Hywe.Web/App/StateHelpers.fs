@@ -78,7 +78,8 @@ let hasGeometryChanged (a: PolygonExportData) (b: PolygonExportData) =
     a.Width <> b.Width ||
     a.Height <> b.Height ||
     a.BaseStr <> b.BaseStr ||
-    a.AbsStr <> b.AbsStr
+    a.AbsStr <> b.AbsStr ||
+    a.AutoCourts <> b.AutoCourts
 
 /// <summary>
 /// Determines whether boundary topology has changed between two <see cref="PolygonExportData"/> snapshots.
