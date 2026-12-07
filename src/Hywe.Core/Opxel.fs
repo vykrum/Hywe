@@ -711,6 +711,30 @@ module Opxel =
 
             allOrphans |> Array.fold absorb keepMain
 
+    let private runRebalanceCycles (offsets: (int * int)[]) (hostSet: HashSet<int64>) (ledger: SpatialLedger) (targets: int[]) (ratioMode: bool) (maxRebalanceSteps: int) (cycles: int) =
+        let rec cycle (cyclesLeft: int) =
+            if cyclesLeft > 0 then
+                growLedgerToBudget offsets hostSet ledger targets false
+                growLedgerToBudget offsets hostSet ledger targets true
+                rebalanceLedger offsets ledger targets ratioMode maxRebalanceSteps
+                growLedgerToBudget offsets hostSet ledger targets false
+                cycle (cyclesLeft - 1)
+        cycle cycles
+
+    let private normalizeCxls (offsets: (int * int)[]) (elv: int) (allOccKeys: HashSet<int64>) (cxls: Cxl[]) : Cxl[] =
+        cxls
+        |> Array.map (fun x ->
+            let h2 = hxlChkKeys offsets elv allOccKeys x.Hxls
+            let baseKey = packHxl x.Base
+            let b2 =
+                match h2 |> Array.tryFind (fun h -> packHxl h = baseKey) with
+                | Some h -> h
+                | None ->
+                    match Array.tryHead h2 with
+                    | Some h -> h
+                    | None -> x.Base
+            { x with Hxls = h2; Base = b2 })
+
     /// <summary>
     /// Optimizes a synthesized parent-children branch by repairing starved children,
     /// proportionally rebalancing cell counts, enforcing single-owner contiguity, and updating <paramref name="occSet"/>.
@@ -743,23 +767,6 @@ module Opxel =
         let actualChildrenTotal = repaired |> Array.sumBy (fun c -> c.Hxls.Length)
         let postTargets = computeProportionalTargets desiredChildCounts (max actualChildrenTotal (desiredChildrenTotal - hostExtra))
 
-        let rec pumpAndRebalance (cur: Cxl[]) (cyclesLeft: int) =
-            match cyclesLeft <= 0 with
-            | true -> cur
-            | false ->
-                let hostSet = HashSet<int64>(updatedBsCx.Hxls.Length + 1)
-                hostSet.Add(packHxl updatedBsCx.Base) |> ignore
-                updatedBsCx.Hxls |> Array.iter (fun h -> hostSet.Add(packHxl h) |> ignore)
-                let ledger = ledgerOfCxls occSet cur
-                growLedgerToBudget offsets hostSet ledger postTargets false
-                growLedgerToBudget offsets hostSet ledger postTargets true
-                rebalanceLedger offsets ledger postTargets false (cur.Length * 3)
-                growLedgerToBudget offsets hostSet ledger postTargets false
-                let refilled = ledgerToCxls elv cur ledger
-                match refilled = cur with
-                | true -> refilled
-                | false -> pumpAndRebalance refilled (cyclesLeft - 1)
-
         let allTargetsMet =
             repaired.Length = desiredChildCounts.Length &&
             (repaired |> Array.mapi (fun i c -> c.Hxls.Length >= postTargets.[i]) |> Array.forall id) &&
@@ -772,8 +779,14 @@ module Opxel =
             | false ->
                 let balanced =
                     match repaired.Length = desiredChildCounts.Length with
-                    | true -> pumpAndRebalance repaired 2
                     | false -> repaired
+                    | true ->
+                        let hostSet = HashSet<int64>(updatedBsCx.Hxls.Length + 1)
+                        hostSet.Add(packHxl updatedBsCx.Base) |> ignore
+                        updatedBsCx.Hxls |> Array.iter (fun h -> hostSet.Add(packHxl h) |> ignore)
+                        let ledger = ledgerOfCxls occSet repaired
+                        runRebalanceCycles offsets hostSet ledger postTargets false (repaired.Length * 3) 2
+                        ledgerToCxls elv repaired ledger
 
                 let chOcKeys = HashSet<int64>(occSet)
                 chOcKeys.Add(packHxl updatedBsCx.Base) |> ignore
@@ -782,20 +795,12 @@ module Opxel =
                     chOcKeys.Add(packHxl cx.Base) |> ignore
                     cx.Hxls |> Array.iter (fun h -> chOcKeys.Add(packHxl h) |> ignore))
 
-                let finalCxc =
-                    balanced |> Array.map (fun x ->
-                        let h2 = hxlChkKeys offsets elv chOcKeys x.Hxls
-                        let baseKey = packHxl x.Base
-                        let b2 =
-                            match h2 |> Array.tryFind (fun h -> packHxl h = baseKey) with
-                            | Some h -> h
-                            | None ->
-                                match Array.tryHead h2 with
-                                | Some h -> h
-                                | None -> x.Base
-                        { x with Hxls = h2; Base = b2 })
-
-                let verifiedAll = ensureContiguous sqn (Array.append [| updatedBsCx |] finalCxc)
+                let finalCxc = normalizeCxls offsets elv chOcKeys balanced
+                let allBranch = Array.append [| updatedBsCx |] finalCxc
+                let verifiedAll =
+                    match Array.forall (isConnected sqn) allBranch with
+                    | true -> allBranch
+                    | false -> ensureContiguous sqn allBranch
                 verifiedAll.[0], Array.tail verifiedAll
 
         occSet.Add(packHxl verifiedHost.Base) |> ignore
@@ -854,16 +859,7 @@ module Opxel =
                     let compacted = compactifyLedger offsets occSet ledger targets 10
                     filled || compacted
                 | false ->
-                    let rec cycle (cyclesLeft: int) =
-                        match cyclesLeft <= 0 with
-                        | true -> ()
-                        | false ->
-                            growLedgerToBudget offsets emptyHost ledger targets false
-                            growLedgerToBudget offsets emptyHost ledger targets true
-                            rebalanceLedger offsets ledger targets true (max (cxls.Length * 8) (ledgerTotalCount ledger / 16))
-                            growLedgerToBudget offsets emptyHost ledger targets false
-                            cycle (cyclesLeft - 1)
-                    cycle 2
+                    runRebalanceCycles offsets emptyHost ledger targets true (max (cxls.Length * 8) (ledgerTotalCount ledger / 16)) 2
                     fillEnclosedGaps offsets emptyHost ledger targets 3 |> ignore
                     compactifyLedger offsets occSet ledger targets 10 |> ignore
                     true
@@ -873,19 +869,7 @@ module Opxel =
                 let final = ledgerToCxls elv cxls ledger
                 let allOccKeys = HashSet<int64>(occSet)
                 final |> Array.iter (fun cx -> cx.Hxls |> Array.iter (fun h -> allOccKeys.Add(packHxl h) |> ignore))
-                let normalized =
-                    final
-                    |> Array.map (fun x ->
-                        let h2 = hxlChkKeys offsets elv allOccKeys x.Hxls
-                        let baseKey = packHxl x.Base
-                        let b2 =
-                            match h2 |> Array.tryFind (fun h -> packHxl h = baseKey) with
-                            | Some h -> h
-                            | None ->
-                                match Array.tryHead h2 with
-                                | Some h -> h
-                                | None -> x.Base
-                        { x with Hxls = h2; Base = b2 })
+                let normalized = normalizeCxls offsets elv allOccKeys final
                 match Array.forall (isConnected sqn) normalized with
                 | true -> normalized
                 | false -> ensureContiguous sqn normalized
