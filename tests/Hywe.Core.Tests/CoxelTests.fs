@@ -306,3 +306,16 @@ module CoxelTests =
         let maxC = Array.max counts
         Assert.True(minC >= 100, $"Expected min room count >= 100, got {minC} (counts=%A{counts})")
         Assert.True(maxC <= 350, $"Expected max room count <= 350, got {maxC} (counts=%A{counts})")
+
+    [<Fact>]
+    let ``compactifyLedger and fillEnclosedGaps leave zero interior holes on VRCCNW and VRCWEE`` () =
+        for q in [ "VRCCNW"; "VRCWEE" ] do
+            let spec =
+                $"L0(Q={q}/L=0/W=100/H=100/X=0/E=0/B=0/O=0,0,100,0,100,100,0,100/I=30,39,60,39,60,69,30,69/T=3)" +
+                "(1/115/EntryFoyer)(1.1/120/Veranda 1)(1.1.1/122/Living)(1.1.1.1/120/Master)(1.1.1.2/114/Kitchen)" +
+                "(1.2/118/Veranda 2)(1.2.1/116/Dining)(1.2.2/118/Guest)(1.2.3/112/Pavilion)"
+            let rooms, _, _, _ = Zaxel.generateMultiLevelLayout spec "15,5" [||] None None None
+            Assert.Equal(9, rooms.Length)
+            for r in rooms do
+                let loops = Coxel.cxlPrmLoops2x r 0
+                Assert.True(loops.Length = 1, $"Expected 1 perimeter loop for {Coxel.prpVlu r.Name} under {q}, got {loops.Length}")

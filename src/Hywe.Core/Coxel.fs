@@ -102,6 +102,10 @@ module Coxel =
             let list = System.Collections.Generic.List<int64 * int>()
             list.Add(packHxl h, w)
             list)
+        let ownSets = bas |> Array.map (fun (h, _) ->
+            let s = System.Collections.Generic.HashSet<int64>()
+            s.Add(packHxl h) |> ignore
+            s)
         
         let occKeys = System.Collections.Generic.HashSet<int64>(occBaseKeys)
         bas |> Array.iter (fun (h, _) -> occKeys.Add(packHxl h) |> ignore)
@@ -114,30 +118,88 @@ module Coxel =
             match cnt with 
             | c when c < 1 -> acc
             | _ -> 
-                let hx1 = 
-                    acc |> Array.mapi (fun i row ->
-                        let (_, count) = hxo.[i]
-                        
-                        let rec findPoint j =
-                            match j < row.Count with
-                            | false ->
-                                cursors.[i] <- row.Count
-                                None
-                            | true ->
-                                let k, _ = row.[j]
-                                match availableKeys offsets occKeys k > 0 with
-                                | true ->
-                                    cursors.[i] <- j
-                                    Some k
-                                | false -> findPoint (j + 1)
-                        
-                        match findPoint cursors.[i] with
-                        | Some k -> (k, count - 1)
-                        | None   -> (invalidKey, 0xFFFFFFFF)
-                    )
+                localBatchSet.Clear()
+                let hx1 = Array.zeroCreate<int64 * int> acc.Length
+                let inc = Array.zeroCreate<int64 * int> acc.Length
+                for i = 0 to acc.Length - 1 do
+                    let (_, count) = hxo.[i]
+                    let nextWeight = count - 1
+                    if nextWeight < 0 then
+                        hx1.[i] <- (invalidKey, -1)
+                        inc.[i] <- (invalidKey, -1)
+                    else
+                        let row = acc.[i]
+                        let ownSet = ownSets.[i]
+                        let mutable j = cursors.[i]
+                        let mutable firstOpenJ = -1
+                        let mutable scanLimit = row.Count
+                        let mutable fbJ = -1
+                        let mutable fbNk = 0L
+                        let mutable fbScore = System.Int32.MinValue
+                        let mutable chosenJ = -1
+                        let mutable chosenNk = 0L
+                        while j < scanLimit && chosenJ = -1 do
+                            let k, _ = row.[j]
+                            let kx = unpackX k
+                            let ky = unpackY k
+                            let mutable hasFree = false
+                            let mutable foundLocal = false
+                            let mutable bestLocalNk = 0L
+                            let mutable bestLocalScore = System.Int32.MinValue
+                            let mutable d = 0
+                            while d < offsets.Length && bestLocalScore < 3 do
+                                let dx, dy = offsets.[d]
+                                let nk = packXY (kx + dx) (ky + dy)
+                                if nk <> k && not (occKeys.Contains(nk)) && not (localBatchSet.Contains(nk)) then
+                                    hasFree <- true
+                                    let nx = unpackX nk
+                                    let ny = unpackY nk
+                                    let mutable ownNbrs = 0
+                                    let mutable otherNbrs = 0
+                                    let mutable d2 = 0
+                                    while d2 < offsets.Length && otherNbrs <= 3 do
+                                        let dx2, dy2 = offsets.[d2]
+                                        let adj = packXY (nx + dx2) (ny + dy2)
+                                        if ownSet.Contains(adj) then
+                                            ownNbrs <- ownNbrs + 1
+                                        elif occKeys.Contains(adj) then
+                                            otherNbrs <- otherNbrs + 1
+                                        d2 <- d2 + 1
+                                    let score = ownNbrs - otherNbrs
+                                    if ownNbrs >= otherNbrs && (not foundLocal || score > bestLocalScore) then
+                                        foundLocal <- true
+                                        bestLocalScore <- score
+                                        bestLocalNk <- nk
+                                    if fbJ = -1 || score > fbScore then
+                                        fbScore <- score
+                                        fbNk <- nk
+                                        fbJ <- j
+                                d <- d + 1
+                            if hasFree && firstOpenJ = -1 then
+                                firstOpenJ <- j
+                                let bounded = j + 16
+                                if bounded < scanLimit then scanLimit <- bounded
+                            if foundLocal then
+                                chosenJ <- j
+                                chosenNk <- bestLocalNk
+                            j <- j + 1
+                        if chosenJ >= 0 then
+                            cursors.[i] <- firstOpenJ
+                            localBatchSet.Add(chosenNk) |> ignore
+                            occKeys.Add(chosenNk) |> ignore
+                            hx1.[i] <- (fst row.[chosenJ], nextWeight)
+                            inc.[i] <- (chosenNk, nextWeight)
+                        elif fbJ >= 0 then
+                            cursors.[i] <- firstOpenJ
+                            localBatchSet.Add(fbNk) |> ignore
+                            occKeys.Add(fbNk) |> ignore
+                            hx1.[i] <- (fst row.[fbJ], nextWeight)
+                            inc.[i] <- (fbNk, nextWeight)
+                        else
+                            cursors.[i] <- row.Count
+                            hx1.[i] <- (invalidKey, -1)
+                            inc.[i] <- (invalidKey, -1)
 
-                let inc = incrementsKeysInto offsets elv localBatchSet hx1 occKeys
-                                
                 let rec updateAcc i =
                     match i < acc.Length with
                     | false -> ()
@@ -146,7 +208,7 @@ module Coxel =
                         let k, w = newEl
                         if w >= 0 then
                             acc.[i].Add(newEl)
-                            occKeys.Add(k) |> ignore
+                            ownSets.[i].Add(k) |> ignore
                         updateAcc (i + 1)
                 updateAcc 0
                 

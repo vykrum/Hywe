@@ -438,6 +438,7 @@ module Opxel =
             let x = unpackX key
             let y = unpackY key
             let mutable ownCnt = 0
+            let mutable ownNbr = 0L
             let mutable distinct = 0
             for i = 0 to offsets.Length - 1 do
                 let dx, dy = offsets.[i]
@@ -446,6 +447,7 @@ module Opxel =
                 if ledger.Owners.TryGetValue(nk, &nOwner) then
                     if nOwner = ownerIdx then
                         ownCnt <- ownCnt + 1
+                        ownNbr <- nk
                     else
                         let mutable found = -1
                         let mutable j = 0
@@ -466,14 +468,14 @@ module Opxel =
                 if neighborCnts.[j] > bestCnt || (neighborCnts.[j] = bestCnt && (bestIdx = -1 || neighborIds.[j] < bestIdx)) then
                     bestCnt <- neighborCnts.[j]
                     bestIdx <- neighborIds.[j]
-            ownCnt, bestIdx, bestCnt, totalOtherCnt
+            ownCnt, ownNbr, bestIdx, bestCnt, totalOtherCnt
 
         let tryMajorityTransfer (fromIdx: int) (key: int64) : bool =
             let fromBucket = ledger.Buckets.[fromIdx]
-            if key = ledger.Bases.[fromIdx] || fromBucket.Count <= 1 then
+            if fromBucket.Count <= 1 then
                 false
             else
-                let ownCnt, toIdx, toCnt, totalOtherCnt = classifyCell fromIdx key
+                let ownCnt, ownNbr, toIdx, toCnt, totalOtherCnt = classifyCell fromIdx key
                 let canTransfer =
                     toIdx >= 0 &&
                     totalOtherCnt > ownCnt &&
@@ -482,10 +484,14 @@ module Opxel =
                      fromBucket.Count > targets.[fromIdx] ||
                      float fromBucket.Count / float (max 1 targets.[fromIdx]) > float ledger.Buckets.[toIdx].Count / float (max 1 targets.[toIdx]))
                 if canTransfer then
-                    ledger.Owners.[key] <- toIdx
-                    fromBucket.Remove(key) |> ignore
-                    ledger.Buckets.[toIdx].Add(key) |> ignore
-                    true
+                    if key = ledger.Bases.[fromIdx] then
+                        if ownCnt = 1 && toCnt >= 3 then
+                            ledger.Bases.[fromIdx] <- ownNbr
+                            transferLedgerCell offsets ledger fromIdx toIdx key
+                        else
+                            false
+                    else
+                        transferLedgerCell offsets ledger fromIdx toIdx key
                 else
                     false
 
@@ -513,6 +519,81 @@ module Opxel =
                     pass (passesLeft - 1) true
                 else
                     everMoved
+
+        pass maxPasses false
+
+    let private fillEnclosedGaps (offsets: (int * int)[]) (hostSet: HashSet<int64>) (ledger: SpatialLedger) (targets: int[]) (maxPasses: int) : bool =
+        let checkedFree = HashSet<int64>()
+        let neighborIds = Array.zeroCreate<int> 6
+        let neighborCnts = Array.zeroCreate<int> 6
+        let toClaim = ResizeArray<int64 * int>()
+
+        let tryPickOwner (nk: int64) =
+            let x = unpackX nk
+            let y = unpackY nk
+            let mutable ownedCnt = 0
+            let mutable occCnt = 0
+            let mutable distinct = 0
+            for i = 0 to offsets.Length - 1 do
+                let dx, dy = offsets.[i]
+                let adj = packXY (x + dx) (y + dy)
+                let mutable nOwner = -1
+                if ledger.Owners.TryGetValue(adj, &nOwner) then
+                    ownedCnt <- ownedCnt + 1
+                    let mutable found = -1
+                    let mutable j = 0
+                    while j < distinct && found = -1 do
+                        if neighborIds.[j] = nOwner then found <- j
+                        j <- j + 1
+                    if found >= 0 then
+                        neighborCnts.[found] <- neighborCnts.[found] + 1
+                    else
+                        neighborIds.[distinct] <- nOwner
+                        neighborCnts.[distinct] <- 1
+                        distinct <- distinct + 1
+                elif ledger.OccSet.Contains(adj) || hostSet.Contains(adj) then
+                    occCnt <- occCnt + 1
+
+            if ownedCnt >= 4 || (ownedCnt >= 3 && ownedCnt + occCnt >= 5) then
+                let mutable bestIdx = neighborIds.[0]
+                let mutable bestCnt = neighborCnts.[0]
+                let mutable bestRatio = float (ledgerCellCount ledger bestIdx) / float (max 1 targets.[bestIdx])
+                for j = 1 to distinct - 1 do
+                    let idx = neighborIds.[j]
+                    let cnt = neighborCnts.[j]
+                    let ratio = float (ledgerCellCount ledger idx) / float (max 1 targets.[idx])
+                    if cnt > bestCnt || (cnt = bestCnt && (ratio < bestRatio || (ratio = bestRatio && idx < bestIdx))) then
+                        bestIdx <- idx
+                        bestCnt <- cnt
+                        bestRatio <- ratio
+                bestIdx
+            else
+                -1
+
+        let rec pass (passesLeft: int) (everFilled: bool) =
+            if passesLeft <= 0 then
+                everFilled
+            else
+                checkedFree.Clear()
+                toClaim.Clear()
+                for kv in ledger.Owners do
+                    let k = kv.Key
+                    let x = unpackX k
+                    let y = unpackY k
+                    for i = 0 to offsets.Length - 1 do
+                        let dx, dy = offsets.[i]
+                        let nk = packXY (x + dx) (y + dy)
+                        if isCellFreeInLedger ledger hostSet nk && checkedFree.Add(nk) then
+                            let owner = tryPickOwner nk
+                            if owner >= 0 then
+                                toClaim.Add(nk, owner)
+                if toClaim.Count = 0 then
+                    everFilled
+                else
+                    for i = 0 to toClaim.Count - 1 do
+                        let nk, owner = toClaim.[i]
+                        claimLedgerCell ledger owner nk |> ignore
+                    pass (passesLeft - 1) true
 
         pass maxPasses false
 
@@ -769,7 +850,9 @@ module Opxel =
             let changed =
                 match allBalanced with
                 | true ->
-                    compactifyLedger offsets occSet ledger targets 10
+                    let filled = fillEnclosedGaps offsets emptyHost ledger targets 3
+                    let compacted = compactifyLedger offsets occSet ledger targets 10
+                    filled || compacted
                 | false ->
                     let rec cycle (cyclesLeft: int) =
                         match cyclesLeft <= 0 with
@@ -781,6 +864,7 @@ module Opxel =
                             growLedgerToBudget offsets emptyHost ledger targets false
                             cycle (cyclesLeft - 1)
                     cycle 2
+                    fillEnclosedGaps offsets emptyHost ledger targets 3 |> ignore
                     compactifyLedger offsets occSet ledger targets 10 |> ignore
                     true
             match changed with
