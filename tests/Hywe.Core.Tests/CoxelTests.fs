@@ -319,3 +319,20 @@ module CoxelTests =
             for r in rooms do
                 let loops = Coxel.cxlPrmLoops2x r 0
                 Assert.True(loops.Length = 1, $"Expected 1 perimeter loop for {Coxel.prpVlu r.Name} under {q}, got {loops.Length}")
+
+    [<Fact>]
+    let ``polygonWithHolesArea handles unclosed polygons and reproportions to full boundary area`` () =
+        let outer = [| (0, 0); (100, 0); (100, 100); (0, 100) |]
+        let hole = [| (30, 39); (60, 39); (60, 69); (30, 69) |]
+        Assert.Equal(900L, Goxel.polygonArea hole)
+        Assert.Equal(9100L, Goxel.polygonWithHolesArea outer [| hole |])
+
+        let spec =
+            "L0(Q=VRCWEE/L=0/W=100/H=100/X=0/E=0/B=0/O=0,0,100,0,100,100,0,100/I=30,39,60,39,60,69,30,69/T=3)" +
+            "(1/115/EntryFoyer)(1.1/120/Veranda 1)(1.1.1/122/Living)(1.1.1.1/120/Master)(1.1.1.2/114/Kitchen)" +
+            "(1.2/118/Veranda 2)(1.2.1/116/Dining)(1.2.2/118/Guest)(1.2.3/112/Pavilion)"
+        let rooms, _, _, _ = Zaxel.generateMultiLevelLayout spec "15,5" [||] None None None
+        let totalCells = rooms |> Array.sumBy (fun r -> r.Hxls.Length)
+        let totalTarget = rooms |> Array.sumBy (fun r -> int (Coxel.prpVlu r.Size))
+        Assert.True(totalTarget >= 2274, $"Expected totalTarget >= 2274, got {totalTarget}")
+        Assert.True(totalCells >= 2274, $"Expected totalCells >= 2274, got {totalCells}")

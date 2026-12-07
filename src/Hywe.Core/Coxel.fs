@@ -378,12 +378,13 @@ module Coxel =
         let childOccSet = System.Collections.Generic.HashSet<int64>(occSet)
         childOccSet.Add(packHxl initialHost.Base) |> ignore
         initialHost.Hxls |> Array.iter (fun h -> childOccSet.Add(packHxl h) |> ignore)
+        let origSizes = Array.tail tre |> Array.map (fun (_, c, _) -> c)
         let cxc1 =
             coxelWithKeys sqn elv ini childOccSet
-            |> Array.map (fun cx ->
+            |> Array.mapi (fun i cx ->
                 match cx.Hxls with
-                | [||] -> { cx with Base = identity elv; Hxls = [||] }
-                | hs -> { cx with Base = hs.[0] })
+                | [||] -> { cx with Size = origSizes.[i]; Base = identity elv; Hxls = [||] }
+                | hs -> { cx with Size = origSizes.[i]; Base = hs.[0] })
         initialHost, cxc1
 
     /// <summary>

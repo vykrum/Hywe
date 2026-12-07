@@ -287,9 +287,11 @@ module Goxel =
         match pts.Length < 3 with
         | true -> 0L
         | false ->
-            let area2 = 
-                pts |> Array.pairwise |> Array.sumBy (fun ((x1, y1), (x2, y2)) -> 
-                    int64 (x1 * y2 - x2 * y1))
+            let mutable area2 = 0L
+            for i = 0 to pts.Length - 1 do
+                let x1, y1 = pts.[i]
+                let x2, y2 = pts.[(i + 1) % pts.Length]
+                area2 <- area2 + int64 x1 * int64 y2 - int64 x2 * int64 y1
             abs area2 / 2L
 
     /// <summary>
