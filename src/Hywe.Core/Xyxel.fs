@@ -134,6 +134,24 @@ module Xyxel =
     /// let ctx = Xyxel.prepareLayoutContext attrs tree opts
     /// </code>
     /// </example>
+    let private resolveBoundaryPolygon (attrs: Map<string, string>) (opts: LayoutOptions) (bdWd: int) (bdHt: int) =
+        match opts.OuterStr with
+        | Some ou when ou <> "" -> parseCoords ou
+        | _ ->
+            match attrs |> Map.tryFind "O" with
+            | Some a when a <> "" -> parseCoords a
+            | _ ->
+                match attrs |> Map.tryFind "X" with
+                | Some "1" -> [||]
+                | _ ->
+                    match opts.ParentCxl with
+                    | Some parent when bdWd > 0 ->
+                        cxlPrm parent (opts.Elevation |> Option.defaultValue 0) |> Goxel.cleanPolygon parent.Seqn
+                    | _ ->
+                        match bdWd > 0 with
+                        | true -> parseCoords $"0,0,0,{bdHt},{bdWd},{bdHt},{bdWd},0"
+                        | false -> [||]
+
     let prepareLayoutContext (attrs: Map<string, string>) (tree: LayoutTree) (opts: LayoutOptions) =
         let seq = 
             opts.Seq 
@@ -144,22 +162,7 @@ module Xyxel =
         let bdWd = opts.Width |> Option.orElse (attrs |> Map.tryFind "W" |> Option.bind (function Int v -> Some v | _ -> None) |> Option.filter (fun v -> v > 0)) |> Option.defaultValue 0
         let bdHt = opts.Height |> Option.orElse (attrs |> Map.tryFind "H" |> Option.bind (function Int v -> Some v | _ -> None)) |> Option.defaultValue bdWd
         
-        let bdOu =
-            match attrs |> Map.tryFind "X" with
-            | Some "1" -> [||]
-            | _ ->
-                match opts.OuterStr with
-                | Some ou when ou <> "" -> parseCoords ou
-                | _ ->
-                    match attrs |> Map.tryFind "O" with 
-                    | Some a when a <> "" -> parseCoords a
-                    | _ ->
-                        match opts.ParentCxl with
-                        | Some parent when bdWd > 0 -> cxlPrm parent elv |> Goxel.cleanPolygon parent.Seqn
-                        | _ -> 
-                            match bdWd > 0 with
-                            | true -> parseCoords $"0,0,0,{bdHt},{bdWd},{bdHt},{bdWd},0"
-                            | false -> [||]
+        let bdOu = resolveBoundaryPolygon attrs opts bdWd bdHt
     
         let bdIs =
             match opts.IslandsStr with
@@ -187,7 +190,11 @@ module Xyxel =
                 | _ -> AV(bdWd/2+2, bdHt/2+2, elv)
 
         let ntArea = polygonWithHolesArea bdOu bdIs
-        let scaledTree, finalRatio = applyReproportioning ntArea tree opts.Ratio
+        let ratioOverride =
+            match attrs |> Map.tryFind "X" with
+            | Some "1" -> opts.Ratio |> Option.orElse (Some 0.25)
+            | _ -> opts.Ratio
+        let scaledTree, finalRatio = applyReproportioning ntArea tree ratioOverride
 
         {
             Seq = seq
@@ -221,22 +228,7 @@ module Xyxel =
         let bdWd = opts.Width |> Option.orElse (attrs |> Map.tryFind "W" |> Option.bind (function Int v -> Some v | _ -> None) |> Option.filter (fun v -> v > 0)) |> Option.defaultValue 0
         let bdHt = opts.Height |> Option.orElse (attrs |> Map.tryFind "H" |> Option.bind (function Int v -> Some v | _ -> None)) |> Option.defaultValue bdWd
         
-        let bdOu =
-            match attrs |> Map.tryFind "X" with
-            | Some "1" -> [||]
-            | _ ->
-                match opts.OuterStr with
-                | Some ou when ou <> "" -> parseCoords ou
-                | _ ->
-                    match attrs |> Map.tryFind "O" with 
-                    | Some a when a <> "" -> parseCoords a
-                    | _ ->
-                        match opts.ParentCxl with
-                        | Some parent when bdWd > 0 -> cxlPrm parent (opts.Elevation |> Option.defaultValue 0) |> Goxel.cleanPolygon parent.Seqn
-                        | _ -> 
-                            match bdWd > 0 with
-                            | true -> parseCoords $"0,0,0,{bdHt},{bdWd},{bdHt},{bdWd},0"
-                            | false -> [||]
+        let bdOu = resolveBoundaryPolygon attrs opts bdWd bdHt
     
         let bdIs =
             match opts.IslandsStr with
@@ -247,7 +239,11 @@ module Xyxel =
                 | None -> [||]
         
         let ntArea = polygonWithHolesArea bdOu bdIs
-        let _, ratio = applyReproportioning ntArea tree opts.Ratio
+        let ratioOverride =
+            match attrs |> Map.tryFind "X" with
+            | Some "1" -> opts.Ratio |> Option.orElse (Some 0.25)
+            | _ -> opts.Ratio
+        let _, ratio = applyReproportioning ntArea tree ratioOverride
         ratio
 
     /// <summary>

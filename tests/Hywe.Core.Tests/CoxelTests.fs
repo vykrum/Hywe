@@ -336,3 +336,23 @@ module CoxelTests =
         let totalTarget = rooms |> Array.sumBy (fun r -> int (Coxel.prpVlu r.Size))
         Assert.True(totalTarget >= 2274, $"Expected totalTarget >= 2274, got {totalTarget}")
         Assert.True(totalCells >= 2274, $"Expected totalCells >= 2274, got {totalCells}")
+
+    [<Fact>]
+    let ``boundary with absolute X=1 preserves outer boundary, island obstacles, and entry point`` () =
+        let spec =
+            "L0(Q=VRCWEE/L=0/W=100/H=100/X=1/E=0/B=0/O=0,0,100,0,100,100,0,100/I=30,39,60,39,60,69,30,69/T=3)" +
+            "(1/115/EntryFoyer)(1.1/120/Veranda 1)(1.1.1/122/Living)(1.1.1.1/120/Master)(1.1.1.2/114/Kitchen)" +
+            "(1.2/118/Veranda 2)(1.2.1/116/Dining)(1.2.2/118/Guest)(1.2.3/112/Pavilion)"
+        let rooms, bounds, _, ratios = Zaxel.generateMultiLevelLayout spec "15,5" [||] None None None
+        Assert.Equal(0.25, ratios.[0], 6)
+        Assert.Equal(2, bounds.[0].Length)
+        let root = rooms.[0]
+        let bx, by, _ = Hexel.hxlCrd root.Base
+        Assert.Equal((15, 5), (bx, by))
+        let outer = [| (0, 0); (100, 0); (100, 100); (0, 100) |]
+        let island = [| (30, 39); (60, 39); (60, 69); (30, 69) |]
+        for r in rooms do
+            for h in r.Hxls do
+                let x, y, _ = Hexel.hxlCrd h
+                Assert.True(Goxel.pointInPolygon (x, y) outer, $"Cell ({x},{y}) outside outer boundary")
+                Assert.False(Goxel.pointInPolygon (x, y) island, $"Cell ({x},{y}) inside island")
