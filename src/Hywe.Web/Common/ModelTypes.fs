@@ -342,6 +342,7 @@ type Model =
         PolygonExport: PolygonExportData
         BatchProgress: int
         ViewLocked: bool
+        IsolateActiveLevel3D: bool
         ReportOptions: ReportOptions
         ReportBatch: Map<int, BatchConfgrtns[]>
         IsGeneratingReport: bool
@@ -504,6 +505,7 @@ type Message =
     | ToggleTreeCollapse
     | SetTreeCollapse of bool
     | ToggleViewLock
+    | ToggleIsolateLevel3D
     | Download3DPng
     | DownloadTreeSvg
     | DownloadTreePng

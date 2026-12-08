@@ -46,6 +46,7 @@ fn computeTris(@builtin(global_invocation_id) id: vec3<u32>) {
     let b = triInput[inOffset + 8u];
     let baseH = triInput[inOffset + 9u];
     let height = triInput[inOffset + 10u];
+    let a = triInput[inOffset + 11u];
 
     let nx1 = (x1 - uniforms.cx) * uniforms.scaleXY;
     let ny1 = (y1 - uniforms.cy) * uniforms.scaleXY;
@@ -75,12 +76,12 @@ fn computeTris(@builtin(global_invocation_id) id: vec3<u32>) {
         faceColOut[outColOffset + i*4u + 0u] = topCol.r;
         faceColOut[outColOffset + i*4u + 1u] = topCol.g;
         faceColOut[outColOffset + i*4u + 2u] = topCol.b;
-        faceColOut[outColOffset + i*4u + 3u] = 1.0;
+        faceColOut[outColOffset + i*4u + 3u] = a;
         
         faceColOut[outColOffset + 12u + i*4u + 0u] = botCol.r;
         faceColOut[outColOffset + 12u + i*4u + 1u] = botCol.g;
         faceColOut[outColOffset + 12u + i*4u + 2u] = botCol.b;
-        faceColOut[outColOffset + 12u + i*4u + 3u] = 1.0;
+        faceColOut[outColOffset + 12u + i*4u + 3u] = a;
     }
 }
 
@@ -99,6 +100,7 @@ fn computeWalls(@builtin(global_invocation_id) id: vec3<u32>) {
     let b = wallInput[inOffset + 6u];
     let baseH = wallInput[inOffset + 7u];
     let height = wallInput[inOffset + 8u];
+    let a = wallInput[inOffset + 9u];
 
     let nx1 = (x1 - uniforms.cx) * uniforms.scaleXY;
     let ny1 = (y1 - uniforms.cy) * uniforms.scaleXY;
@@ -133,7 +135,7 @@ fn computeWalls(@builtin(global_invocation_id) id: vec3<u32>) {
         faceColOut[faceColOffset + i*4u + 0u] = col.r;
         faceColOut[faceColOffset + i*4u + 1u] = col.g;
         faceColOut[faceColOffset + i*4u + 2u] = col.b;
-        faceColOut[faceColOffset + i*4u + 3u] = 1.0;
+        faceColOut[faceColOffset + i*4u + 3u] = a;
     }
 
     let edgePosOffset = idx * 24u;
@@ -155,7 +157,7 @@ fn computeWalls(@builtin(global_invocation_id) id: vec3<u32>) {
         edgeColOut[edgeColOffset + i*4u + 0u] = 1.0;
         edgeColOut[edgeColOffset + i*4u + 1u] = 1.0;
         edgeColOut[edgeColOffset + i*4u + 2u] = 1.0;
-        edgeColOut[edgeColOffset + i*4u + 3u] = 1.0;
+        edgeColOut[edgeColOffset + i*4u + 3u] = a;
     }
 }
 """

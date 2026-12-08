@@ -1,4 +1,4 @@
-﻿// --- Global Shader Storage ---
+// --- Global Shader Storage ---
 window._gpuShaders = window._gpuShaders || { compute: "", render: "", post: "" };
 window.registerWebGPUShaders = (c, r, p) => { 
     console.log("WebGPU: Shaders registered.");
@@ -46,7 +46,12 @@ window.disposeWebGPU = (canvasId) => {
     canvas._wgpuState = null;
 };
 
-window.initWebGPUExtrudedPolygons = async (canvasId, meshes, colors, heights, baseHeights, edgePolygons, centroids, externalProj, viewLocked) => {
+window.isWebGpuCanvasCurrent = (canvasId, renderKey) => {
+    const canvas = document.getElementById(canvasId);
+    return !!(canvas && canvas._renderKey === renderKey);
+};
+
+window.initWebGPUExtrudedPolygons = async (canvasId, meshes, colors, heights, baseHeights, edgePolygons, centroids, externalProj, viewLocked, renderKey) => {
     console.log("WebGPU: Initializing for", canvasId);
     
     const computeWgsl = window._gpuShaders.compute;
@@ -119,6 +124,7 @@ window.initWebGPUExtrudedPolygons = async (canvasId, meshes, colors, heights, ba
     });
 
     canvas._viewLocked = !!viewLocked;
+    canvas._renderKey = renderKey;
     canvas._geoData = { meshes, colors, heights, baseHeights, edgePolygons, centroids, externalProj };
 
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;

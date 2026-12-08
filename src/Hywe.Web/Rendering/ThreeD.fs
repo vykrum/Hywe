@@ -66,12 +66,15 @@ let triangulatePolygon (points: (float * float)[]) : (float * float)[][] =
         let cross (ax, ay) (bx, by) (cx, cy) =
             (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
 
-        let area = 
-            [ 0 .. n - 1 ]
+        let signedArea (ring: (float * float)[]) =
+            let m = ring.Length
+            [ 0 .. m - 1 ]
             |> List.sumBy (fun i ->
-                let (x1, y1) = pts.[i]
-                let (x2, y2) = pts.[(i + 1) % n]
+                let (x1, y1) = ring.[i]
+                let (x2, y2) = ring.[(i + 1) % m]
                 x1 * y2 - x2 * y1)
+
+        let area = signedArea pts
 
         let initialIndices = 
             match area < 0.0 with
@@ -82,27 +85,33 @@ let triangulatePolygon (points: (float * float)[]) : (float * float)[][] =
             let c1 = cross (ax, ay) (bx, by) (px, py)
             let c2 = cross (bx, by) (cx, cy) (px, py)
             let c3 = cross (cx, cy) (ax, ay) (px, py)
-            (c1 >= 0.0 && c2 >= 0.0 && c3 >= 0.0) || (c1 <= 0.0 && c2 <= 0.0 && c3 <= 0.0)
+            (c1 >= -1e-9 && c2 >= -1e-9 && c3 >= -1e-9) || (c1 <= 1e-9 && c2 <= 1e-9 && c3 <= 1e-9)
 
         let rec clip (ring: int list) (attempts: int) (acc: (float * float)[] list) : (float * float)[][] =
             match ring with
             | [ i0; i1; i2 ] ->
-                [| pts.[i0]; pts.[i1]; pts.[i2] |] :: acc
-                |> List.rev
-                |> List.toArray
+                let p1, p2, p3 = pts.[i0], pts.[i1], pts.[i2]
+                let finalAcc =
+                    if abs (cross p1 p2 p3) > 1e-9 then [| p1; p2; p3 |] :: acc else acc
+                finalAcc |> List.rev |> List.toArray
             | curr :: next :: rest when attempts < ring.Length ->
                 let prev = List.last rest
                 let p1, p2, p3 = pts.[prev], pts.[curr], pts.[next]
-                let isConvex = cross p1 p2 p3 > 0.0
+                let area2 = cross p1 p2 p3
+                let isConvex = area2 >= -1e-9
                 let hasNoInternalPoints =
-                    rest
-                    |> List.take (rest.Length - 1)
-                    |> List.forall (fun idx -> not (pointInTriangle p1 p2 p3 pts.[idx]))
+                    if abs area2 <= 1e-9 then true
+                    else
+                        rest
+                        |> List.take (rest.Length - 1)
+                        |> List.forall (fun idx ->
+                            let p = pts.[idx]
+                            p = p1 || p = p2 || p = p3 || not (pointInTriangle p1 p2 p3 p))
 
                 match isConvex && hasNoInternalPoints with
                 | true ->
-                    let triangle = [| p1; p2; p3 |]
-                    clip (next :: rest) 0 (triangle :: acc)
+                    let nextAcc = if abs area2 > 1e-9 then [| p1; p2; p3 |] :: acc else acc
+                    clip (next :: rest) 0 nextAcc
                 | false ->
                     let rotated = next :: rest @ [ curr ]
                     clip rotated (attempts + 1) acc
@@ -112,6 +121,90 @@ let triangulatePolygon (points: (float * float)[]) : (float * float)[][] =
                 |> List.toArray
 
         clip initialIndices 0 []
+
+/// <summary>
+/// Triangulates an outer polygon with zero or more interior hole loops by bridging holes into the outer ring.
+/// </summary>
+let triangulatePolygonWithHoles (outer: (float * float)[]) (holes: (float * float)[][]) : (float * float)[][] =
+    if isNull outer || outer.Length < 3 then [||]
+    elif isNull holes || holes.Length = 0 then triangulatePolygon outer
+    else
+        let signedArea (pts: (float * float)[]) =
+            let n = pts.Length
+            let mutable s = 0.0
+            for i = 0 to n - 1 do
+                let (x1, y1) = pts.[i]
+                let (x2, y2) = pts.[(i + 1) % n]
+                s <- s + (x1 * y2 - x2 * y1)
+            s
+
+        let ensureCCW (pts: (float * float)[]) = if signedArea pts < 0.0 then Array.rev pts else pts
+        let ensureCW (pts: (float * float)[]) = if signedArea pts > 0.0 then Array.rev pts else pts
+
+        let mutable ring = ensureCCW outer |> ResizeArray
+        let validHoles =
+            holes
+            |> Array.filter (fun h -> not (isNull h) && h.Length >= 3)
+            |> Array.map ensureCW
+            |> Array.sortByDescending (fun h -> h |> Array.map fst |> Array.max)
+
+        let segmentsIntersect (a: float * float) (b: float * float) (c: float * float) (d: float * float) =
+            let cross (ax, ay) (bx, by) (cx, cy) = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+            let d1 = cross c d a
+            let d2 = cross c d b
+            let d3 = cross a b c
+            let d4 = cross a b d
+            ((d1 > 1e-9 && d2 < -1e-9) || (d1 < -1e-9 && d2 > 1e-9)) &&
+            ((d3 > 1e-9 && d4 < -1e-9) || (d3 < -1e-9 && d4 > 1e-9))
+
+        for hole in validHoles do
+            // Find rightmost vertex of the hole
+            let mutable hIdx = 0
+            for i = 1 to hole.Length - 1 do
+                if fst hole.[i] > fst hole.[hIdx] then hIdx <- i
+            let mPt = hole.[hIdx]
+
+            // Find a visible vertex on the current outer ring (closest to mPt that doesn't cross any ring edge)
+            let mutable bestRIdx = -1
+            let mutable bestDist2 = System.Double.MaxValue
+            for rIdx = 0 to ring.Count - 1 do
+                let rPt = ring.[rIdx]
+                let dx = fst rPt - fst mPt
+                let dy = snd rPt - snd mPt
+                let d2 = dx * dx + dy * dy
+                if d2 < bestDist2 then
+                    let mutable blocked = false
+                    let mutable ei = 0
+                    while ei < ring.Count && not blocked do
+                        let e1 = ring.[ei]
+                        let e2 = ring.[(ei + 1) % ring.Count]
+                        if e1 <> rPt && e2 <> rPt && segmentsIntersect mPt rPt e1 e2 then
+                            blocked <- true
+                        ei <- ei + 1
+                    let mutable hi = 0
+                    while hi < hole.Length && not blocked do
+                        let e1 = hole.[hi]
+                        let e2 = hole.[(hi + 1) % hole.Length]
+                        if e1 <> mPt && e2 <> mPt && segmentsIntersect mPt rPt e1 e2 then
+                            blocked <- true
+                        hi <- hi + 1
+                    if not blocked then
+                        bestDist2 <- d2
+                        bestRIdx <- rIdx
+
+            if bestRIdx >= 0 then
+                let spliced = ResizeArray<(float * float)>(ring.Count + hole.Length + 2)
+                for i = 0 to bestRIdx do
+                    spliced.Add(ring.[i])
+                for k = 0 to hole.Length - 1 do
+                    spliced.Add(hole.[(hIdx + k) % hole.Length])
+                spliced.Add(hole.[hIdx])
+                spliced.Add(ring.[bestRIdx])
+                for i = bestRIdx + 1 to ring.Count - 1 do
+                    spliced.Add(ring.[i])
+                ring <- spliced
+
+        triangulatePolygon (ring.ToArray())
 
 /// <summary>
 /// Triangulates a polygon, providing fallback coordinates for invalid input.
@@ -147,10 +240,15 @@ let extrudePolygons
     (colors: string[])
     (levelElevations: float[])
     (viewLocked: bool)
+    (renderKey: string)
     : Async<unit> =
     async {
-        // Lazy-load WebGPU script on first 3D view
+        // Lazy-load WebGPU script on first 3D view before checking canvas state
         do! js.InvokeVoidAsync("ensureWebGpuLoaded").AsTask() |> Async.AwaitTask
+
+        let! isCurrent = js.InvokeAsync<bool>("isWebGpuCanvasCurrent", canvasId, renderKey).AsTask() |> Async.AwaitTask
+        if isCurrent then
+            return ()
 
         // Register shaders before initialization
         do! js.InvokeVoidAsync("registerWebGPUShaders", 
@@ -159,17 +257,20 @@ let extrudePolygons
                                 Shaders.postProcessWgsl).AsTask()
             |> Async.AwaitTask
 
-        // 1. Helper: Point conversion
-        let toPoly (x: Cxl) =
+        // 1. Helper: Multi-loop conversion (outer perimeter + any interior courtyard/island holes)
+        let toLoops (x: Cxl) =
             let (_, _, z) = Hexel.hxlCrd x.Base
-            Coxel.cxlPrm2x x z
-            |> Goxel.cleanPolygon2x x.Seqn
-            |> Array.map (fun (px, py) -> svgToCartesian x.Seqn (float px * 0.5, float py * 0.5))
-            |> fun pts -> 
-                match pts with
-                | [||] -> [||]
-                | _ when pts.[0] = pts.[pts.Length - 1] -> pts.[0 .. pts.Length - 2]
-                | _ -> pts
+            Coxel.cxlPrmLoops2x x z
+            |> Array.map (fun loop ->
+                loop
+                |> Goxel.cleanPolygon2x x.Seqn
+                |> Array.map (fun (px, py) -> svgToCartesian x.Seqn (float px * 0.5, float py * 0.5))
+                |> fun pts ->
+                    match pts with
+                    | [||] -> [||]
+                    | _ when pts.[0] = pts.[pts.Length - 1] -> pts.[0 .. pts.Length - 2]
+                    | _ -> pts)
+            |> Array.filter (fun pts -> pts.Length >= 3)
 
         // 2. Helper: Color normalization
         let normalizeColor (rgba: string) =
@@ -188,10 +289,10 @@ let extrudePolygons
         let processedData =
             cxl 
             |> Array.mapi (fun i c -> 
-                let poly = toPoly c
+                let loops = toLoops c
                 let clr = colors |> Array.tryItem i |> Option.defaultValue "rgba(200,200,200,1)"
-                (c, poly, clr))
-            |> Array.filter (fun (_, poly, _) -> poly.Length >= 3)
+                (c, loops, clr))
+            |> Array.filter (fun (_, loops, _) -> loops.Length > 0)
 
         // Calculate heights for each level
         let diffs = 
@@ -207,10 +308,12 @@ let extrudePolygons
             | [||] -> 3.0
             | ds -> Array.average ds
 
-        // 4. Functional Mesh Assembly
+        // 4. Functional Mesh Assembly (outer loop carries triangulated mesh with holes; each hole loop also emits interior walls)
         let geometries =
             processedData
-            |> Array.map (fun (c, (poly: (float * float)[]), _) ->
+            |> Array.collect (fun (c, loops, clr) ->
+                let outer = loops.[0]
+                let holes = if loops.Length > 1 then loops.[1..] else [||]
                 let (_, _, z) = Hexel.hxlCrd c.Base
                 let baseH = levelElevations |> Array.tryItem z |> Option.defaultValue (float z * avgHeight)
                 let h = (diffs |> Array.tryItem z |> Option.defaultValue avgHeight) - 0.05
@@ -220,17 +323,21 @@ let extrudePolygons
                     [| cx; -cy |]
 
                 let mesh =
-                    polygonMesh poly
+                    triangulatePolygonWithHoles outer holes
                     |> Array.map (Array.map toCanvasPoint)
 
-                let edge = poly |> Array.map toCanvasPoint
-
-                let rawCx = match poly with [||] -> 0.0 | pts -> Array.averageBy fst pts
-                let rawCy = match poly with [||] -> 0.0 | pts -> Array.averageBy snd pts
+                let rawCx = match outer with [||] -> 0.0 | pts -> Array.averageBy fst pts
+                let rawCy = match outer with [||] -> 0.0 | pts -> Array.averageBy snd pts
                 let (cx, cy) = toCartesian c.Seqn (int (System.Math.Round(rawCx)), int (System.Math.Round(rawCy)))
                 let centroid = [| cx; -cy; baseH + h / 2.0 |]
+                let normClr = normalizeColor clr
 
-                {| Mesh = mesh; Edge = edge; Height = h; BaseHeight = baseH; Centroid = centroid |})
+                let outerEntry = {| Mesh = mesh; Edge = (outer |> Array.map toCanvasPoint); Height = h; BaseHeight = baseH; Centroid = centroid; Color = normClr |}
+                let holeEntries =
+                    holes
+                    |> Array.map (fun hole ->
+                        {| Mesh = [||]; Edge = (hole |> Array.map toCanvasPoint); Height = h; BaseHeight = baseH; Centroid = centroid; Color = normClr |})
+                Array.append [| outerEntry |] holeEntries)
 
         do! Async.Sleep 30
 
@@ -239,7 +346,7 @@ let extrudePolygons
         let heights = geometries |> Array.map (fun g -> g.Height)
         let baseHeights = geometries |> Array.map (fun g -> g.BaseHeight)
         let centroids = geometries |> Array.map (fun g -> g.Centroid)
-        let colorsJs = processedData |> Array.map (fun (_, _, clr) -> normalizeColor clr)
+        let colorsJs = geometries |> Array.map (fun g -> g.Color)
         
         let projMatrix = Mat4.perspective (System.Math.PI / 4.0) 1.5 0.1 100.0 // Aspect 3/2 matches container
 
@@ -248,6 +355,6 @@ let extrudePolygons
         | _ ->
             do! js.InvokeVoidAsync("initWebGPUExtrudedPolygons", 
                                     canvasId, meshes, colorsJs, heights, baseHeights, edges, centroids, 
-                                    projMatrix, viewLocked).AsTask()
+                                    projMatrix, viewLocked, renderKey).AsTask()
                 |> Async.AwaitTask
     }
