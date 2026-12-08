@@ -1095,6 +1095,13 @@ video::-webkit-media-controls-start-playback-button {
 .nodename[readonly],
 .nodeweight[readonly] {
     cursor: pointer;
+    pointer-events: none;
+}
+
+.nodename:not([readonly]),
+.nodeweight:not([readonly]) {
+    -webkit-user-select: text;
+    user-select: text;
 }
 
 .nodename:not([readonly]):hover,
@@ -1727,6 +1734,49 @@ video::-webkit-media-controls-start-playback-button {
     outline: none;
     padding: 2px 0;
     cursor: text;
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+}
+
+@media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+        touch-action: manipulation;
+        -webkit-touch-callout: none;
+    }
+
+    .prop-input,
+    .hywe-input,
+    .boundaryInput,
+    textarea.hywe-input {
+        font-size: 16px;
+    }
+
+    .nodename:not([readonly]),
+    .nodeweight:not([readonly]),
+    .level-tab.level-input {
+        font-size: 16px;
+        transform: scale(0.72);
+        transform-origin: center;
+    }
+
+    .nodename:not([readonly]) {
+        width: 62px;
+    }
+
+    .nodeweight:not([readonly]) {
+        width: 50px;
+    }
+
+    .level-tab.level-input {
+        width: 52px;
+    }
+
+    .node-outer:focus-within .nodebutton2 {
+        bottom: -20px;
+        transition: bottom 0.15s ease;
+    }
 }
 
 

@@ -224,8 +224,9 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
             let currentSqnIdx = sqnToIndex currentSqn
             let toMarker lvl = match lvl with 0 -> "L0" | _ -> sprintf "L%d" lvl
 
+            let hasMixedLevelSqns = (model.Sequences |> Map.values |> Seq.distinct |> Seq.length) > 1
             let fCxls, fClrs, fAvls, fAdj, fSol =
-                match Cache.get (toMarker elv) currentSqnIdx model.LayoutCache with
+                match (if not model.PolygonExport.AutoCourts && hasMixedLevelSqns then None else Cache.get (toMarker elv) currentSqnIdx model.LayoutCache) with
                 | Some cfg ->
                     let filtered = TreeFilter.filterBatchConfig true model.Tree cfg
                     filtered.cxCxl1, filtered.cxClr1, filtered.cxlAvl, filtered.cxAdj1, filtered.cxSol1
@@ -273,7 +274,44 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                     validIndices |> Array.map (fun i -> model.Derived.cxCxl1.[i]),
                     validIndices |> Array.map (fun i -> model.Derived.cxClr1.[i])
 
-            let sideEffect = async { do! ThreeD.extrudePolygons js "hywe-extruded-polygon" viewCxls viewClrs model.Derived.cxElv1 model.ViewLocked } |> Async.StartImmediate
+            let elevations3D = Serialization.getElevations model.Tree
+
+            let withAlpha (a: string) (clr: string) =
+                if clr.StartsWith("rgba(") then
+                    let parts = clr.Substring(5, clr.Length - 6).Split(',')
+                    if parts.Length >= 3 then $"rgba({parts.[0].Trim()},{parts.[1].Trim()},{parts.[2].Trim()},{a})" else clr
+                elif clr.StartsWith("rgb(") then
+                    let inner = clr.Substring(4, clr.Length - 5)
+                    $"rgba({inner},{a})"
+                else clr
+
+            let ghostColor (_clr: string) = "rgba(210,214,220,0.18)"
+
+            // Draw active level first so depth writes never occlude it behind ghosted levels
+            let displayCxls, displayClrs =
+                if model.IsolateActiveLevel3D then
+                    let paired = Array.zip viewCxls viewClrs
+                    let active =
+                        paired
+                        |> Array.filter (fun (c, _) -> let (_, _, z) = Hexel.hxlCrd c.Base in z = model.Tree.ActiveLevel)
+                        |> Array.map (fun (c, clr) -> c, withAlpha "1.0" clr)
+                    let others =
+                        paired
+                        |> Array.filter (fun (c, _) -> let (_, _, z) = Hexel.hxlCrd c.Base in z <> model.Tree.ActiveLevel)
+                        |> Array.map (fun (c, clr) -> c, ghostColor clr)
+                    Array.append active others |> Array.unzip
+                else
+                    viewCxls, (viewClrs |> Array.map (withAlpha "1.0"))
+
+            let renderKey =
+                let cxlSig =
+                    displayCxls
+                    |> Array.map (fun c -> $"{Coxel.prpVlu c.Rfid}:{Hexel.sqnToString c.Seqn}:{c.CellCount}:{c.Base}")
+                    |> String.concat ";"
+                let elvSig = elevations3D |> Array.map string |> String.concat ","
+                $"{cxlSig}|{elvSig}|{model.ViewLocked}|{model.IsolateActiveLevel3D}|{model.Tree.ActiveLevel}"
+
+            let sideEffect = async { do! ThreeD.extrudePolygons js "hywe-extruded-polygon" displayCxls displayClrs elevations3D model.ViewLocked renderKey } |> Async.StartImmediate
             div {
                 attr.style "display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; overflow-x: hidden;"
 
@@ -286,6 +324,16 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
 
                 div {
                     attr.style "width: 95%; max-width: 100%; aspect-ratio: 3/2; max-height: 70vh; position: relative; overflow: hidden; background: #f9f9f9; border-radius: 8px;"
+
+                    button {
+                        attr.``class`` ("hywe-btn" + (match model.IsolateActiveLevel3D with true -> " active" | false -> ""))
+                        attr.title (match model.IsolateActiveLevel3D with true -> "Showing active level (others ghosted) — click for all levels" | false -> "Isolate active level (ghost other levels)")
+                        attr.style (
+                            "position: absolute; top: 10px; left: 10px; height: 34px; padding: 0 10px; border-radius: 17px; z-index: 10; border: none; backdrop-filter: blur(4px); font-size: 11px; font-weight: 600; " +
+                            (if model.IsolateActiveLevel3D then "background: #333333; color: #ffffff;" else "background: rgba(255,255,255,0.75); color: #333333;"))
+                        on.pointerdown (fun _ -> dispatch ToggleIsolateLevel3D)
+                        text (if model.IsolateActiveLevel3D then $"L{model.Tree.ActiveLevel} Focus" else "All Levels")
+                    }
 
                     button {
                         attr.``class`` ("hywe-btn" + (match model.ViewLocked with true -> " active" | false -> ""))
@@ -304,7 +352,10 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                 }
 
                 let d3LegendItems =
-                    Array.zip model.Derived.cxCxl1 model.Derived.cxClr1
+                    Array.zip viewCxls viewClrs
+                    |> Array.filter (fun (c, _) ->
+                        if not model.IsolateActiveLevel3D then true
+                        else let (_, _, z) = Hexel.hxlCrd c.Base in z = model.Tree.ActiveLevel)
                     |> Array.map (fun (c, clr) -> Coxel.prpVlu c.Name, clr)
                 Graphics.viewLegend d3LegendItems
             }

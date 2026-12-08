@@ -46,26 +46,33 @@ module Cache
     /// <summary>
     /// Computes the full layout data for all levels recursively until nested dependencies are resolved.
     /// </summary>
-    let rec computeFullLayout (src: string) (sqn: Hexel.Sqn) (polyExport: PolygonExportData) (elv: int) =
+    let rec computeFullLayoutWithOverride (overrideAllLevels: bool) (src: string) (sqn: Hexel.Sqn) (polyExport: PolygonExportData) (elv: int) =
         let ouOpt = match String.IsNullOrWhiteSpace polyExport.OuterStr with true -> None | false -> Some polyExport.OuterStr
         let ilOpt = match String.IsNullOrWhiteSpace polyExport.IslandsStr with true -> None | false -> Some polyExport.IslandsStr
         let effectiveSrc =
             match polyExport.AutoCourts with
             | false -> src
             | true -> Regex.Replace(src, @"(L0\([^)]*)\)", fun m -> if m.Value.Contains("/C=") || m.Value.Contains("(C=") then m.Value else m.Groups.[1].Value + "/C=1)")
+        let seqOverride = if overrideAllLevels then Some (elv, sqn) else None
         let fullData = 
             Zaxel.generateMultiLevelLayout 
                 effectiveSrc 
                 polyExport.EntryStr 
                 [||] 
-                (Some (elv, sqn)) 
+                seqOverride 
                 ouOpt 
                 ilOpt
         let cxls, _, _, _ = fullData
         let newSrc = populateNestBoundaries src cxls
         match newSrc <> src with
-        | true -> computeFullLayout newSrc sqn polyExport elv
+        | true -> computeFullLayoutWithOverride overrideAllLevels newSrc sqn polyExport elv
         | false -> fullData
+
+    /// <summary>
+    /// Computes the full layout data for all levels recursively, overriding all levels with <paramref name="sqn"/>.
+    /// </summary>
+    let computeFullLayout (src: string) (sqn: Hexel.Sqn) (polyExport: PolygonExportData) (elv: int) =
+        computeFullLayoutWithOverride true src sqn polyExport elv
 
     /// <summary>
     /// Extracts level-specific configuration from full layout data.
@@ -97,7 +104,7 @@ module Cache
     /// This is the "single source" of processing.
     /// </summary>
     let generateSingleConfig (src: string) (sqn: Hexel.Sqn) (polyExport: PolygonExportData) (elv: int) =
-        let data = computeFullLayout src sqn polyExport elv
+        let data = computeFullLayoutWithOverride polyExport.AutoCourts src sqn polyExport elv
         fromFullLayout data sqn elv polyExport
 
     /// <summary>

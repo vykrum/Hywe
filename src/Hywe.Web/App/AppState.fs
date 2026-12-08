@@ -112,6 +112,7 @@ let initModel =
         PolygonExport = initialPolygonExport
         BatchProgress = 0
         ViewLocked = false
+        IsolateActiveLevel3D = false
         EditsCount = 0
         IsWorkspaceCollapsed = true
         IsTreeCollapsed = false
@@ -173,13 +174,16 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         let newSqn = indexToSqn i
         let currentLevel = model.Tree.ActiveLevel
         let targetIsVR = i < 12
+        let autoCourts = model.PolygonExport.AutoCourts
 
-        // Enforce category consistency: When generating for upper levels, the base level should also match.
+        // When AutoCourts is enabled, keep lower/matching levels aligned to preserve core/court alignment.
+        // When AutoCourts is off, alter only the active level's configuration (keeping V/H category consistent).
         let newSqns = 
             model.Sequences 
             |> Map.map (fun lvl sqn ->
                 match lvl, sqnToIndex sqn < 12 with
-                | l, _ when l = currentLevel || (currentLevel > 0 && l < currentLevel) -> newSqn
+                | l, _ when l = currentLevel -> newSqn
+                | l, _ when autoCourts && currentLevel > 0 && l < currentLevel -> newSqn
                 | _, isVR when isVR <> targetIsVR -> newSqn
                 | _ -> sqn)
 
@@ -193,12 +197,17 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                     | Some oldSqn when oldSqn = sqn -> s
                     | _ -> Lexel.injectSqn s lvl sqn)
 
-        let updatedSrc = ensureCategory baseSrc i
+        let updatedSrc = if autoCourts then ensureCategory baseSrc i else baseSrc
         let finalSqns = Lexel.extractSequences updatedSrc
+        let hasMixedLevelSqns = (finalSqns |> Map.values |> Seq.distinct |> Seq.length) > 1
 
         FileManager.sync js updatedSrc model.ActivePanel
 
-        match Cache.get (toMarker currentLevel) i model.LayoutCache with
+        let cachedConfig =
+            if not autoCourts && hasMixedLevelSqns then None
+            else Cache.get (toMarker currentLevel) i model.LayoutCache
+
+        match cachedConfig with
         | Some config ->
             { model with 
                 Sequences = finalSqns
@@ -275,8 +284,8 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         let currentSqn = Hexel.sqnArray.[currentSqnIdx]
         
         let populateLevelsCache orientationIdx sqn layoutLevel cache =
-            let src = ensureCategory updatedSrcOfTrth orientationIdx
-            let fullData = Cache.computeFullLayout src sqn currentExport layoutLevel
+            let src = if currentExport.AutoCourts then ensureCategory updatedSrcOfTrth orientationIdx else updatedSrcOfTrth
+            let fullData = Cache.computeFullLayoutWithOverride currentExport.AutoCourts src sqn currentExport layoutLevel
             (cache, modelWithSyntax.Tree.Levels.Keys)
             ||> Seq.fold (fun acc lvl ->
                 let config = Cache.fromFullLayout fullData sqn lvl currentExport
@@ -592,6 +601,9 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                 PreDragSnapshot = None
                 NeedsHyweave    = true },
                 syncCmd
+
+    | ToggleIsolateLevel3D ->
+        { model with IsolateActiveLevel3D = not model.IsolateActiveLevel3D }, Cmd.none
 
     | SetActivePanel _ | FileImported _ | SelectPreset _ | ReportGenerated _ | UpdateReportOptions _ 
     | DownloadCoordCsv | DownloadMetricsCsv | DownloadAdjCsv | DownloadBatchCoordCsv 
