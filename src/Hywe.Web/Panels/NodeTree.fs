@@ -315,9 +315,9 @@ let renderNode = NodeElement.renderNode
 
 
 /// <summary>
-/// Renders the level and nest selector navigation bar.
+/// Renders the level breadcrumbs, nest tabs, and terminal level height bar.
 /// </summary>
-let viewLevelNav (showHeightInput: bool) (model: SubModel) (dispatch: SubMsg -> unit) =
+let viewLevelNav (model: SubModel) (dispatch: SubMsg -> unit) =
     let elevations = Serialization.getElevations model
     let maxLevel = if model.Levels.IsEmpty then 0 else model.Levels.Keys |> Seq.max
     div {
@@ -352,27 +352,26 @@ let viewLevelNav (showHeightInput: bool) (model: SubModel) (dispatch: SubMsg -> 
             }
         )
         
-        if showHeightInput then
-            // Terminal Level Height Input
-            let topElv = if elevations.Length > 0 then elevations.[elevations.Length - 1] else model.TopExtrusion
-            let baseOfTop = if elevations.Length > 1 then elevations.[elevations.Length - 2] else 0.0
-            
-            div {
-                attr.``class`` "level-input-wrapper"
-                input {
-                    attr.``type`` "text"
-                    attr.``class`` "level-tab level-input"
-                    attr.value (if topElv = floor topElv then string (int topElv) else string topElv)
-                    on.input (fun ev -> 
-                        let newVal = string ev.Value
-                        match Double.TryParse newVal with
-                        | true, v -> 
-                            let relative = max 0.1 (v - baseOfTop)
-                            dispatch (SetTopExtrusion (string relative))
-                        | _ -> ()
-                    )
-                }
+        // Terminal Level Height Input
+        let topElv = if elevations.Length > 0 then elevations.[elevations.Length - 1] else model.TopExtrusion
+        let baseOfTop = if elevations.Length > 1 then elevations.[elevations.Length - 2] else 0.0
+        
+        div {
+            attr.``class`` "level-input-wrapper"
+            input {
+                attr.``type`` "text"
+                attr.``class`` "level-tab level-input"
+                attr.value (if topElv = floor topElv then string (int topElv) else string topElv)
+                on.input (fun ev -> 
+                    let newVal = string ev.Value
+                    match Double.TryParse newVal with
+                    | true, v -> 
+                        let relative = max 0.1 (v - baseOfTop)
+                        dispatch (SetTopExtrusion (string relative))
+                    | _ -> ()
+                )
             }
+        }
     }
 
 let viewTreeEditor (model: SubModel) (colorList: string[]) (dispatch: SubMsg -> unit) : Node =      
@@ -416,7 +415,7 @@ let viewTreeEditor (model: SubModel) (colorList: string[]) (dispatch: SubMsg -> 
 
     concat {
         // Level Nav
-        viewLevelNav true model dispatch
+        viewLevelNav model dispatch
 
         // Tree Container
         div {

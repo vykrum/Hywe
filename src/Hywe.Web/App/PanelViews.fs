@@ -89,12 +89,6 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
         | Some step -> (Tutorial.getStepDef model.TutorialLevel step).Badge = BadgeSlider
         | None -> false
 
-    let levelNavBar () =
-        div {
-            attr.style "width: 100%; display: flex; justify-content: center;"
-            NodeTree.viewLevelNav false model.Tree (TreeMsg >> dispatch)
-        }
-
     div {
         attr.style "padding: 10px; min-height: 400px;"
 
@@ -190,7 +184,7 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                 attr.id "hywe-layout-panel"
                 attr.style "display: flex; flex-direction: column; align-items: center; gap: 15px; position: relative; width: 100%;"
 
-                levelNavBar ()
+                NodeTree.viewLevelNav model.Tree (TreeMsg >> dispatch)
 
                 div {
                     attr.id "hywe-sequence-selector"
@@ -242,7 +236,7 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
             div {
                 attr.id "hywe-analyze-panel"
                 attr.style "display: flex; flex-direction: column; align-items: center; gap: 15px; position: relative; width: 100%;"
-                levelNavBar ()
+                NodeTree.viewLevelNav model.Tree (TreeMsg >> dispatch)
                 div {
                     attr.id "hywe-sequence-selector"; attr.style "width: 100%;"
                     sequenceSlider currentSqn minIdx maxIdx (fun i -> SetSqnIndex i |> dispatch)
@@ -283,6 +277,8 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
             div {
                 attr.style "display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; overflow-x: hidden;"
 
+                NodeTree.viewLevelNav model.Tree (TreeMsg >> dispatch)
+
                 div {
                     attr.id "hywe-sequence-selector"; attr.style "padding: 4px 0; width: 100%; max-width: 100vw; margin-top: 5px;"
                     sequenceSlider currentSqn minIdx maxIdx (fun i -> SetSqnIndex i |> dispatch)
@@ -316,10 +312,7 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
         | BatchPanel ->
             div {
                 attr.style "width: 100vw; margin-left: calc(-50vw + 50%); min-height: 500px; display: flex; flex-direction: column; align-items: center; background: #ffffff;"
-                div {
-                    attr.style "width: 100%; max-width: 800px; display: flex; justify-content: center; padding: 8px 10px 0; box-sizing: border-box;"
-                    NodeTree.viewLevelNav false model.Tree (TreeMsg >> dispatch)
-                }
+                NodeTree.viewLevelNav model.Tree (TreeMsg >> dispatch)
                 let toMarker lvl = match lvl with 0 -> "L0" | _ -> sprintf "L%d" lvl
                 let rawResults = Cache.getAllVariations (toMarker model.Tree.ActiveLevel) model.LayoutCache
                 match rawResults.Length > 0 && model.BatchProgress = 24 with
