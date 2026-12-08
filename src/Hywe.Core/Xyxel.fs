@@ -356,26 +356,9 @@ module Xyxel =
             Some (rootCxl, nextOcc)
 
     /// <summary>
-    /// Executes spatial construction for a single level, growing child Coxels recursively from the root Coxel according to the architectural tree.
+    /// Internal variant of <see cref="generateCxlLayout"/> that runs automatic court insertion (<c>AutoCourts</c>)
+    /// while protecting elevated circulation rooms (<paramref name="protectedRfids"/>) and sizing courts from <paramref name="heightAbove"/>.
     /// </summary>
-    /// <remarks>
-    /// Iteratively folds over <c>ctx.ScaledTree</c> branches, invoking <see cref="Coxel.coxelChildrenWithKeys"/> and <see cref="Opxel.optimizeBranchWithKeys"/> to grow
-    /// child rooms against the updated parent and cumulative obstacle set, then extracts cleaned outer perimeter
-    /// polygons for each synthesized Coxel.
-    /// </remarks>
-    /// <param name="ctx">Resolved layout context.</param>
-    /// <param name="rootCxl">Root base Coxel produced by <see cref="generateBaseCxl"/>.</param>
-    /// <param name="nextOcc">Occupied hexel coordinates including boundaries and the root room.</param>
-    /// <returns>A 3-tuple <c>(rooms, bounds, ratio)</c> containing all synthesized Coxels, cleaned 2D perimeter polygons, and the applied scaling ratio.</returns>
-    /// <example>
-    /// <code>
-    /// match Xyxel.generateBaseCxl ctx with
-    /// | Some (rootCxl, occ) ->
-    ///     let rooms, bounds, ratio = Xyxel.generateCxlLayout ctx rootCxl occ
-    ///     printfn "Compiled %d rooms at ratio %f" rooms.Length ratio
-    /// | None -> ()
-    /// </code>
-    /// </example>
     let internal generateCxlLayoutWithCourts (ctx: LayoutContext) (rootCxl: Cxl) (nextOcc: Hxl[]) (protectedRfids: Set<string>) (heightAbove: float) : Cxl[] * (int*int)[][] * float * Hxl[] =
         let seq = rootCxl.Seqn
         let _, _, elv = hxlCrd rootCxl.Base
@@ -433,6 +416,27 @@ module Xyxel =
 
         result, bounds, ctx.Ratio, carvedCourts
 
+    /// <summary>
+    /// Executes spatial construction for a single level, growing child Coxels recursively from the root Coxel according to the architectural tree.
+    /// </summary>
+    /// <remarks>
+    /// Iteratively folds over <c>ctx.ScaledTree</c> branches, invoking <see cref="Coxel.coxelChildrenWithKeys"/> and <see cref="Opxel.optimizeBranchWithKeys"/> to grow
+    /// child rooms against the updated parent and cumulative obstacle set, applies layout redistribution and optional automatic court insertion
+    /// when <c>ctx.AutoCourts</c> is enabled, and returns cleaned outer perimeter polygons for each synthesized Coxel.
+    /// </remarks>
+    /// <param name="ctx">Resolved layout context.</param>
+    /// <param name="rootCxl">Root base Coxel produced by <see cref="generateBaseCxl"/>.</param>
+    /// <param name="nextOcc">Occupied hexel coordinates including boundaries and the root room.</param>
+    /// <returns>A 3-tuple <c>(rooms, bounds, ratio)</c> containing all synthesized Coxels, cleaned 2D perimeter polygons, and the applied scaling ratio.</returns>
+    /// <example>
+    /// <code>
+    /// match Xyxel.generateBaseCxl ctx with
+    /// | Some (rootCxl, occ) ->
+    ///     let rooms, bounds, ratio = Xyxel.generateCxlLayout ctx rootCxl occ
+    ///     printfn "Compiled %d rooms at ratio %f" rooms.Length ratio
+    /// | None -> ()
+    /// </code>
+    /// </example>
     let generateCxlLayout (ctx: LayoutContext) (rootCxl: Cxl) (nextOcc: Hxl[]) : Cxl[] * (int*int)[][] * float =
         let result, bounds, ratio, _ = generateCxlLayoutWithCourts ctx rootCxl nextOcc Set.empty 3.0
         result, bounds, ratio

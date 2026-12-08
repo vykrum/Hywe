@@ -36,17 +36,17 @@ The engine compiles abstract architectural programs into resolved 2D floorplans,
 | **Hexel** | `src/Hywe.Core/Hexel.fs` | Atomic cell states (`Hxl`), $Q_{24}$ sequence operators (`Sqn`), packed `int64` keys, and $O(1)$ neighbor checks | [Hexel API & Examples](reference/hywe-core-hexel.html) |
 | **Goxel** | `src/Hywe.Core/Goxel.fs` | Site boundary/island rasterization (`hxlLin`, `hxlPgn`), polygon cleanup (`cleanPolygon2x`), and hole-area metrics | [Goxel API & Examples](reference/hywe-core-goxel.html) |
 | **Coxel** | `src/Hywe.Core/Coxel.fs` | Deterministic multi-room spatial clustering (`coxel`), multi-loop donut perimeters (`cxlPrmLoops`), and adjacency matrices (`cxlAdj`) | [Coxel API & Examples](reference/hywe-core-coxel.html) |
-| **Opxel** | `src/Hywe.Core/Opxel.fs` | *Optimization* spinoff: connectivity-preserving branch resilience, proportional rebalancing, and layout redistribution (`coxelChildren`, `redistributeLayout`) | [Opxel API & Examples](reference/hywe-core-opxel.html) |
+| **Opxel** | `src/Hywe.Core/Opxel.fs` | *Optimization* spinoff: connectivity-preserving branch resilience, proportional rebalancing, layout redistribution, and automatic court insertion (`coxelChildren`, `redistributeLayout`) | [Opxel API & Examples](reference/hywe-core-opxel.html) |
 | **Xyxel** | `src/Hywe.Core/Xyxel.fs` | Planar level orchestrator: resolves boundaries via `Goxel`, synthesizes rooms via `Coxel`/`Opxel`, and applies rotation/ratio sweeps | [Xyxel API & Examples](reference/hywe-core-xyxel.html) |
 | **Nexel** | `src/Hywe.Core/Nexel.fs` | Recursive sub-layout synthesis inside host room boundaries | [Nexel API & Examples](reference/hywe-core-nexel.html) |
-| **Zaxel** | `src/Hywe.Core/Zaxel.fs` | Multi-level vertical aggregation, floor-to-floor elevations, and 3D massing (`generateMultiLevelLayout`, `generateLayoutResult`) | [Zaxel API & Examples](reference/hywe-core-zaxel.html) |
+| **Zaxel** | `src/Hywe.Core/Zaxel.fs` | Multi-level vertical aggregation, upward court propagation, floor-to-floor elevations, and 3D massing (`generateMultiLevelLayout`, `generateLayoutResult`) | [Zaxel API & Examples](reference/hywe-core-zaxel.html) |
 | **Mexel** | `src/Hywe.Core/Mexel.fs` | *Metrics* spinoff: quantitative spatial evaluation, compactness, configuration scoring, and Space Syntax graph metrics (`analyzeLayout`) | [Mexel API & Examples](reference/hywe-core-mexel.html) |
 
 ---
 
 ## Application Examples
 
-> <strong><code>.hyw</code> Program Syntax:</strong> Architectural programs are written as marker-prefixed strings (`L#` for levels, `N#` for nested spaces) followed by `(Key=Value/...)` attributes and `(ID/Area/Label)` nodes. See the full <a href="https://wiki.hywe.in/Grammar"><strong><code>.hyw</code> Grammar Specification</strong></a> on the Wiki.
+> <strong><code>.hyw</code> Program Syntax:</strong> Architectural programs are written as marker-prefixed strings (`L#` for levels, `N#` for nested spaces) followed by `(Key=Value/...)` attributes (including `C=1` for automatic consolidated courts) and `(ID/Area/Label)` nodes. See the full <a href="https://wiki.hywe.in/Grammar"><strong><code>.hyw</code> Grammar Specification</strong></a> on the Wiki.
 
 ### F# (End-to-End Multi-Level `.hyw` Compilation)
 *)
