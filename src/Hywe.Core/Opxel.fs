@@ -894,6 +894,10 @@ module Opxel =
     let redistributeLayout (sqn: Sqn) (elv: int) (occ: Hxl[]) (cxls: Cxl[]) : Cxl[] =
         redistributeLayoutWithKeys sqn elv (hxlKeySet occ) cxls
 
+    /// <summary>
+    /// Nudges or carves consolidated lightwells/courts for landlocked rooms while protecting elevated circulation rooms
+    /// and sizing each court proportionally from the larger served room and <paramref name="heightAbove"/>.
+    /// </summary>
     let internal applyAutoCourts (sqn: Sqn) (elv: int) (occSet: HashSet<int64>) (protectedRfids: Set<string>) (heightAbove: float) (cxls: Cxl[]) : Cxl[] * Hxl[] =
         match cxls.Length = 0 with
         | true -> cxls, [||]
