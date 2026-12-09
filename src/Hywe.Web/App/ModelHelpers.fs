@@ -135,7 +135,7 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
         let isWorkspaceCollapsed = model.IsWorkspaceCollapsed
         concat {
             div {
-                attr.style (match isWorkspaceCollapsed with true -> "display: none;" | false -> "position: fixed; inset: 0; z-index: 1800; background: transparent; pointer-events: auto;")
+                attr.style (match isWorkspaceCollapsed with true -> "display: none;" | false -> "position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 1800; background: transparent; pointer-events: auto; touch-action: manipulation;")
                 on.click (fun _ -> dispatch ToggleWorkspaceCollapse)
             }
 
@@ -255,17 +255,6 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
                                 rawHtml """<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>"""
                                 text "Gallery"
                             }
-
-                            // Subtle About link
-                            a {
-                                attr.style "cursor: pointer; color: #94a3b8; font-size: 10px; text-decoration: none; margin-top: 1px; transition: color 0.15s ease;"
-                                "onclick:stopPropagation" => true
-                                on.click (fun _ -> 
-                                    dispatch ToggleAboutModal
-                                    dispatch ToggleWorkspaceCollapse
-                                )
-                                text "About HYWE"
-                            }
                         }
                     }
 
@@ -283,8 +272,10 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
                     }
                 }
 
-                div {
+                button {
+                    attr.``type`` "button"
                     attr.``class`` "waggle-exchange-handle"
+                    attr.title "Toggle Waggle Exchange"
                     on.click (fun _ -> dispatch ToggleWorkspaceCollapse)
                     span { 
                         attr.style "white-space: pre;"

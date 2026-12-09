@@ -854,7 +854,9 @@ input[type=number] {
 }
 
 .waggle-exchange-handle {
+    position: relative;
     width: 16px;
+    padding: 0;
     background: #ffffff;
     border: 1px solid var(--color-border);
     border-left: none;
@@ -865,6 +867,19 @@ input[type=number] {
     cursor: pointer;
     box-shadow: 2px 0 10px rgba(0, 0, 0, 0.03);
     transition: background 0.2s ease;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.waggle-exchange-handle::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: -12px;
 }
 
 .waggle-exchange-handle:hover {
