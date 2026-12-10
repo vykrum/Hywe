@@ -6,12 +6,8 @@ open Elmish
 open Bolero
 open Bolero.Html
 open ModelTypes
-open ModelHelpers
-open PanelViews
 open Overlays
-open Shell
 open AppState
-open FileManager
 
 type MyApp() =
     inherit ProgramComponent<Model, Message>()

@@ -7,14 +7,10 @@ open System
 open Microsoft.JSInterop
 open Layout
 open PageElements
-open TreeFilter
-open TreeTypes
-open Types
 open ModelTypes
 open Bolero.Html
 open Hywe.Core
 open Tutorial
-open Overlays
 open ModelHelpers
 
 let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =

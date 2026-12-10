@@ -5,11 +5,6 @@
 module TreeFilter
 
 open System
-open Hywe.Core
-open Hywe.Core.Coxel
-open Hywe.Core.Hexel
-open ModelTypes
-open TreeTypes
 
 /// <summary>
 /// Recursively maps every tree node's unique ID to its hierarchical dot-notation path

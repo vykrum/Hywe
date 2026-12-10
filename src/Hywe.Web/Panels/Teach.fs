@@ -6,13 +6,9 @@ open Elmish
 open Bolero.Html
 open ModelTypes
 open Hywe.Core
-open Hywe.Core.Lexel
 open Hywe.Core.Hexel
 open Hywe.Core.Coxel
-open TreeTypes
 open PageElements
-open Types
-open Graphics
 
 // --- UTILITIES & TRANSCRIPTION ---
 

@@ -6,14 +6,9 @@ module StateHelpers
 open System
 open Microsoft.JSInterop
 open Elmish
-open PageElements
-open TreeTypes
-open Types
-open State
 open ModelTypes
 open Hywe.Core
 open Hywe.Web
-open FileManager
 
 /// <summary>
 /// Active pattern distinguishing null, empty, or whitespace strings from valid, non-blank strings.

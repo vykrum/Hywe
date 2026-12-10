@@ -5,7 +5,6 @@
 module Serialization
 
 open System
-open Elmish
 open Hywe.Core.Lexel
 
 

@@ -2,8 +2,6 @@ module Overlays
 
 open System
 open Bolero.Html
-open Hywe.Core
-open Types
 open ModelTypes
 
 let viewConfirmOverlay (model: Model) (dispatch: Message -> unit) =

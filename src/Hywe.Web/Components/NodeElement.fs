@@ -1,12 +1,8 @@
 module NodeElement
 
 open System
-open Elmish
 open Bolero
 open Bolero.Html
-open TreeTypes
-open TreeOps
-open NodeActions
 
 // --------------------
 // Domain Helpers

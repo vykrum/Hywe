@@ -3,8 +3,6 @@
 /// </summary>
 module ModelTypes
 
-open TreeTypes
-open Types
 open Hywe.Core.Coxel
 open System
 

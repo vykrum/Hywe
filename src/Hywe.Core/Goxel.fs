@@ -9,7 +9,6 @@ namespace Hywe.Core
 module Goxel =
     open System
     open Hexel
-    open Coxel
 
 
     /// <summary>
