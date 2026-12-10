@@ -5,8 +5,6 @@ open ModelTypes
 open System
 open Hywe.Core
 open Hywe.Core.Coxel
-open TreeTypes
-open Graphics
 
 // --- DATA TYPES ---
 

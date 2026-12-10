@@ -1,10 +1,8 @@
 module NodeActions
 
 open System
-open Elmish
 open Bolero
 open Bolero.Html
-open TreeTypes
 
 // --------------------
 // UI Action Registry

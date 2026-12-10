@@ -10,11 +10,9 @@ open System.IO.Compression
 open System.Text
 open System.Text.Json
 open Microsoft.JSInterop
-open Hywe.Core
 open Hywe.Core.Hexel
 open Hywe.Core.Coxel
 open Hywe.Core.Lexel
-open Types
 open State
 open ModelTypes
 

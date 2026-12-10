@@ -9,8 +9,6 @@ open Microsoft.JSInterop
 open Microsoft.AspNetCore.Components.Web
 open System.Text.Json
 open System.Text.Json.Nodes
-open Types
-open Geometry
 
 // ---------- Initial Constants ----------
 let initBound = 300.0, 300.0

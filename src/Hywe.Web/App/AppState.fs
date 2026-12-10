@@ -9,12 +9,9 @@ open System
 open Microsoft.JSInterop
 open Elmish
 open PageElements
-open TreeTypes
 open Types
-open State
 open ModelTypes
 open Hywe.Core
-open FileManager
 open Hywe.Web
 open StateHelpers
 open TutorialState

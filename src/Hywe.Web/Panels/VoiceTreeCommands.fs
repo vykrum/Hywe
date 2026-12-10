@@ -3,7 +3,6 @@ module VoiceTreeCommands
 open System
 open System.Text.RegularExpressions
 open Microsoft.JSInterop
-open TreeTypes
 
 type VoiceTreeResult =
     | TreeUpdated of newSubModel: SubModel * feedback: string * structuralChange: bool

@@ -6,9 +6,6 @@ open Bolero
 open Bolero.Html
 open Microsoft.JSInterop
 open Hywe.Web
-open TreeTypes
-open NodeActions
-open NodeElement
 
 // --------------------
 // Rendering Engine

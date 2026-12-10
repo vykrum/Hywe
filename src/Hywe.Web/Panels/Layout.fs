@@ -4,7 +4,6 @@ open Bolero
 open Bolero.Html
 open Microsoft.JSInterop
 open System
-open System.Text
 open ModelTypes
 open Hywe.Core
 open Hywe.Core.Hexel

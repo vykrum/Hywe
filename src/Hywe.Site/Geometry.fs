@@ -5,7 +5,6 @@
 module Geometry
 
 open System
-open Types
 
 let inline sqr x = x * x
 /// <summary> Calculates the squared Euclidean distance between two points. </summary>

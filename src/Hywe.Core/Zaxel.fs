@@ -10,10 +10,8 @@ module Zaxel =
     open System
     open Hexel
     open Coxel
-    open Goxel
     open Lexel
     open Xyxel
-    open Nexel
 
     /// <summary> Internal state for multi-level construction. </summary>
     type BuildState = {

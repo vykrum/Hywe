@@ -8,10 +8,7 @@ open ModelTypes
 open Hywe.Core
 open Hywe.Core.Coxel
 open Hywe.Core.Lexel
-open Types
 open PageElements
-open TreeFilter
-open TreeTypes
 
 // --- Logic ---
 

@@ -4,7 +4,6 @@ module Cache
     open ModelTypes
     open Hywe.Core
     open Hywe.Core.Coxel
-    open Hywe.Core.Lexel
     open System.Text.RegularExpressions
     
     /// <summary>

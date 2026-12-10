@@ -2,16 +2,10 @@ module ModelHelpers
 
 open System
 open Microsoft.JSInterop
-open Layout
 open PageElements
-open TreeFilter
-open TreeTypes
-open Types
 open ModelTypes
 open Bolero.Html
-open Hywe.Core
 open Tutorial
-open Overlays
 
 // View helpers
 let iconSwitchNode model = drawMenuIcon (match model.EditorMode with Syntax | Describe -> pathSwitchNode | Interactive -> pathSwitchCode)

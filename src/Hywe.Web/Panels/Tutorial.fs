@@ -8,7 +8,6 @@ open System
 open Bolero
 open Bolero.Html
 open ModelTypes
-open Hywe.Core
 
 // ─────────────────────────────────────────────
 // Level definitions
