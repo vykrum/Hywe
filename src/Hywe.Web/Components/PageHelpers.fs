@@ -41,7 +41,13 @@ let handleSetActivePanel (js: Microsoft.JSInterop.IJSRuntime) (model: Model) (pa
         | TreePanel ->
             { model with ActivePanel = TreePanel; IsWorkspaceCollapsed = true }, Cmd.none
         | BatchPanel ->
-            let isStale = Some model.SrcOfTrth <> model.LastBatchSrc
+            let normalizeBatchKey (s: string) =
+                System.Text.RegularExpressions.Regex.Replace(s, @"Q=[^/)]+", "Q=*")
+            let isStale =
+                model.BatchProgress < 24 ||
+                match model.LastBatchSrc with
+                | Some last -> normalizeBatchKey model.SrcOfTrth <> normalizeBatchKey last
+                | None -> true
             match isStale with
             | true -> 
                 let cts = new System.Threading.CancellationTokenSource()

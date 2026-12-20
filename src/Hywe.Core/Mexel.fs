@@ -25,6 +25,28 @@ module Mexel =
         | Complete
         | Incomplete
 
+    /// <summary>Weights controlling how spatial quality dimensions combine into a composite layout score.</summary>
+    type ScoringWeights = {
+        AreaFit: float
+        Adjacency: float
+        Compactness: float
+        Exposure: float
+        Proportion: float
+        Syntax: float
+    }
+
+    /// <summary>Multi-criteria configuration score breakdown (0 to 100) for ranking layout variations.</summary>
+    type CompositeScore = {
+        Total: float
+        AreaScore: float
+        AdjacencyScore: float
+        CompactnessScore: float
+        ExposureScore: float
+        ProportionScore: float
+        SyntaxScore: float
+        AllSpacesCreated: bool
+    }
+
     /// <summary>Overall plan compactness classification based on isoperimetric quotient.</summary>
     type CompactnessRating =
         | CompactForm
@@ -537,3 +559,77 @@ module Mexel =
             ConfigScore = configScore
             SpaceSyntax = spaceSyntax
         }
+
+    /// <summary>Balanced default scoring weights prioritizing area fit and adjacency fidelity.</summary>
+    let defaultScoringWeights : ScoringWeights = {
+        AreaFit = 0.25
+        Adjacency = 0.25
+        Compactness = 0.15
+        Exposure = 0.15
+        Proportion = 0.10
+        Syntax = 0.10
+    }
+
+    /// <summary>
+    /// Computes a weighted multi-criteria composite score (0 to 100) from <see cref="LayoutMetrics"/> and room proportions.
+    /// Incomplete layouts (with unplaced rooms) are capped below 60 so they never outrank complete configurations.
+    /// </summary>
+    let scoreLayout (weights: ScoringWeights) (metrics: LayoutMetrics) (cxls: Cxl[]) : CompositeScore =
+        let clamp0100 v = max 0.0 (min 100.0 v)
+        if Array.isEmpty cxls then
+            {
+                Total = 0.0; AreaScore = 0.0; AdjacencyScore = 0.0
+                CompactnessScore = 0.0; ExposureScore = 0.0; ProportionScore = 0.0
+                SyntaxScore = 0.0; AllSpacesCreated = false
+            }
+        else
+            let areaScore = clamp0100 metrics.ConfigScore.Score
+            let adjScore = clamp0100 ((1.0 - metrics.JaccardDelta) * 100.0)
+            let compScore = clamp0100 ((metrics.CompactnessIndex / 0.72) * 100.0)
+            let expScore = clamp0100 metrics.ExposedPct
+            let propScore =
+                cxls
+                |> Array.averageBy (fun c ->
+                    match classifyProportion c with
+                    | Compact -> 100.0
+                    | Proportionate -> 90.0
+                    | Elongated -> 45.0
+                    | Unplaced -> 0.0)
+                |> clamp0100
+            let synScore =
+                if cxls.Length <= 1 then 100.0
+                else
+                    let integPart = min 1.0 (metrics.SpaceSyntax.MeanIntegration / 2.5) * 75.0
+                    let btwPart = (1.0 - min 1.0 metrics.SpaceSyntax.MaxBetweenness) * 25.0
+                    clamp0100 (integPart + btwPart)
+
+            let wSum =
+                max 0.0 weights.AreaFit + max 0.0 weights.Adjacency + max 0.0 weights.Compactness +
+                max 0.0 weights.Exposure + max 0.0 weights.Proportion + max 0.0 weights.Syntax
+            let rawTotal =
+                if wSum <= 1e-9 then 0.0
+                else
+                    (max 0.0 weights.AreaFit * areaScore +
+                     max 0.0 weights.Adjacency * adjScore +
+                     max 0.0 weights.Compactness * compScore +
+                     max 0.0 weights.Exposure * expScore +
+                     max 0.0 weights.Proportion * propScore +
+                     max 0.0 weights.Syntax * synScore) / wSum
+
+            let allCreated = metrics.ConfigScore.AllSpacesCreated
+            let finalTotal =
+                if allCreated then clamp0100 rawTotal
+                else
+                    let completeness = float metrics.ConfigScore.CreatedCount / float (max 1 metrics.ConfigScore.TotalRooms)
+                    min 59.0 (rawTotal * completeness)
+
+            {
+                Total = finalTotal
+                AreaScore = areaScore
+                AdjacencyScore = adjScore
+                CompactnessScore = compScore
+                ExposureScore = expScore
+                ProportionScore = propScore
+                SyntaxScore = synScore
+                AllSpacesCreated = allCreated
+            }

@@ -666,6 +666,37 @@ let viewReport (model: Model) dispatch =
                     }
                 }
                 if s.Variations && s.IsFilterExpanded then
+                    let lvlIdx =
+                        if marker.StartsWith("N") then
+                            let nestId = match Int32.TryParse(marker.Substring(1)) with true, v -> v | _ -> 1
+                            match model.Tree.Nests |> Map.tryFind nestId with Some n -> n.Level | None -> 0
+                        else
+                            match Int32.TryParse(marker.Substring(1)) with true, v -> v | _ -> 0
+                    let rawResults =
+                        match Map.tryFind marker model.LayoutCache with
+                        | Some arr -> arr |> Array.choose id
+                        | None -> [||]
+                    let rankMapOpt =
+                        if rawResults.Length = 24 && model.BatchProgress = 24 then
+                            let scored =
+                                rawResults
+                                |> Array.mapi (fun i cfg ->
+                                    let filtered = TreeFilter.filterBatchConfig false model.Tree cfg
+                                    let m = Mexel.analyzeLayout filtered.cxCxl1 filtered.cxlAvl lvlIdx
+                                    let sc = Mexel.scoreLayout Mexel.defaultScoringWeights m filtered.cxCxl1
+                                    i, sc.Total)
+                            scored
+                            |> Array.sortByDescending snd
+                            |> Array.mapi (fun rIdx (i, sc) -> i, (rIdx + 1, sc))
+                            |> Map.ofArray
+                            |> Some
+                        else
+                            None
+                    let orderedIndices =
+                        match model.SortBatchByScore, rankMapOpt with
+                        | true, Some rm ->
+                            [0..23] |> List.sortBy (fun i -> rm |> Map.tryFind i |> Option.map fst |> Option.defaultValue (i + 1))
+                        | _ -> [0..23]
                     concat {
                         div {
                             attr.``class`` "variation-grid-controls"
@@ -679,17 +710,46 @@ let viewReport (model: Model) dispatch =
                                 on.click (fun _ -> updateOpts (fun o -> { o with LevelSections = Map.add marker { s with SelectedVariations = Set.empty } o.LevelSections }))
                                 text "None"
                             }
+                            match rankMapOpt with
+                            | Some _ ->
+                                button {
+                                    attr.``class`` ("hywe-btn report-mini-btn" + (if model.SortBatchByScore then " active" else ""))
+                                    attr.title "Toggle between sequence order and best rank order"
+                                    on.click (fun _ -> dispatch ToggleBatchSort)
+                                    text (if model.SortBatchByScore then "Sort: Rank" else "Sort: Seq")
+                                }
+                            | None ->
+                                button {
+                                    attr.``class`` "hywe-btn report-mini-btn"
+                                    attr.title "Compute all 24 variations to show ranks"
+                                    on.click (fun _ -> dispatch ComputeBatchRanks)
+                                    text (if model.IsHyweaving && model.BatchProgress > 0 && model.BatchProgress < 24 then $"Ranking ({model.BatchProgress}/24)" else "Rank Configurations")
+                                }
                         }
                         div {
                             attr.``class`` "variation-selection-grid"
-                            forEach [0..23] <| fun i ->
+                            forEach orderedIndices <| fun i ->
                                 let isSelected = s.SelectedVariations.Contains(i)
+                                let rankInfo = rankMapOpt |> Option.bind (Map.tryFind i)
                                 div {
                                     attr.``class`` (if isSelected then "var-chip selected" else "var-chip")
+                                    attr.title (match rankInfo with Some (r, sc) -> sprintf "%s · Rank #%d / 24 · Score %.0f" (labelPhrase.[i].ToString()) r sc | None -> labelPhrase.[i].ToString())
                                     on.click (fun _ ->
                                         let newSet = if isSelected then Set.remove i s.SelectedVariations else Set.add i s.SelectedVariations
                                         updateOpts (fun o -> { o with LevelSections = Map.add marker { s with SelectedVariations = newSet } o.LevelSections }))
-                                    text (labelPhrase.[i].ToString())
+                                    span { text (labelPhrase.[i].ToString()) }
+                                    match rankInfo with
+                                    | Some (r, _) ->
+                                        let bg, fg =
+                                            match r with
+                                            | 1 -> "#fef3c7", "#92400e"
+                                            | 2 | 3 -> "#e2e8f0", "#334155"
+                                            | _ -> "transparent", "#94a3b8"
+                                        span {
+                                            attr.style $"margin-left: 4px; font-size: 9px; font-weight: {(if r <= 3 then 700 else 500)}; padding: 0 4px; border-radius: 6px; background: {bg}; color: {fg};"
+                                            text $"#{r}"
+                                        }
+                                    | None -> empty()
                                 }
                         }
                     }

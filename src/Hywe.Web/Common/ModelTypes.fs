@@ -341,6 +341,8 @@ type Model =
         BatchProgress: int
         ViewLocked: bool
         IsolateActiveLevel3D: bool
+        SortBatchByScore: bool
+        StayOnPanelAfterBatch: bool
         ReportOptions: ReportOptions
         ReportBatch: Map<int, BatchConfgrtns[]>
         IsGeneratingReport: bool
@@ -504,6 +506,9 @@ type Message =
     | SetTreeCollapse of bool
     | ToggleViewLock
     | ToggleIsolateLevel3D
+    | ToggleBatchSort
+    | SelectBatchVariation of int
+    | ComputeBatchRanks
     | Download3DPng
     | DownloadTreeSvg
     | DownloadTreePng
