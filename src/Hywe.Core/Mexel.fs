@@ -25,24 +25,44 @@ module Mexel =
         | Complete
         | Incomplete
 
-    /// <summary>Weights controlling how spatial quality dimensions combine into a composite layout score.</summary>
+    /// <summary>
+    /// Weights controlling how spatial quality dimensions combine into a composite layout score.
+    /// </summary>
+    /// <remarks>
+    /// Values are normalized by their sum in <see cref="scoreLayout"/>; negative weights are clamped to <c>0.0</c>.
+    /// </remarks>
     type ScoringWeights = {
+        /// <summary>Weight for programmatic target area fulfillment.</summary>
         AreaFit: float
+        /// <summary>Weight for plan compactness and room convexity (penalizing tails and lobes).</summary>
         Compactness: float
+        /// <summary>Weight for exterior perimeter exposure across rooms.</summary>
         Exposure: float
+        /// <summary>Weight for continuous bounding aspect ratio and room convexity.</summary>
         Proportion: float
+        /// <summary>Weight for Space Syntax integration, low bottleneck load, and step-depth efficiency.</summary>
         Syntax: float
     }
 
-    /// <summary>Multi-criteria configuration score breakdown (0 to 100) for ranking layout variations.</summary>
+    /// <summary>
+    /// Multi-criteria configuration score breakdown (<c>0.0</c> to <c>100.0</c>) for ranking layout variations.
+    /// </summary>
     type CompositeScore = {
+        /// <summary>Weighted overall score (<c>0.0</c> to <c>100.0</c>); capped below <c>60.0</c> if any room or required adjacency is missing.</summary>
         Total: float
+        /// <summary>Programmatic area-fulfillment sub-score (<c>0.0</c> to <c>100.0</c>).</summary>
         AreaScore: float
+        /// <summary>Plan compactness and per-room convexity (tail/lobe-free) sub-score (<c>0.0</c> to <c>100.0</c>).</summary>
         CompactnessScore: float
+        /// <summary>Exterior exposure coverage and perimeter intensity sub-score (<c>0.0</c> to <c>100.0</c>).</summary>
         ExposureScore: float
+        /// <summary>Continuous aspect-ratio and convexity sub-score (<c>0.0</c> to <c>100.0</c>).</summary>
         ProportionScore: float
+        /// <summary>Space Syntax integration, bottleneck, and depth sub-score (<c>0.0</c> to <c>100.0</c>).</summary>
         SyntaxScore: float
+        /// <summary>True when every room in the layout received at least one hexel.</summary>
         AllSpacesCreated: bool
+        /// <summary>True when all intended <c>Lexel</c> parent-child adjacencies are physically realized.</summary>
         AllRequiredAdjacenciesMet: bool
     }
 
@@ -559,7 +579,10 @@ module Mexel =
             SpaceSyntax = spaceSyntax
         }
 
-    /// <summary>Default scoring weights prioritizing exterior exposure for maximum rooms and convex, tail-free spaces.</summary>
+    /// <summary>
+    /// Default scoring weights prioritizing exterior exposure (<c>0.30</c>) and convex, tail-free spaces
+    /// (<c>Compactness = 0.25</c>, <c>Proportion = 0.20</c>, <c>AreaFit = 0.15</c>, <c>Syntax = 0.10</c>).
+    /// </summary>
     let defaultScoringWeights : ScoringWeights = {
         AreaFit = 0.15
         Compactness = 0.25
@@ -569,10 +592,27 @@ module Mexel =
     }
 
     /// <summary>
-    /// Computes a weighted multi-criteria composite score (0 to 100) from <see cref="LayoutMetrics"/>, room geometry, and exposure.
-    /// Prioritizes exterior exposure for maximum rooms and convex room shapes without tails or lobes, and gates incomplete
-    /// or adjacency-broken layouts below 60 so faulty configurations never outrank valid ones.
+    /// Computes a weighted multi-criteria composite score (<c>0.0</c> to <c>100.0</c>) from <see cref="LayoutMetrics"/>, room geometry, and exposure.
     /// </summary>
+    /// <remarks>
+    /// Evaluates five continuous dimensions: exterior exposure coverage, per-room convexity (penalizing 1-neighbor tails and lobes),
+    /// continuous bounding aspect ratio, programmatic area fulfillment, and Space Syntax efficiency.
+    /// Incomplete layouts (<c>not AllSpacesCreated</c>) or layouts missing required <c>Lexel</c> parent-child adjacencies
+    /// (<c>not AllRequiredAdjacenciesMet</c>) are capped at <c>59.0</c> so faulty configurations never outrank valid ones.
+    /// </remarks>
+    /// <param name="weights">Dimension weights (normalized automatically; see <see cref="defaultScoringWeights"/>).</param>
+    /// <param name="metrics">Precomputed layout metrics from <see cref="analyzeLayout"/>.</param>
+    /// <param name="cxls">Compiled Coxel clusters for the evaluated level.</param>
+    /// <returns>A <see cref="CompositeScore"/> record containing the overall <c>Total</c> and per-dimension sub-scores.</returns>
+    /// <example>
+    /// <code>
+    /// let res = Zaxel.generateLayoutResult "L0(Q=VRCCEE)(1/12/Entry)(1.1/10/Hall)" "0,0" [||] None None None
+    /// let exposures = res.Rooms |> Array.map (fun _ -> 2)
+    /// let metrics = Mexel.analyzeLayout res.Rooms exposures 0
+    /// let ranked = Mexel.scoreLayout Mexel.defaultScoringWeights metrics res.Rooms
+    /// printfn "Score: %.1f" ranked.Total
+    /// </code>
+    /// </example>
     let scoreLayout (weights: ScoringWeights) (metrics: LayoutMetrics) (cxls: Cxl[]) : CompositeScore =
         let clamp0100 v = max 0.0 (min 100.0 v)
         match Array.isEmpty cxls with
