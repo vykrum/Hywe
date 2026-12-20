@@ -1943,6 +1943,11 @@ video::-webkit-media-controls-start-playback-button {
 .hywe-tab-btn.tab-program {
     color: #1e293b;
     font-weight: 800;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.05);
+    padding: 2px 7px;
+    transition: border-color 0.2s ease, background 0.2s ease;
 }
 
 .hywe-tab-btn.tab-program svg {
@@ -1966,13 +1971,17 @@ video::-webkit-media-controls-start-playback-button {
 }
 
 .hywe-tab-btn.tab-program:hover {
-    background: rgba(0, 0, 0, 0.04);
+    background: rgba(245, 158, 11, 0.1);
+    border-color: rgba(245, 158, 11, 0.55);
 }
 
 .hywe-tab-btn.tab-program.active {
-    background: transparent;
-    border-color: transparent;
-    padding: 3px 5px;
+    background: rgba(245, 158, 11, 0.08);
+    border-color: rgba(245, 158, 11, 0.45);
+    padding: 2px 7px;
+}
+
+.hywe-tab-btn.tab-program.active svg {
     opacity: 0.45;
 }
 
