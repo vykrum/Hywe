@@ -172,3 +172,5 @@ If you utilize HYWE or the HYWE Spatial Dataset in academic or computational des
 ## License
 
 This project is open source and available under the [MIT License](https://github.com/vykrum/Hywe/blob/main/LICENSE).
+
+**Open-Source & IP Policy:** HYWE's core source code and public documentation are open source under their respective licences. This does not extend to independent applications, derivative products, physical prototypes, CAD/fabrication files, experimental data, or other projects built with HYWE (including via the `Hywe.Core` NuGet package), which remain independently owned and may be maintained as proprietary work.
