@@ -209,17 +209,16 @@ let sequenceSliderWithRanks (selected: string) (minIdx: int) (maxIdx: int) (rank
                     let rank, score = ranks.[i]
                     let inRange = i >= minIdx && i <= maxIdx
                     let isCur = i = currentIndex
-                    let bg, fg =
-                        if not inRange then "transparent", "#cbd5e1"
-                        elif rank = 1 then "#fef3c7", "#92400e"
-                        elif rank <= 3 then "#e2e8f0", "#334155"
-                        else "transparent", "#94a3b8"
-                    let border = if isCur && inRange then "1px solid #475569" else "1px solid transparent"
+                    let alpha =
+                        if not inRange then 0.20
+                        elif rank = 1 then 1.0
+                        else 0.90 - (float (rank - 1) / 23.0) * 0.68
+                    let fg = sprintf "rgba(3, 105, 161, %.2f)" alpha
+                    let borderBottom = if isCur && inRange then "2px solid rgba(3, 105, 161, 0.85)" else "2px solid transparent"
                     let cursor = if inRange then "pointer" else "default"
-                    let opacity = if inRange then "1" else "0.25"
                     span {
                         attr.title (sprintf "%s · Rank #%d / 24 · Score %.1f" allSqns.[i] rank score)
-                        attr.style $"width: 16px; font-size: 8px; font-weight: {(if rank <= 3 then 700 else 500)}; line-height: 14px; text-align: center; border-radius: 7px; background: {bg}; color: {fg}; border: {border}; box-sizing: border-box; cursor: {cursor}; opacity: {opacity}; user-select: none;"
+                        attr.style $"width: 16px; font-size: 8px; font-weight: {(if rank = 1 then 700 elif rank <= 3 then 600 else 500)}; line-height: 13px; padding-bottom: 1px; text-align: center; background: transparent; color: {fg}; border-bottom: {borderBottom}; box-sizing: border-box; cursor: {cursor}; user-select: none;"
                         on.click (fun _ -> if inRange then dispatch i)
                         text (string rank)
                     }

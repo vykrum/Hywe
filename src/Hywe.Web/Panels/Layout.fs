@@ -422,7 +422,7 @@ let alternateConfigurations
     let totalItems = configs.Length
     let cols = 4 
     let rows = (totalItems + cols - 1) / cols
-    let cellW, cellH = 200.0, 200.0 
+    let cellW, cellH = 200.0, 230.0 
     let svgPadding = 20.0 
     
     // 2. SCALE MATH
@@ -457,7 +457,7 @@ let alternateConfigurations
     let allBounds = configs |> Array.map getBounds
     let maxW = if allBounds.Length > 0 then allBounds |> Array.map fst |> Array.max else 1.0
     let maxH = if allBounds.Length > 0 then allBounds |> Array.map snd |> Array.max else 1.0
-    let scale = Math.Min((cellW * 0.85) / maxW, (cellH * 0.85) / maxH)
+    let scale = Math.Min((cellW * 0.85) / maxW, (cellH * 0.70) / maxH)
 
     // 3. CANVAS & LEGEND MATH
     let totalWidth = (float cols * cellW)
@@ -485,8 +485,8 @@ let alternateConfigurations
     let cellFontSize = sprintf "%.1fpx" (max 9.0 (12.0 * gridScale))
     let cellCircleR = sprintf "%.1f" (max 3.5 (4.5 * gridScale))
     let cellTextYOffset = max 6.0 (8.5 * gridScale)
-    let permFontSize = sprintf "%.1fpx" (max 9.0 (11.0 * gridScale))
-    let permLabelOffset = max 8.0 (12.0 * gridScale)
+    let permFontSize = sprintf "%.1fpx" (max 8.0 (9.5 * gridScale))
+    let permLabelOffset = max 7.0 (10.0 * gridScale)
 
     div {
         attr.id "pdf-export-container"
