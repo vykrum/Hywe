@@ -410,6 +410,8 @@ let alternateConfigurations
     (isTutorial: bool)
     (configs: BatchConfgrtns[]) 
     (selectedIndex: int option) 
+    (activeLevel: int)
+    (sortByScore: bool)
     (onTap: int -> Message)
     (dispatch: Message -> unit)
     (onClose: unit -> unit)
@@ -522,15 +524,35 @@ let alternateConfigurations
                 }
 
             // --- THE GRID ---
-            for i in 0 .. (configs.Length - 1) do
-                let cfg = configs.[i]
+            let scoredItems =
+                configs
+                |> Array.mapi (fun origIdx cfg ->
+                    let metrics = Mexel.analyzeLayout cfg.cxCxl1 cfg.cxlAvl activeLevel
+                    let score = Mexel.scoreLayout Mexel.defaultScoringWeights metrics cfg.cxCxl1
+                    origIdx, cfg, score)
+
+            let rankByOrigIdx =
+                scoredItems
+                |> Array.sortByDescending (fun (_, _, s) -> s.Total)
+                |> Array.mapi (fun rankIdx (origIdx, _, _) -> origIdx, rankIdx + 1)
+                |> Map.ofArray
+
+            let displayItems =
+                if sortByScore then
+                    scoredItems |> Array.sortByDescending (fun (_, _, s) -> s.Total)
+                else
+                    scoredItems
+
+            for pos in 0 .. (displayItems.Length - 1) do
+                let origIdx, cfg, itemScore = displayItems.[pos]
+                let rank = rankByOrigIdx |> Map.tryFind origIdx |> Option.defaultValue (pos + 1)
                 let sqn = match parseSqn cfg.sqnName with | Some s -> s | None -> Hexel.VRCCNE
-                let col, row = i % cols, i / cols
+                let col, row = pos % cols, pos / cols
                 let ox = (float col * cellW) + (cellW / 2.0) - (maxW * scale / 2.0)
                 let oy = (float row * cellH) + (cellH / 2.0) - (maxH * scale / 2.0)
-                let isSelected = selectedIndex = Some i
+                let isSelected = selectedIndex = Some origIdx
 
-                let staggerDelay = sprintf "%dms" (i * 45)
+                let staggerDelay = sprintf "%dms" (pos * 45)
 
                 elt "g" {
                     attr.``class`` (if isTutorial then "batch-card-cascade" else "")
@@ -566,7 +588,7 @@ let alternateConfigurations
                                      |> String.concat " "
             
                             elt "g" { 
-                                on.click (fun _ -> dispatch (onTap i))
+                                on.click (fun _ -> dispatch (onTap origIdx))
                                 "onclick:stopPropagation" => true
                     
                                 attr.style "cursor: pointer;"
@@ -598,8 +620,43 @@ let alternateConfigurations
                     // Permanent label below
                     let labelX = ox + (maxW * scale / 2.0)
                     let labelY = oy + (maxH * scale) + permLabelOffset
-                    let letter = if i < labelPhrase.Length then string labelPhrase.[i] else ""
+                    let letter = if origIdx < labelPhrase.Length then string labelPhrase.[origIdx] else ""
                     svtx().xx(string labelX).yy(string labelY).fs(permFontSize).nm($"{letter} [{cfg.sqnName}]").Elt()
+
+                    // Clickable Rank / Score badge in top-right of cell (for all 24 configurations)
+                    let badgeX = (float col * cellW) + cellW - 28.0
+                    let badgeY = (float row * cellH) + 14.0
+                    let scoreText = sprintf "#%d · %.1f" rank itemScore.Total
+                    let badgeBg, badgeFg =
+                        match rank with
+                        | 1 -> "#fef3c7", "#92400e"
+                        | 2 | 3 -> "#e2e8f0", "#334155"
+                        | _ -> "#f1f5f9", "#64748b"
+                    elt "g" {
+                        attr.style "cursor: pointer;"
+                        "onclick:stopPropagation" => true
+                        on.click (fun _ -> dispatch (SelectBatchVariation origIdx))
+                        elt "title" { text (sprintf "Open %s in Layout (Rank #%d, Score %.1f)" cfg.sqnName rank itemScore.Total) }
+                        elt "rect" {
+                            "x" => sprintf "%.1f" (badgeX - 23.0)
+                            "y" => sprintf "%.1f" (badgeY - 7.5)
+                            "width" => "48"
+                            "height" => "15"
+                            "rx" => "7.5"
+                            "fill" => badgeBg
+                        }
+                        elt "text" {
+                            "x" => sprintf "%.1f" (badgeX + 1.0)
+                            "y" => sprintf "%.1f" badgeY
+                            "text-anchor" => "middle"
+                            "dominant-baseline" => "central"
+                            "font-family" => "Outfit, system-ui, sans-serif"
+                            "font-size" => (if rank <= 3 then "8.5" else "8")
+                            "font-weight" => (if rank <= 3 then "700" else "600")
+                            "fill" => badgeFg
+                            text scoreText
+                        }
+                    }
                 }
 
         }

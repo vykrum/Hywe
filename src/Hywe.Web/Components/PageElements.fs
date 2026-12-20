@@ -129,7 +129,7 @@ let ensureCategory (src: string) (targetIdx: int) =
 let labelPhrase = "alternATE◦CONFIGURATions"
 
 // Sequence Slider Component
-let sequenceSlider (selected: string) (minIdx: int) (maxIdx: int) (dispatch: int -> unit) =
+let sequenceSliderWithRanks (selected: string) (minIdx: int) (maxIdx: int) (ranksOpt: (int * float)[] option) (dispatch: int -> unit) =
     let currentIndex = sqnToIndex selected
     
     div {
@@ -198,7 +198,37 @@ let sequenceSlider (selected: string) (minIdx: int) (maxIdx: int) (dispatch: int
                     "onclick:stopPropagation" => true
                 }
         }
+
+        // Per-marker rank badges directly below each slider tick (when batch ranks are computed)
+        match ranksOpt with
+        | Some ranks when ranks.Length = 24 ->
+            div {
+                yield attr.``class`` "slider-labels"
+                yield attr.style "margin-top: 4px;"
+                for i in 0 .. 23 ->
+                    let rank, score = ranks.[i]
+                    let inRange = i >= minIdx && i <= maxIdx
+                    let isCur = i = currentIndex
+                    let bg, fg =
+                        if not inRange then "transparent", "#cbd5e1"
+                        elif rank = 1 then "#fef3c7", "#92400e"
+                        elif rank <= 3 then "#e2e8f0", "#334155"
+                        else "transparent", "#94a3b8"
+                    let border = if isCur && inRange then "1px solid #475569" else "1px solid transparent"
+                    let cursor = if inRange then "pointer" else "default"
+                    let opacity = if inRange then "1" else "0.25"
+                    span {
+                        attr.title (sprintf "%s · Rank #%d / 24 · Score %.1f" allSqns.[i] rank score)
+                        attr.style $"width: 16px; font-size: 8px; font-weight: {(if rank <= 3 then 700 else 500)}; line-height: 14px; text-align: center; border-radius: 7px; background: {bg}; color: {fg}; border: {border}; box-sizing: border-box; cursor: {cursor}; opacity: {opacity}; user-select: none;"
+                        on.click (fun _ -> if inRange then dispatch i)
+                        text (string rank)
+                    }
+            }
+        | _ -> empty()
     }
+
+let sequenceSlider (selected: string) (minIdx: int) (maxIdx: int) (dispatch: int -> unit) =
+    sequenceSliderWithRanks selected minIdx maxIdx None dispatch
 
 
 /// The top navigation bar with tab switching

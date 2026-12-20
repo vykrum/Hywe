@@ -85,6 +85,48 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
         | Some step -> (Tutorial.getStepDef model.TutorialLevel step).Badge = BadgeSlider
         | None -> false
 
+    let sliderRanksOpt =
+        let activeLvl = model.Tree.ActiveLevel
+        let marker = if activeLvl = 0 then "L0" else sprintf "L%d" activeLvl
+        let rawResults = Cache.getAllVariations marker model.LayoutCache
+        if rawResults.Length = 24 && model.BatchProgress = 24 then
+            let scored =
+                rawResults
+                |> Array.mapi (fun i cfg ->
+                    let filtered = TreeFilter.filterBatchConfig false model.Tree cfg
+                    let m = Mexel.analyzeLayout filtered.cxCxl1 filtered.cxlAvl activeLvl
+                    let s = Mexel.scoreLayout Mexel.defaultScoringWeights m filtered.cxCxl1
+                    i, s.Total)
+            let rankMap =
+                scored
+                |> Array.sortByDescending snd
+                |> Array.mapi (fun rIdx (i, sc) -> i, (rIdx + 1, sc))
+                |> Map.ofArray
+            Some (Array.init 24 (fun i -> rankMap |> Map.tryFind i |> Option.defaultValue (i + 1, 0.0)))
+        else
+            None
+
+    let viewSliderRankBar () =
+        match sliderRanksOpt with
+        | Some _ -> empty()
+        | None ->
+            if model.IsHyweaving && model.BatchProgress > 0 && model.BatchProgress < 24 then
+                div {
+                    attr.style "display: flex; justify-content: center; margin-top: 4px; font-size: 10px; color: #94a3b8;"
+                    text (sprintf "Computing ranks… (%d/24)" model.BatchProgress)
+                }
+            else
+                div {
+                    attr.style "display: flex; justify-content: center; margin-top: 4px;"
+                    button {
+                        attr.``class`` "hywe-btn"
+                        attr.style "padding: 2px 9px; font-size: 10px; border-radius: 10px; color: #64748b;"
+                        attr.title "Generate all 24 variations to show ranks below each slider marker"
+                        on.click (fun _ -> dispatch ComputeBatchRanks)
+                        text "Rank Configurations"
+                    }
+                }
+
     div {
         attr.style "padding: 10px; min-height: 400px;"
 
@@ -186,7 +228,8 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                     attr.id "hywe-sequence-selector"
                     attr.``class`` (if isSliderTutorialHl then "tutorial-hl-slider" else "")
                     attr.style "width: 100%;"
-                    sequenceSlider currentSqn minIdx maxIdx (fun i -> SetSqnIndex i |> dispatch)
+                    sequenceSliderWithRanks currentSqn minIdx maxIdx sliderRanksOpt (fun i -> SetSqnIndex i |> dispatch)
+                    viewSliderRankBar ()
                 }
 
                 let filteredCxls, filteredClrs, _, bgCxl, wtmkCxls = getFilteredGeometries ()
@@ -236,7 +279,8 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                 NodeTree.viewLevelNav model.Tree (TreeMsg >> dispatch)
                 div {
                     attr.id "hywe-sequence-selector"; attr.style "width: 100%;"
-                    sequenceSlider currentSqn minIdx maxIdx (fun i -> SetSqnIndex i |> dispatch)
+                    sequenceSliderWithRanks currentSqn minIdx maxIdx sliderRanksOpt (fun i -> SetSqnIndex i |> dispatch)
+                    viewSliderRankBar ()
                 }
 
                 let editor = match model.PolygonEditor with Stable m | FreshlyImported m -> m
@@ -315,7 +359,8 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
 
                 div {
                     attr.id "hywe-sequence-selector"; attr.style "padding: 4px 0; width: 100%; max-width: 100vw; margin-top: 5px;"
-                    sequenceSlider currentSqn minIdx maxIdx (fun i -> SetSqnIndex i |> dispatch)
+                    sequenceSliderWithRanks currentSqn minIdx maxIdx sliderRanksOpt (fun i -> SetSqnIndex i |> dispatch)
+                    viewSliderRankBar ()
                 }
 
                 div {
@@ -367,10 +412,28 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                     let results = rawResults |> Array.map (TreeFilter.filterBatchConfig false model.Tree)
                     let lvlStr = match model.Tree.ActiveLevel with 0 -> "L0" | lvl -> sprintf "L%d" lvl
                     let meta = ExportHelpers.createExportMetadata model lvlStr
+                    div {
+                        attr.style "display: flex; align-items: center; gap: 6px; margin: 4px 0 2px; font-size: 11px; color: #64748b;"
+                        span { text "Sort:" }
+                        button {
+                            attr.``class`` ("hywe-btn" + (if not model.SortBatchByScore then " active" else ""))
+                            attr.style "padding: 2px 8px; font-size: 10px; border-radius: 10px;"
+                            on.click (fun _ -> if model.SortBatchByScore then dispatch ToggleBatchSort)
+                            text "Sequence"
+                        }
+                        button {
+                            attr.``class`` ("hywe-btn" + (if model.SortBatchByScore then " active" else ""))
+                            attr.style "padding: 2px 8px; font-size: 10px; border-radius: 10px;"
+                            on.click (fun _ -> if not model.SortBatchByScore then dispatch ToggleBatchSort)
+                            text "Best Score"
+                        }
+                    }
                     alternateConfigurations
                         model.TutorialStep.IsSome
                         results
                         model.SelectedPreviewIndex
+                        model.Tree.ActiveLevel
+                        model.SortBatchByScore
                         TapBatchPreview
                         dispatch
                         (fun () -> dispatch (SetActivePanel LayoutPanel))

@@ -25,6 +25,27 @@ module Mexel =
         | Complete
         | Incomplete
 
+    /// <summary>Weights controlling how spatial quality dimensions combine into a composite layout score.</summary>
+    type ScoringWeights = {
+        AreaFit: float
+        Compactness: float
+        Exposure: float
+        Proportion: float
+        Syntax: float
+    }
+
+    /// <summary>Multi-criteria configuration score breakdown (0 to 100) for ranking layout variations.</summary>
+    type CompositeScore = {
+        Total: float
+        AreaScore: float
+        CompactnessScore: float
+        ExposureScore: float
+        ProportionScore: float
+        SyntaxScore: float
+        AllSpacesCreated: bool
+        AllRequiredAdjacenciesMet: bool
+    }
+
     /// <summary>Overall plan compactness classification based on isoperimetric quotient.</summary>
     type CompactnessRating =
         | CompactForm
@@ -161,10 +182,10 @@ module Mexel =
     /// </code>
     /// </example>
     let computeCompactness (cxls: Cxl[]) : float * int * int =
-        let occKeys = System.Collections.Generic.HashSet<int64>()
-        cxls |> Array.iter (fun c ->
-            occKeys.Add(packHxl c.Base) |> ignore
-            c.Hxls |> Array.iter (fun h -> occKeys.Add(packHxl h) |> ignore))
+        let occKeys =
+            cxls
+            |> Seq.collect (fun c -> seq { yield packHxl c.Base; yield! c.Hxls |> Seq.map packHxl })
+            |> Set.ofSeq
         let totalHexels = occKeys.Count
         let sqn = match Array.tryHead cxls with Some c -> c.Seqn | None -> VRCCNE
         let offsets = neighborOffsets sqn
@@ -537,3 +558,129 @@ module Mexel =
             ConfigScore = configScore
             SpaceSyntax = spaceSyntax
         }
+
+    /// <summary>Default scoring weights prioritizing exterior exposure for maximum rooms and convex, tail-free spaces.</summary>
+    let defaultScoringWeights : ScoringWeights = {
+        AreaFit = 0.15
+        Compactness = 0.25
+        Exposure = 0.30
+        Proportion = 0.20
+        Syntax = 0.10
+    }
+
+    /// <summary>
+    /// Computes a weighted multi-criteria composite score (0 to 100) from <see cref="LayoutMetrics"/>, room geometry, and exposure.
+    /// Prioritizes exterior exposure for maximum rooms and convex room shapes without tails or lobes, and gates incomplete
+    /// or adjacency-broken layouts below 60 so faulty configurations never outrank valid ones.
+    /// </summary>
+    let scoreLayout (weights: ScoringWeights) (metrics: LayoutMetrics) (cxls: Cxl[]) : CompositeScore =
+        let clamp0100 v = max 0.0 (min 100.0 v)
+        match Array.isEmpty cxls with
+        | true ->
+            {
+                Total = 0.0; AreaScore = 0.0
+                CompactnessScore = 0.0; ExposureScore = 0.0; ProportionScore = 0.0
+                SyntaxScore = 0.0; AllSpacesCreated = false; AllRequiredAdjacenciesMet = false
+            }
+        | false ->
+            let areaScore = clamp0100 metrics.ConfigScore.Score
+
+            // Per-room convexity: reward low perimeter-to-area and zero protruding 1-neighbor tail cells
+            let roomConvexity (c: Cxl) =
+                match c.Hxls.Length with
+                | 0 -> 0.0
+                | n when n <= 2 -> 90.0
+                | n ->
+                    let keys = c.Hxls |> Array.map packHxl |> Set.ofArray
+                    let offsets = neighborOffsets c.Seqn
+                    let sameNbrCounts =
+                        c.Hxls
+                        |> Array.map (fun h ->
+                            let x, y, _ = hxlCrd h
+                            offsets
+                            |> Array.sumBy (fun (dx, dy) ->
+                                match keys.Contains(packXY (x + dx) (y + dy)) with
+                                | true -> 1
+                                | false -> 0))
+                    let tailCount = sameNbrCounts |> Array.filter (fun cnt -> cnt <= 1) |> Array.length
+                    let tailFreeRatio = 1.0 - (float tailCount / float n)
+                    let perimEdges = sameNbrCounts |> Array.sumBy (fun cnt -> offsets.Length - cnt)
+                    let roomIso =
+                        match perimEdges with
+                        | 0 -> 0.0
+                        | p -> min 1.0 (((4.0 * Math.PI * float n) / float (p * p)) / 0.72)
+                    clamp0100 (tailFreeRatio * 55.0 + roomIso * 45.0)
+
+            let avgRoomConvexity = cxls |> Array.averageBy roomConvexity
+            let planComp = clamp0100 ((metrics.CompactnessIndex / 0.75) * 100.0)
+            let compScore = clamp0100 (avgRoomConvexity * 0.65 + planComp * 0.35)
+
+            // Prioritize maximizing the number of rooms with exterior exposure, with perimeter intensity as tie-breaker
+            let avgExposureIntensity =
+                match metrics.TotalHexels <= 0 with
+                | true -> 0.0
+                | false ->
+                    min 100.0 ((float metrics.ExposedCount / float cxls.Length) * 80.0 + min 1.0 (float metrics.TotalPerimeter / float (max 1 metrics.TotalHexels) * 0.85) * 20.0)
+            let expScore = clamp0100 (metrics.ExposedPct * 0.80 + avgExposureIntensity * 0.20)
+
+            // Continuous proportion curve combined with room convexity to penalize lobes
+            let propScore =
+                cxls
+                |> Array.averageBy (fun c ->
+                    match c.Hxls.Length with
+                    | 0 -> 0.0
+                    | _ ->
+                        let aspect = roomAspect c
+                        let aspectScore = 100.0 * Math.Exp(-0.35 * max 0.0 (aspect - 1.35))
+                        aspectScore * 0.60 + roomConvexity c * 0.40)
+                |> clamp0100
+
+            // Combine Space Syntax integration, bottleneck avoidance, and mean step-depth efficiency
+            let synScore =
+                match cxls.Length <= 1 with
+                | true -> 100.0
+                | false ->
+                    let integPart = min 1.0 (metrics.SpaceSyntax.MeanIntegration / 2.5) * 55.0
+                    let btwPart = (1.0 - min 1.0 metrics.SpaceSyntax.MaxBetweenness) * 25.0
+                    let depthPart = (1.0 / (1.0 + metrics.SpaceSyntax.MeanStepDepth * 0.25)) * 20.0
+                    clamp0100 (integPart + btwPart + depthPart)
+
+            // Hard gate: intended Lexel parent-child edges must all be realized
+            let targetEdgeCount =
+                cxls
+                |> Array.choose (fun c -> getParentId (stripMarkerPrefix (prpVlu c.Rfid)))
+                |> Array.length
+            let allReqAdjMet = metrics.SharedEdges >= targetEdgeCount
+
+            let wSum =
+                max 0.0 weights.AreaFit + max 0.0 weights.Compactness +
+                max 0.0 weights.Exposure + max 0.0 weights.Proportion + max 0.0 weights.Syntax
+            let rawTotal =
+                match wSum <= 1e-9 with
+                | true -> 0.0
+                | false ->
+                    (max 0.0 weights.AreaFit * areaScore +
+                     max 0.0 weights.Compactness * compScore +
+                     max 0.0 weights.Exposure * expScore +
+                     max 0.0 weights.Proportion * propScore +
+                     max 0.0 weights.Syntax * synScore) / wSum
+
+            let allCreated = metrics.ConfigScore.AllSpacesCreated
+            let finalTotal =
+                match allCreated, allReqAdjMet with
+                | true, true -> clamp0100 rawTotal
+                | _, adjMet ->
+                    let completeness = float metrics.ConfigScore.CreatedCount / float (max 1 metrics.ConfigScore.TotalRooms)
+                    let adjFactor = match adjMet with true -> 1.0 | false -> 0.85
+                    min 59.0 (rawTotal * completeness * adjFactor)
+
+            {
+                Total = finalTotal
+                AreaScore = areaScore
+                CompactnessScore = compScore
+                ExposureScore = expScore
+                ProportionScore = propScore
+                SyntaxScore = synScore
+                AllSpacesCreated = allCreated
+                AllRequiredAdjacenciesMet = allReqAdjMet
+            }

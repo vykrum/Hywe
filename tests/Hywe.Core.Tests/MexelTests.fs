@@ -54,3 +54,34 @@ module MexelTests =
         Assert.True(metrics.CompactnessIndex > 0.0)
         Assert.True(metrics.SpaceSyntax.MeanIntegration > 0.0)
         metrics.SpaceSyntax.Rooms |> Array.iter (fun r -> Assert.True(r.StepDepth >= 0))
+
+    [<Fact>]
+    let ``scoreLayout produces bounded 0..100 scores and penalizes unplaced rooms`` () =
+        let sqn = Hexel.Sqn.VRCCEE
+        let spec = "L0(Q=VRCCEE/L=0/W=40/H=40/X=0/E=0/B=0/O=0,0,40,0,40,40,0,40/I=/T=3)(1/20/Entry)(1.1/16/Living)(1.2/14/Kitchen)"
+        let res = Zaxel.generateLayoutResult spec "0,0" [||] None None None
+        let exposures = res.Rooms |> Array.map (fun _ -> 2)
+        let metrics = Mexel.analyzeLayout res.Rooms exposures 0
+        let score = Mexel.scoreLayout Mexel.defaultScoringWeights metrics res.Rooms
+
+        Assert.InRange(score.Total, 0.0, 100.0)
+        Assert.InRange(score.AreaScore, 0.0, 100.0)
+        Assert.InRange(score.CompactnessScore, 0.0, 100.0)
+        Assert.InRange(score.ExposureScore, 0.0, 100.0)
+        Assert.InRange(score.ProportionScore, 0.0, 100.0)
+        Assert.InRange(score.SyntaxScore, 0.0, 100.0)
+        Assert.True(score.AllSpacesCreated)
+        Assert.True(score.AllRequiredAdjacenciesMet)
+
+        // Penalize when a room has zero hexels (unplaced)
+        let incompleteRooms =
+            res.Rooms |> Array.mapi (fun i r -> if i = res.Rooms.Length - 1 then { r with Hxls = [||] } else r)
+        let incMetrics = Mexel.analyzeLayout incompleteRooms exposures 0
+        let incScore = Mexel.scoreLayout Mexel.defaultScoringWeights incMetrics incompleteRooms
+        Assert.False(incScore.AllSpacesCreated)
+        Assert.True(incScore.Total <= 59.0)
+        Assert.True(incScore.Total < score.Total)
+
+        // Empty layout yields 0
+        let emptyScore = Mexel.scoreLayout Mexel.defaultScoringWeights (Mexel.analyzeLayout [||] [||] 0) [||]
+        Assert.Equal(0.0, emptyScore.Total)
