@@ -421,6 +421,25 @@ let tVariation : Printf.StringFormat<string -> string -> string -> string -> str
     %s
 </div></div>"""
 
+let private computeBatchRankMap (baseLevel: int) (configs: BatchConfgrtns[]) : Map<int, int * float> =
+    if Array.isEmpty configs then
+        Map.empty
+    else
+        configs
+        |> Array.mapi (fun i cfg ->
+            let m = Mexel.analyzeLayout cfg.cxCxl1 cfg.cxlAvl baseLevel
+            let sc = Mexel.scoreLayout Mexel.defaultScoringWeights m cfg.cxCxl1
+            i, sc.Total)
+        |> Array.sortByDescending snd
+        |> Array.mapi (fun rIdx (i, sc) -> i, (rIdx + 1, sc))
+        |> Map.ofArray
+
+let private rankBadgeColors (rank: int) =
+    match rank with
+    | 1 -> "#fef3c7", "#92400e"
+    | 2 | 3 -> "#e2e8f0", "#334155"
+    | _ -> "#f1f5f9", "#64748b"
+
 let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<string, BatchConfgrtns[]>) : string =
     let d = DateTime.Now.ToString("dd MMM yyyy")
     let baseHtml = sprintf tBase opts.ProjectTitle
@@ -469,6 +488,14 @@ let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<stri
             | Some s -> s
             | None -> { FlowChart = true; BatchOverview = true; Variations = true; SelectedVariations = Set.ofList [0..23]; IsFilterExpanded = false }
         let batchInfo = batches.[marker]
+        let baseLevel =
+            match marker.StartsWith("N") with
+            | true ->
+                let nestId = match Int32.TryParse(marker.Substring(1)) with true, v -> v | _ -> 1
+                match tree.Nests |> Map.tryFind nestId with | Some n -> n.Level | None -> 0
+            | false ->
+                match Int32.TryParse(marker.Substring(1)) with true, v -> v | _ -> 0
+        let rankMap = computeBatchRankMap baseLevel batchInfo
         let maxW = match batchInfo.Length > 0 with | true -> Some (batchInfo |> Array.map (fun c -> c.w) |> Array.max) | false -> None
         let maxH = match batchInfo.Length > 0 with | true -> Some (batchInfo |> Array.map (fun c -> c.h) |> Array.max) | false -> None
         let title = getMarkerTitle marker
@@ -515,7 +542,16 @@ let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<stri
                             [chunkStart .. chunkEnd] |> List.map (fun i ->
                                 let conf = batchInfo.[i]
                                 let svg = renderFloorPlanSvg conf.shapes conf.wtmkShapes conf.cxOuIl maxW maxH 7.5 200.0
-                                sprintf tBatchCell svg (labelPhrase.[i].ToString())
+                                let rankBadge =
+                                    match Map.tryFind i rankMap with
+                                    | Some (rank, score) ->
+                                        let bg, fg = rankBadgeColors rank
+                                        sprintf """<span style="padding: 1px 6px; border-radius: 8px; font-size: 8px; font-weight: 600; background: %s; color: %s;">#%d · %.1f</span>""" bg fg rank score
+                                    | None -> ""
+                                let cellLabel =
+                                    sprintf """<div style="display: flex; align-items: center; justify-content: center; gap: 6px;"><span>%s [%s]</span>%s</div>"""
+                                        (labelPhrase.[i].ToString()) conf.sqnName rankBadge
+                                sprintf tBatchCell svg cellLabel
                             ) |> String.concat ""
                             
                         let chunkLegendItems =
@@ -548,15 +584,6 @@ let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<stri
                     let levelShapes = conf.shapes
                     let svg = renderFloorPlanSvg levelShapes conf.wtmkShapes conf.cxOuIl maxW maxH 7.5 550.0
                     let cxlColorMap = Array.zip conf.cxCxl1 conf.cxClr1 |> Array.map (fun (c, clr) -> prpVlu c.Rfid, clr) |> Map.ofArray
-                    
-                    let baseLevel = 
-                        match marker.StartsWith("N") with
-                        | true ->
-                            let nestId = match Int32.TryParse(marker.Substring(1)) with true, v -> v | _ -> 1
-                            match tree.Nests |> Map.tryFind nestId with | Some n -> n.Level | None -> 0
-                        | false ->
-                            match Int32.TryParse(marker.Substring(1)) with true, v -> v | _ -> 0
-                            
                     let varMetrics = Mexel.analyzeLayout levelCxls conf.cxlAvl baseLevel
                     let varKpi = renderKpiStrip varMetrics
                     let areaTable = varKpi + renderAreaTable levelCxls conf.cxlAvl cxlColorMap baseLevel idToLabelMap
@@ -571,7 +598,12 @@ let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<stri
                         |> Array.distinctBy fst
                         |> Array.sortBy fst
                     let varLegendHtml = Graphics.renderLegendHtml varLegendItems
-                    let varHtml = sprintf tVariation (renderHeader (sprintf "%s — %s" (labelPhrase.[i].ToString()) title) "") svg varLegendHtml areaTable adjMatrix (renderFooter pg)
+                    let varTitle = sprintf "%s [%s] — %s" (labelPhrase.[i].ToString()) conf.sqnName title
+                    let varSubtitle =
+                        match Map.tryFind i rankMap with
+                        | Some (rank, score) -> sprintf "Rank #%d / %d · Score %.1f" rank batchInfo.Length score
+                        | None -> ""
+                    let varHtml = sprintf tVariation (renderHeader varTitle varSubtitle) svg varLegendHtml areaTable adjMatrix (renderFooter pg)
                     varHtml :: acc, pg + 1
                 ) (html2, page2)
             | false -> html2, page2
@@ -678,17 +710,9 @@ let viewReport (model: Model) dispatch =
                         | None -> [||]
                     let rankMapOpt =
                         if rawResults.Length = 24 && model.BatchProgress = 24 then
-                            let scored =
-                                rawResults
-                                |> Array.mapi (fun i cfg ->
-                                    let filtered = TreeFilter.filterBatchConfig false model.Tree cfg
-                                    let m = Mexel.analyzeLayout filtered.cxCxl1 filtered.cxlAvl lvlIdx
-                                    let sc = Mexel.scoreLayout Mexel.defaultScoringWeights m filtered.cxCxl1
-                                    i, sc.Total)
-                            scored
-                            |> Array.sortByDescending snd
-                            |> Array.mapi (fun rIdx (i, sc) -> i, (rIdx + 1, sc))
-                            |> Map.ofArray
+                            rawResults
+                            |> Array.map (TreeFilter.filterBatchConfig false model.Tree)
+                            |> computeBatchRankMap lvlIdx
                             |> Some
                         else
                             None
