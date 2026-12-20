@@ -264,9 +264,9 @@ type BatchConfgrtns = {| sqnName: string; shapes: BatchComponent[]; wtmkShapes: 
 
 /// <summary> Section visibility flags and variation selection filters for exported reports. </summary>
 type LevelReportSections = {
-    FlowChart    : bool
-    BatchOverview: bool
-    Variations   : bool
+    FlowChart       : bool
+    BatchOverview   : bool
+    Variations      : bool
     SelectedVariations: Set<int>
     IsFilterExpanded: bool
 }
