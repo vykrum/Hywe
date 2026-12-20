@@ -4,6 +4,55 @@ All notable changes to the `Hywe.Core` NuGet package and engine are documented i
 
 ---
 
+## [2026.12.20] — 2026-12-20
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### 📦 Other Changes & Pull Requests
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/530
+* perf(core,web): pack Mexel compactness, add Zaxel.generateSequenceSwe… by @vykrum in https://github.com/vykrum/Hywe/pull/531
+* ci: use GA .NET 10.0.x SDK without preview quality flag by @vykrum in https://github.com/vykrum/Hywe/pull/532
+* fix(core): restore full 2-cycle proportional redistribution in Opxel by @vykrum in https://github.com/vykrum/Hywe/pull/533
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/534
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/535
+* refactor(web): remove intro splash and collapse-to-about styles by @vykrum in https://github.com/vykrum/Hywe/pull/536
+* refactor(web): simplify loader to background animation and move intro… by @vykrum in https://github.com/vykrum/Hywe/pull/537
+* perf(web): inline critical loader CSS, defer stylesheets, and remove … by @vykrum in https://github.com/vykrum/Hywe/pull/538
+* perf(web): compress loader videos, remove loader.jpeg, and add Releas… by @vykrum in https://github.com/vykrum/Hywe/pull/539
+* feat(web): add level and nest selector to Layout, Analyze, and Batch … by @vykrum in https://github.com/vykrum/Hywe/pull/540
+* fix(core,web): refine tail elimination in Opxel and remove Opera Mini… by @vykrum in https://github.com/vykrum/Hywe/pull/541
+* ci(pages): skip unused brotli compression in deploy workflow by @vykrum in https://github.com/vykrum/Hywe/pull/542
+* perf(web,core,ci): preload Blazor, lazy-load WebGPU, bound outer-tail… by @vykrum in https://github.com/vykrum/Hywe/pull/543
+* ci(pages): upgrade pages actions and replace deprecated Node 20 base-… by @vykrum in https://github.com/vykrum/Hywe/pull/544
+* perf(ci): enable WebAssembly AOT compilation for GitHub Pages deploy by @vykrum in https://github.com/vykrum/Hywe/pull/545
+* perf(web): refine service worker precaching and use local relative im… by @vykrum in https://github.com/vykrum/Hywe/pull/546
+* refactor(web): extract StateHelpers, TutorialState, and PanelViews an… by @vykrum in https://github.com/vykrum/Hywe/pull/547
+* perf(core): simplify compactifyLedger to majority-neighbor reassignment by @vykrum in https://github.com/vykrum/Hywe/pull/548
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/549
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/550
+* Prefer convex slot selection in coxelWithKeys and fill enclosed gaps by @vykrum in https://github.com/vykrum/Hywe/pull/551
+* Remove unused cxlHxl and deduplicate Opxel rebalance and normalizatio… by @vykrum in https://github.com/vykrum/Hywe/pull/552
+* Fix unclosed polygonArea shoelace wrap and preserve child target sizes by @vykrum in https://github.com/vykrum/Hywe/pull/553
+* Preserve explicit outer boundary and entry resolution in absolute X=1… by @vykrum in https://github.com/vykrum/Hywe/pull/554
+* Add AutoCourts option with consolidated level courts and upward propa… by @vykrum in https://github.com/vykrum/Hywe/pull/555
+* Update XML documentation and fsdocs index for AutoCourts by @vykrum in https://github.com/vykrum/Hywe/pull/556
+* Unify level breadcrumbs and terminal height bar across all panels by @vykrum in https://github.com/vykrum/Hywe/pull/557
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/558
+* Remove duplicate About HYWE from Waggle Exchange and improve mobile t… by @vykrum in https://github.com/vykrum/Hywe/pull/559
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/560
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/561
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/562
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/563
+* docs: enrich Mexel XML documentation by @vykrum in https://github.com/vykrum/Hywe/pull/564
+* ui(web): add report rank/score labels, fix batch spacing, refine rank… by @vykrum in https://github.com/vykrum/Hywe/pull/565
+* Updates by @vykrum in https://github.com/vykrum/Hywe/pull/566
+
+
+**Full Changelog**: https://github.com/vykrum/Hywe/compare/v2026.12.4...v2026.12.20
+
+---
+
 ## [2026.12.4] — 2026-12-04
 
 <!-- Release notes generated using configuration in .github/release.yml at main -->
