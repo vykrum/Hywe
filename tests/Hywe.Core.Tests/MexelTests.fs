@@ -66,12 +66,12 @@ module MexelTests =
 
         Assert.InRange(score.Total, 0.0, 100.0)
         Assert.InRange(score.AreaScore, 0.0, 100.0)
-        Assert.InRange(score.AdjacencyScore, 0.0, 100.0)
         Assert.InRange(score.CompactnessScore, 0.0, 100.0)
         Assert.InRange(score.ExposureScore, 0.0, 100.0)
         Assert.InRange(score.ProportionScore, 0.0, 100.0)
         Assert.InRange(score.SyntaxScore, 0.0, 100.0)
         Assert.True(score.AllSpacesCreated)
+        Assert.True(score.AllRequiredAdjacenciesMet)
 
         // Penalize when a room has zero hexels (unplaced)
         let incompleteRooms =

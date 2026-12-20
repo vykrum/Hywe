@@ -218,7 +218,7 @@ let sequenceSliderWithRanks (selected: string) (minIdx: int) (maxIdx: int) (rank
                     let cursor = if inRange then "pointer" else "default"
                     let opacity = if inRange then "1" else "0.25"
                     span {
-                        attr.title (sprintf "%s · Rank #%d / 24 · Score %.0f" allSqns.[i] rank score)
+                        attr.title (sprintf "%s · Rank #%d / 24 · Score %.1f" allSqns.[i] rank score)
                         attr.style $"width: 16px; font-size: 8px; font-weight: {(if rank <= 3 then 700 else 500)}; line-height: 14px; text-align: center; border-radius: 7px; background: {bg}; color: {fg}; border: {border}; box-sizing: border-box; cursor: {cursor}; opacity: {opacity}; user-select: none;"
                         on.click (fun _ -> if inRange then dispatch i)
                         text (string rank)

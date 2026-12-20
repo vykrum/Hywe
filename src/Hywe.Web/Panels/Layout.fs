@@ -624,9 +624,9 @@ let alternateConfigurations
                     svtx().xx(string labelX).yy(string labelY).fs(permFontSize).nm($"{letter} [{cfg.sqnName}]").Elt()
 
                     // Clickable Rank / Score badge in top-right of cell (for all 24 configurations)
-                    let badgeX = (float col * cellW) + cellW - 26.0
+                    let badgeX = (float col * cellW) + cellW - 28.0
                     let badgeY = (float row * cellH) + 14.0
-                    let scoreText = sprintf "#%d · %.0f" rank itemScore.Total
+                    let scoreText = sprintf "#%d · %.1f" rank itemScore.Total
                     let badgeBg, badgeFg =
                         match rank with
                         | 1 -> "#fef3c7", "#92400e"
@@ -638,9 +638,9 @@ let alternateConfigurations
                         on.click (fun _ -> dispatch (SelectBatchVariation origIdx))
                         elt "title" { text (sprintf "Open %s in Layout (Rank #%d, Score %.1f)" cfg.sqnName rank itemScore.Total) }
                         elt "rect" {
-                            "x" => sprintf "%.1f" (badgeX - 19.0)
+                            "x" => sprintf "%.1f" (badgeX - 23.0)
                             "y" => sprintf "%.1f" (badgeY - 7.5)
-                            "width" => "40"
+                            "width" => "48"
                             "height" => "15"
                             "rx" => "7.5"
                             "fill" => badgeBg
