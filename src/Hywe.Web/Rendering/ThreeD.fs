@@ -223,6 +223,110 @@ let polygonMesh
 
     triangulatePolygon basePoly
 
+type ExtrudedGeometryData = {
+    Meshes: float[][][][]
+    Edges: float[][][]
+    Heights: float[]
+    BaseHeights: float[]
+    Centroids: float[][]
+    Colors: float[][]
+}
+
+/// <summary>
+/// Purely computes 3D triangulated caps (with courtyard/island holes), perimeter wall loops, heights, and colors
+/// for a set of Coxels without touching JS or GPU state.
+/// </summary>
+let buildExtrudedGeometry
+    (cxl: Cxl[])
+    (colors: string[])
+    (levelElevations: float[])
+    : ExtrudedGeometryData =
+    let toLoops (x: Cxl) =
+        let (_, _, z) = Hexel.hxlCrd x.Base
+        Coxel.cxlPrmLoops2x x z
+        |> Array.map (fun loop ->
+            loop
+            |> Goxel.cleanPolygon2x x.Seqn
+            |> Array.map (fun (px, py) -> svgToCartesian x.Seqn (float px * 0.5, float py * 0.5))
+            |> fun pts ->
+                match pts with
+                | [||] -> [||]
+                | _ when pts.[0] = pts.[pts.Length - 1] -> pts.[0 .. pts.Length - 2]
+                | _ -> pts)
+        |> Array.filter (fun pts -> pts.Length >= 3)
+
+    let normalizeColor (rgba: string) =
+        let parts = 
+            rgba.Replace("rgba(", "").Replace("rgb(", "").Replace(")", "").Split(',')
+            |> Array.choose (fun s -> 
+                match System.Double.TryParse(s.Trim()) with
+                | true, v -> Some v
+                | _ -> None)
+        match parts with
+        | [| r; g; b; a |] -> [| r / 255.0; g / 255.0; b / 255.0; a |]
+        | [| r; g; b |] -> [| r / 255.0; g / 255.0; b / 255.0; 1.0 |]
+        | _ -> [| 0.8; 0.8; 0.8; 1.0 |]
+
+    let processedData =
+        cxl 
+        |> Array.mapi (fun i c -> 
+            let loops = toLoops c
+            let clr = colors |> Array.tryItem i |> Option.defaultValue "rgba(200,200,200,1)"
+            (c, loops, clr))
+        |> Array.filter (fun (_, loops, _) -> loops.Length > 0)
+
+    let diffs = 
+        match levelElevations with
+        | null | [||] | [| _ |] -> [| 3.0 |]
+        | elevations ->
+            elevations
+            |> Array.pairwise
+            |> Array.map (fun (curr, next) -> next - curr)
+    
+    let avgHeight = 
+        match diffs with
+        | [||] -> 3.0
+        | ds -> Array.average ds
+
+    let geometries =
+        processedData
+        |> Array.collect (fun (c, loops, clr) ->
+            let outer = loops.[0]
+            let holes = if loops.Length > 1 then loops.[1..] else [||]
+            let (_, _, z) = Hexel.hxlCrd c.Base
+            let baseH = levelElevations |> Array.tryItem z |> Option.defaultValue (float z * avgHeight)
+            let h = (diffs |> Array.tryItem z |> Option.defaultValue avgHeight) - 0.05
+
+            let toCanvasPoint (x: float, y: float) =
+                let (cx, cy) = toCartesian c.Seqn (int (System.Math.Round(x)), int (System.Math.Round(y)))
+                [| cx; -cy |]
+
+            let mesh =
+                triangulatePolygonWithHoles outer holes
+                |> Array.map (Array.map toCanvasPoint)
+
+            let rawCx = match outer with [||] -> 0.0 | pts -> Array.averageBy fst pts
+            let rawCy = match outer with [||] -> 0.0 | pts -> Array.averageBy snd pts
+            let (cx, cy) = toCartesian c.Seqn (int (System.Math.Round(rawCx)), int (System.Math.Round(rawCy)))
+            let centroid = [| cx; -cy; baseH + h / 2.0 |]
+            let normClr = normalizeColor clr
+
+            let outerEntry = {| Mesh = mesh; Edge = (outer |> Array.map toCanvasPoint); Height = h; BaseHeight = baseH; Centroid = centroid; Color = normClr |}
+            let holeEntries =
+                holes
+                |> Array.map (fun hole ->
+                    {| Mesh = [||]; Edge = (hole |> Array.map toCanvasPoint); Height = h; BaseHeight = baseH; Centroid = centroid; Color = normClr |})
+            Array.append [| outerEntry |] holeEntries)
+
+    {
+        Meshes = geometries |> Array.map (fun g -> g.Mesh)
+        Edges = geometries |> Array.map (fun g -> g.Edge)
+        Heights = geometries |> Array.map (fun g -> g.Height)
+        BaseHeights = geometries |> Array.map (fun g -> g.BaseHeight)
+        Centroids = geometries |> Array.map (fun g -> g.Centroid)
+        Colors = geometries |> Array.map (fun g -> g.Color)
+    }
+
 /// <summary>
 /// Prepares coxel layout geometry and dispatches it to the WebGPU rendering pipeline.
 /// Transforms 2D architectural coordinates into 3D extruded meshes with precise level elevations.
@@ -233,6 +337,7 @@ let polygonMesh
 /// <param name="colors">Array of corresponding color assignments.</param>
 /// <param name="levelElevations">The base Z-elevations for each architectural level.</param>
 /// <param name="viewLocked">Determines if the camera is locked or interactive.</param>
+/// <param name="renderKey">Memoization key used to skip redundant GPU uploads on unrelated re-renders.</param>
 let extrudePolygons
     (js: IJSRuntime)
     (canvasId: string)
@@ -257,104 +362,17 @@ let extrudePolygons
                                 Shaders.postProcessWgsl).AsTask()
             |> Async.AwaitTask
 
-        // 1. Helper: Multi-loop conversion (outer perimeter + any interior courtyard/island holes)
-        let toLoops (x: Cxl) =
-            let (_, _, z) = Hexel.hxlCrd x.Base
-            Coxel.cxlPrmLoops2x x z
-            |> Array.map (fun loop ->
-                loop
-                |> Goxel.cleanPolygon2x x.Seqn
-                |> Array.map (fun (px, py) -> svgToCartesian x.Seqn (float px * 0.5, float py * 0.5))
-                |> fun pts ->
-                    match pts with
-                    | [||] -> [||]
-                    | _ when pts.[0] = pts.[pts.Length - 1] -> pts.[0 .. pts.Length - 2]
-                    | _ -> pts)
-            |> Array.filter (fun pts -> pts.Length >= 3)
-
-        // 2. Helper: Color normalization
-        let normalizeColor (rgba: string) =
-            let parts = 
-                rgba.Replace("rgba(", "").Replace("rgb(", "").Replace(")", "").Split(',')
-                |> Array.choose (fun s -> 
-                    match System.Double.TryParse(s.Trim()) with
-                    | true, v -> Some v
-                    | _ -> None)
-            match parts with
-            | [| r; g; b; a |] -> [| r / 255.0; g / 255.0; b / 255.0; a |]
-            | [| r; g; b |] -> [| r / 255.0; g / 255.0; b / 255.0; 1.0 |]
-            | _ -> [| 0.8; 0.8; 0.8; 1.0 |]
-
-        // 3. Process initial data
-        let processedData =
-            cxl 
-            |> Array.mapi (fun i c -> 
-                let loops = toLoops c
-                let clr = colors |> Array.tryItem i |> Option.defaultValue "rgba(200,200,200,1)"
-                (c, loops, clr))
-            |> Array.filter (fun (_, loops, _) -> loops.Length > 0)
-
-        // Calculate heights for each level
-        let diffs = 
-            match levelElevations with
-            | null | [||] | [| _ |] -> [| 3.0 |]
-            | elevations ->
-                elevations
-                |> Array.pairwise
-                |> Array.map (fun (curr, next) -> next - curr)
-        
-        let avgHeight = 
-            match diffs with
-            | [||] -> 3.0
-            | ds -> Array.average ds
-
-        // 4. Functional Mesh Assembly (outer loop carries triangulated mesh with holes; each hole loop also emits interior walls)
-        let geometries =
-            processedData
-            |> Array.collect (fun (c, loops, clr) ->
-                let outer = loops.[0]
-                let holes = if loops.Length > 1 then loops.[1..] else [||]
-                let (_, _, z) = Hexel.hxlCrd c.Base
-                let baseH = levelElevations |> Array.tryItem z |> Option.defaultValue (float z * avgHeight)
-                let h = (diffs |> Array.tryItem z |> Option.defaultValue avgHeight) - 0.05
-
-                let toCanvasPoint (x: float, y: float) =
-                    let (cx, cy) = toCartesian c.Seqn (int (System.Math.Round(x)), int (System.Math.Round(y)))
-                    [| cx; -cy |]
-
-                let mesh =
-                    triangulatePolygonWithHoles outer holes
-                    |> Array.map (Array.map toCanvasPoint)
-
-                let rawCx = match outer with [||] -> 0.0 | pts -> Array.averageBy fst pts
-                let rawCy = match outer with [||] -> 0.0 | pts -> Array.averageBy snd pts
-                let (cx, cy) = toCartesian c.Seqn (int (System.Math.Round(rawCx)), int (System.Math.Round(rawCy)))
-                let centroid = [| cx; -cy; baseH + h / 2.0 |]
-                let normClr = normalizeColor clr
-
-                let outerEntry = {| Mesh = mesh; Edge = (outer |> Array.map toCanvasPoint); Height = h; BaseHeight = baseH; Centroid = centroid; Color = normClr |}
-                let holeEntries =
-                    holes
-                    |> Array.map (fun hole ->
-                        {| Mesh = [||]; Edge = (hole |> Array.map toCanvasPoint); Height = h; BaseHeight = baseH; Centroid = centroid; Color = normClr |})
-                Array.append [| outerEntry |] holeEntries)
+        let geo = buildExtrudedGeometry cxl colors levelElevations
 
         do! Async.Sleep 30
-
-        let meshes = geometries |> Array.map (fun g -> g.Mesh)
-        let edges = geometries |> Array.map (fun g -> g.Edge)
-        let heights = geometries |> Array.map (fun g -> g.Height)
-        let baseHeights = geometries |> Array.map (fun g -> g.BaseHeight)
-        let centroids = geometries |> Array.map (fun g -> g.Centroid)
-        let colorsJs = geometries |> Array.map (fun g -> g.Color)
         
         let projMatrix = Mat4.perspective (System.Math.PI / 4.0) 1.5 0.1 100.0 // Aspect 3/2 matches container
 
-        match meshes with
+        match geo.Meshes with
         | [||] -> ()
         | _ ->
             do! js.InvokeVoidAsync("initWebGPUExtrudedPolygons", 
-                                    canvasId, meshes, colorsJs, heights, baseHeights, edges, centroids, 
+                                    canvasId, geo.Meshes, geo.Colors, geo.Heights, geo.BaseHeights, geo.Edges, geo.Centroids, 
                                     projMatrix, viewLocked, renderKey).AsTask()
                 |> Async.AwaitTask
     }

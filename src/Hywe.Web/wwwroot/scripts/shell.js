@@ -858,11 +858,14 @@ window.registerUndoRedo = function (dotnetRef) {
 
 window.registerHashChange = function (dotnetRef) {
     window._hashChangeDotNet = dotnetRef;
-    window.addEventListener('hashchange', function () {
-        if (!window._hashChangeDotNet) return;
-        const hash = window.getUrlHash();
-        window._hashChangeDotNet.invokeMethodAsync('HandleHashChange', hash);
-    });
+    if (!window._hashChangeListenerRegistered) {
+        window._hashChangeListenerRegistered = true;
+        window.addEventListener('hashchange', function () {
+            if (!window._hashChangeDotNet) return;
+            const hash = window.getUrlHash();
+            window._hashChangeDotNet.invokeMethodAsync('HandleHashChange', hash);
+        });
+    }
 };
 
 // --- PWA & Privacy Detection ---

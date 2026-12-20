@@ -394,3 +394,45 @@ module CoxelTests =
             "L1(Q=VRCCEE/L=3/W=80/H=80/X=1/E=1.1/B=3/O=/I=/T=3)" +
             "(1/100/UpperHall)(1.1/120/Master)(1.2/120/Guest)"
         assertExposureAndNoExtraBounds unboundedSpec 0
+
+    [<Fact>]
+    let ``All 24 sequence operators preserve connectivity, zero overlap, and boundary/island invariants`` () =
+        let outer = [| (0, 0); (50, 0); (50, 50); (0, 50) |]
+        let island = [| (20, 20); (30, 20); (30, 30); (20, 30) |]
+        let specFor (sqn: Hexel.Sqn) =
+            let q = Hexel.sqnToString sqn
+            $"L0(Q={q}/L=0/W=50/H=50/X=0/E=0/B=0/O=0,0,50,0,50,50,0,50/I=20,20,30,20,30,30,20,30/T=3)" +
+            "(1/20/Entry)(1.1/16/Living)(1.2/14/Kitchen)(1.1.1/12/Bedroom)"
+
+        for sqn in Hexel.sqnArray do
+            let res = Zaxel.generateLayoutResult (specFor sqn) "0,0" [||] None None None
+            Assert.True(res.Rooms.Length >= 4, $"Expected at least 4 rooms for {sqn}")
+
+            let seen = System.Collections.Generic.HashSet<int * int * int>()
+            for r in res.Rooms do
+                Assert.True(r.CellCount > 0, $"Empty room {Coxel.prpVlu r.Rfid} for {sqn}")
+                Assert.True(Opxel.isConnected sqn r, $"Disconnected room {Coxel.prpVlu r.Rfid} for {sqn}")
+                for h in r.Hxls do
+                    let x, y, z = Hexel.hxlCrd h
+                    Assert.True(seen.Add((x, y, z)), $"Overlapping hexel ({x},{y},{z}) for {sqn}")
+                    Assert.True(Goxel.pointInPolygon (x, y) outer, $"Cell ({x},{y}) outside outer for {sqn}")
+                    Assert.False(Goxel.pointInPolygon (x, y) island, $"Cell ({x},{y}) inside island for {sqn}")
+
+    [<Fact>]
+    let ``Zaxel.generateLayoutResult is strictly deterministic across repeated invocations`` () =
+        let spec =
+            "L0(Q=VRCCEE/L=0/W=60/H=60/X=0/E=0/B=0/O=0,0,60,0,60,60,0,60/I=/T=3/C=1)" +
+            "(1/20/Entry)(1.1/16/Stair)(1.2/25/Hall)(1.2.1/18/Dining)(1.2.2/18/Kitchen)" +
+            "L1(Q=VRCCEE/L=3/W=60/H=60/X=0/E=1.1/B=3/O=0,0,60,0,60,60,0,60/I=/T=3)" +
+            "(1/16/UpperHall)(1.1/22/Master)(1.2/18/Guest)"
+
+        let r1 = Zaxel.generateLayoutResult spec "0,0" [||] None None None
+        let r2 = Zaxel.generateLayoutResult spec "0,0" [||] None None None
+
+        Assert.Equal(r1.Ratios, r2.Ratios)
+        Assert.Equal(r1.Elevations, r2.Elevations)
+        Assert.Equal(r1.Rooms.Length, r2.Rooms.Length)
+        for i = 0 to r1.Rooms.Length - 1 do
+            Assert.Equal(Coxel.prpVlu r1.Rooms.[i].Rfid, Coxel.prpVlu r2.Rooms.[i].Rfid)
+            Assert.Equal(r1.Rooms.[i].CellCount, r2.Rooms.[i].CellCount)
+            Assert.Equal(Coxel.getCxlCoordsString r1.Rooms.[i], Coxel.getCxlCoordsString r2.Rooms.[i])
