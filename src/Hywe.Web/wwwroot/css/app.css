@@ -1943,10 +1943,10 @@ video::-webkit-media-controls-start-playback-button {
 .hywe-tab-btn.tab-program {
     color: #1e293b;
     font-weight: 800;
-    border: 1px solid rgba(245, 158, 11, 0.35);
-    border-radius: 999px;
-    background: rgba(245, 158, 11, 0.05);
-    padding: 2px 7px;
+    border: 1px solid rgba(0, 0, 0, 0.10);
+    border-radius: 4px;
+    background: transparent;
+    padding: 2px 5px;
     transition: border-color 0.2s ease, background 0.2s ease;
 }
 
@@ -1971,14 +1971,14 @@ video::-webkit-media-controls-start-playback-button {
 }
 
 .hywe-tab-btn.tab-program:hover {
-    background: rgba(245, 158, 11, 0.1);
-    border-color: rgba(245, 158, 11, 0.55);
+    background: rgba(0, 0, 0, 0.03);
+    border-color: rgba(0, 0, 0, 0.18);
 }
 
 .hywe-tab-btn.tab-program.active {
-    background: rgba(245, 158, 11, 0.08);
-    border-color: rgba(245, 158, 11, 0.45);
-    padding: 2px 7px;
+    background: transparent;
+    border-color: rgba(0, 0, 0, 0.16);
+    padding: 2px 5px;
 }
 
 .hywe-tab-btn.tab-program.active svg {

@@ -201,7 +201,7 @@ let renderAreaTable (cxls: Cxl[]) (cxlAvl: int[]) (colorMap: Map<string, string>
         | l when l > 25 -> "7.5px"
         | l when l > 15 -> "8.5px"
         | _ -> "9.5px"
-    let header = sprintf "<table class=\"report-table\" style=\"font-size: %s;\">\n        <thead>\n            <tr><th>Label</th><th>Required</th><th>Achieved</th><th>Open</th></tr>\n        </thead>\n        <tbody>\n" fontSize
+    let header = sprintf "<table class=\"report-table\" style=\"font-size: %s;\">\n        <thead>\n            <tr><th>Label</th><th>Req</th><th>Ach</th><th>Open</th><th>Prop.</th></tr>\n        </thead>\n        <tbody>\n" fontSize
         
     let hxlAreaX = 4
     let rows = 
@@ -215,6 +215,12 @@ let renderAreaTable (cxls: Cxl[]) (cxlAvl: int[]) (colorMap: Map<string, string>
             let reqSz = int (count * float hxlAreaX)
             let achSz = (Array.length cxl.Hxls) * hxlAreaX
             let opnSz = avl * hxlAreaX
+            let propLabel =
+                match Mexel.classifyProportion cxl with
+                | Mexel.Compact -> "Compact"
+                | Mexel.Proportionate -> "Prop."
+                | Mexel.Elongated -> "Elong."
+                | Mexel.Unplaced -> "—"
             let rfid = prpVlu cxl.Rfid
             let rawName = resolveLabel idToLabelMap rfid (prpVlu cxl.Name)
             let safeName = rawName.Replace("<", "&lt;").Replace(">", "&gt;")
@@ -222,10 +228,27 @@ let renderAreaTable (cxls: Cxl[]) (cxlAvl: int[]) (colorMap: Map<string, string>
             let clr = Map.tryFind rfid colorMap |> Option.defaultValue "#eee"
             let swatch = sprintf """<div style="width: 100%%; max-width: 12px; aspect-ratio: 1/1; background: %s; border: 1px solid #ccc; display: inline-block; border-radius: 2px; box-sizing: border-box; vertical-align: middle;"></div>""" clr
             
-            sprintf "<tr><td title=\"%s\" style=\"white-space: nowrap;\">%s<span style=\"margin-left: 6px; vertical-align: middle;\">%s</span></td><td>%d</td><td>%d</td><td>%d</td></tr>\n" safeName swatch safeName reqSz achSz opnSz
+            sprintf "<tr><td title=\"%s\" style=\"white-space: nowrap;\">%s<span style=\"margin-left: 6px; vertical-align: middle;\">%s</span></td><td>%d</td><td>%d</td><td>%d</td><td>%s</td></tr>\n" safeName swatch safeName reqSz achSz opnSz propLabel
         ) |> String.concat ""
         
     header + rows + "</tbody></table>\n"
+
+let renderKpiStrip (metrics: Mexel.LayoutMetrics) : string =
+    let compStr =
+        match metrics.CompactnessRating with
+        | Mexel.CompactForm -> "Compact"
+        | Mexel.BalancedForm -> "Balanced"
+        | Mexel.SprawledForm -> "Sprawled"
+    sprintf
+        """<div style="display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 8px; color: #475569; background: #fafafa; border: 1px solid #eee; border-radius: 3px; padding: 4px 7px; margin-bottom: 6px;">
+            <span><b>I_comp:</b> %s (%.2f)</span>
+            <span><b>E_ext:</b> %.0f%%</span>
+            <span><b>Tiers:</b> %d</span>
+            <span><b>ΔJ:</b> %.3f</span>
+            <span><b>ΔA:</b> %+.0f</span>
+            <span><b>Syntax:</b> %.2f</span>
+        </div>"""
+        compStr metrics.CompactnessIndex metrics.ExposedPct metrics.MaxTreeDepth metrics.JaccardDelta metrics.ConfigScore.AreaDelta metrics.SpaceSyntax.MeanIntegration
 
 let renderAdjacencyMatrix (cxls: Cxl[]) (colorMap: Map<string, string>) (idToLabelMap: Map<string, string>) : string =
     let rfids = cxls |> Array.map (fun c -> prpVlu c.Rfid)
@@ -510,7 +533,6 @@ let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<stri
                         let grid2 = sprintf tBatchGrid2 batchLegendHtml (renderFooter pg)
                         (grid1 + cells + grid2) :: acc, pg + 1
                     ) (html1, page1)
-                    
                 chunkHtmls, nextPg
             | false -> html1, page1
 
@@ -535,7 +557,9 @@ let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<stri
                         | false ->
                             match Int32.TryParse(marker.Substring(1)) with true, v -> v | _ -> 0
                             
-                    let areaTable = renderAreaTable levelCxls conf.cxlAvl cxlColorMap baseLevel idToLabelMap
+                    let varMetrics = Mexel.analyzeLayout levelCxls conf.cxlAvl baseLevel
+                    let varKpi = renderKpiStrip varMetrics
+                    let areaTable = varKpi + renderAreaTable levelCxls conf.cxlAvl cxlColorMap baseLevel idToLabelMap
                     let adjMatrix = renderAdjacencyMatrix levelCxls cxlColorMap idToLabelMap
                     let varLegendItems =
                         levelShapes
@@ -606,7 +630,15 @@ let viewReport (model: Model) dispatch =
 
             div {
                 attr.``class`` noticeClass
-                text msg
+                if isLocked then
+                    text msg
+                else
+                    a {
+                        attr.style "color: inherit; text-decoration: underline; cursor: pointer;"
+                        attr.title "Go to 3D panel to lock view"
+                        on.click (fun _ -> dispatch (SetActivePanel ViewPanel))
+                        text msg
+                    }
             }
 
         forEach markers <| fun marker ->

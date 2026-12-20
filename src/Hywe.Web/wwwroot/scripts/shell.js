@@ -651,11 +651,103 @@ window.readHywFile = (fileInputId) => {
 };
 
 window.openReport = function (html) {
-    const w = window.open('', '_blank');
-    w.document.write(html);
-    w.document.close();
-    w.focus();
-    setTimeout(() => w.print(), 600);
+    window._pendingReportHtml = html;
+    const existing = document.getElementById('hywe-report-popup-banner');
+    if (existing) existing.remove();
+
+    const writeAndPrint = (win) => {
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+        win.focus();
+        setTimeout(() => win.print(), 600);
+    };
+
+    let w = null;
+    try {
+        w = window.open('', '_blank');
+    } catch (_) {
+        w = null;
+    }
+
+    if (w) {
+        window._pendingReportHtml = null;
+        writeAndPrint(w);
+        return;
+    }
+
+    // Pop-up was blocked after async generation: keep compiled HTML and offer immediate synchronous open/download
+    const banner = document.createElement('div');
+    banner.id = 'hywe-report-popup-banner';
+    banner.style.cssText = 'position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 10050; background: #1e293b; color: #fff; padding: 10px 14px; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); display: flex; align-items: center; gap: 10px; font-family: system-ui, sans-serif; font-size: 12px; max-width: 92vw;';
+
+    const msg = document.createElement('span');
+    msg.textContent = 'Pop-up blocked — report ready:';
+    banner.appendChild(msg);
+
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.textContent = 'Open & Print';
+    openBtn.style.cssText = 'background: #f59e0b; color: #18181b; border: none; border-radius: 4px; padding: 5px 10px; font-weight: 600; font-size: 11px; cursor: pointer;';
+    openBtn.onclick = () => {
+        const pending = window._pendingReportHtml;
+        if (!pending) { banner.remove(); return; }
+        let win = null;
+        try { win = window.open('', '_blank'); } catch (_) { win = null; }
+        if (win) {
+            window._pendingReportHtml = null;
+            banner.remove();
+            win.document.open();
+            win.document.write(pending);
+            win.document.close();
+            win.focus();
+            setTimeout(() => win.print(), 600);
+        } else {
+            // Fallback to hidden iframe print if browser still blocks window.open
+            const iframe = document.createElement('iframe');
+            iframe.style.cssText = 'position: fixed; width: 0; height: 0; border: 0; visibility: hidden;';
+            document.body.appendChild(iframe);
+            iframe.contentDocument.open();
+            iframe.contentDocument.write(pending);
+            iframe.contentDocument.close();
+            setTimeout(() => {
+                iframe.contentWindow.focus();
+                iframe.contentWindow.print();
+                setTimeout(() => iframe.remove(), 1000);
+            }, 400);
+        }
+    };
+    banner.appendChild(openBtn);
+
+    const dlBtn = document.createElement('button');
+    dlBtn.type = 'button';
+    dlBtn.textContent = 'Download HTML';
+    dlBtn.style.cssText = 'background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.25); border-radius: 4px; padding: 5px 9px; font-size: 11px; cursor: pointer;';
+    dlBtn.onclick = () => {
+        const pending = window._pendingReportHtml;
+        if (!pending) return;
+        const blob = new Blob([pending], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'hywe-report.html';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+    banner.appendChild(dlBtn);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.textContent = '×';
+    closeBtn.title = 'Dismiss';
+    closeBtn.style.cssText = 'background: transparent; color: #94a3b8; border: none; font-size: 16px; line-height: 1; padding: 0 4px; cursor: pointer;';
+    closeBtn.onclick = () => {
+        window._pendingReportHtml = null;
+        banner.remove();
+    };
+    banner.appendChild(closeBtn);
+
+    document.body.appendChild(banner);
 };
 
 // --- External Services Interop ---

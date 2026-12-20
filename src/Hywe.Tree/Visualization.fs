@@ -15,11 +15,49 @@ type VisualElement =
     | VText of x: float * y: float * sz: int * ta: string * fl: string * nm: string
 
 
-let rec private layoutTreeViz (node: TreeNode) (depth: int) (currentX: float) : TreeNode * float =
-    let horizontalSpacing = 70.0
-    let verticalSpacing = 55.0 // 40 (height) + 15 (gap)
+let private wrapLabelLines (name: string) : string[] =
+    if String.IsNullOrWhiteSpace name || name.Length <= 11 then
+        [| name |]
+    else
+        // Insert split points at spaces or CamelCase boundaries
+        let sb = StringBuilder()
+        for i = 0 to name.Length - 1 do
+            let ch = name.[i]
+            if i > 0 && Char.IsUpper ch && (Char.IsLower name.[i - 1] || (i + 1 < name.Length && Char.IsLower name.[i + 1])) then
+                sb.Append(' ') |> ignore
+            sb.Append(ch) |> ignore
+        let tokens = sb.ToString().Split([| ' ' |], StringSplitOptions.RemoveEmptyEntries)
+        if tokens.Length <= 1 then
+            let mid = (name.Length + 1) / 2
+            if name.Length > 14 then [| name.Substring(0, mid); name.Substring(mid) |]
+            else [| name |]
+        else
+            let totalLen = tokens |> Array.sumBy (fun t -> t.Length)
+            let target = totalLen / 2
+            let mutable bestIdx = 1
+            let mutable bestDiff = Int32.MaxValue
+            let mutable acc = 0
+            for i = 0 to tokens.Length - 2 do
+                acc <- acc + tokens.[i].Length
+                let diff = abs (acc - target)
+                if diff < bestDiff then
+                    bestDiff <- diff
+                    bestIdx <- i + 1
+            let line1 = String.Join(" ", tokens.[0 .. bestIdx - 1])
+            let line2 = String.Join(" ", tokens.[bestIdx ..])
+            [| line1; line2 |]
 
-    let laidOutChildren, nextX =
+let rec private layoutTreeViz (node: TreeNode) (depth: int) (currentX: float) : TreeNode * float =
+    let verticalSpacing = 55.0 // 40 (height) + 15 (gap)
+    let lines = wrapLabelLines node.Name
+    let maxLineChars = lines |> Array.map (fun l -> l.Length) |> Array.max
+    let fontSize =
+        if maxLineChars <= 9 then 11.0
+        elif maxLineChars <= 13 then 9.0
+        else 8.0
+    let selfWidth = max 74.0 (float maxLineChars * (fontSize * 0.62) + 18.0)
+
+    let laidOutChildren, childrenNextX =
         node.Children |> List.fold (fun (acc, cx) child ->
             let (cNode, nx) = layoutTreeViz child (depth + 1) cx
             (cNode :: acc, nx)
@@ -29,10 +67,11 @@ let rec private layoutTreeViz (node: TreeNode) (depth: int) (currentX: float) : 
 
     let x, finalX =
         match laidOutChildren.IsEmpty with
-        | true -> currentX, currentX + horizontalSpacing
+        | true -> currentX + selfWidth * 0.5, currentX + selfWidth
         | false -> 
             let avgX = laidOutChildren |> List.averageBy (fun n -> n.X)
-            avgX, nextX
+            let minEnd = currentX + selfWidth
+            avgX, max childrenNextX minEnd
 
     { node with X = x; Y = float depth * verticalSpacing; Children = laidOutChildren }, finalX
 
@@ -129,7 +168,18 @@ let generateVisualElements (root: TreeNode) (colorMap: Map<string, string>) (for
                 let polygon = VPolygon(pts, fill, stroke, strokeWidth)
                 
                 let textFill = "#333"
-                let textName = VText(node.X, node.Y - 6.0, 11, "middle", textFill, safeName)
+                let lines = wrapLabelLines safeName
+                let maxLineChars = lines |> Array.map (fun l -> l.Length) |> Array.max
+                let nameFontSz =
+                    if maxLineChars <= 9 then 11
+                    elif maxLineChars <= 13 then 9
+                    else 8
+                let nameTexts =
+                    if lines.Length = 1 then
+                        [ VText(node.X, node.Y - 6.0, nameFontSz, "middle", textFill, lines.[0]) ]
+                    else
+                        [ VText(node.X, node.Y - 10.0, nameFontSz, "middle", textFill, lines.[0])
+                          VText(node.X, node.Y - 1.0, nameFontSz, "middle", textFill, lines.[1]) ]
                 
                 let weightColor = match isElevated with | true -> "#4a90e2" | false -> "#888"
                 let textWeight = VText(node.X, node.Y + 11.0, 9, "middle", weightColor, node.Weight)
@@ -138,9 +188,9 @@ let generateVisualElements (root: TreeNode) (colorMap: Map<string, string>) (for
                 | true ->
                     let baseLabel = sprintf "B:%s" node.Base.Value
                     let textBase = VText(node.X + 22.0, node.Y - 18.0, 7, "start", "#27ae60", baseLabel)
-                    [polygon; textName; textWeight; textBase]
+                    polygon :: (nameTexts @ [textWeight; textBase])
                 | false ->
-                    [polygon; textName; textWeight]
+                    polygon :: (nameTexts @ [textWeight])
             )
             |> List.concat
 
