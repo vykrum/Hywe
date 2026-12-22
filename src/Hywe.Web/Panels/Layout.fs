@@ -8,6 +8,7 @@ open ModelTypes
 open Hywe.Core
 open Hywe.Core.Hexel
 open Hywe.Core.Coxel
+open Hywe.Web
 open Graphics
 open PageElements
 
@@ -130,7 +131,7 @@ let svgCoxels
         // Calculate global shifts to normalize the layout within the SVG viewport
         let allPoints = Array.concat [| crd1 |> Array.collect Array.concat; wtmkCrd1 |> Array.collect Array.concat; bdrPoints |]
         match allPoints with
-        | [||] -> div { attr.style "padding: 20px; color: #888;"; text "Base Unavailable" }
+        | [||] -> div { attr.style "padding: 20px; color: #888;"; text (I18n.t I18n.K.Common.BaseUnavailable) }
         | _ ->
             let minX1 = fst (Array.minBy fst allPoints)
             let maxX1 = fst (Array.maxBy fst allPoints)

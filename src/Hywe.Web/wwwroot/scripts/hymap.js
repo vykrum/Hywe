@@ -341,7 +341,10 @@ window.Hymap = {
             if (labelParent) labelParent.appendChild(label);
         }
         if (label) {
-            label.innerText = 'Map Width: ' + Math.round(calcWidth) + ' meters';
+            const wMeters = Math.round(calcWidth);
+            label.dataset.widthMeters = String(wMeters);
+            const fmt = window.__hyweMapWidthFmt || 'Map Width: {0} meters';
+            label.innerText = fmt.replace('{0}', String(wMeters));
         }
         
         if (triggerElmish && !this._isRestoring) {

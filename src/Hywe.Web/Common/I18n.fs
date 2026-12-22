@@ -1,0 +1,818 @@
+namespace Hywe.Web
+
+open System
+open System.Text.Json
+open Microsoft.JSInterop
+
+/// <summary>
+/// Metadata for a supported UI/voice locale.
+/// </summary>
+type LocaleInfo = {
+    Code: string
+    ShortLabel: string
+    NativeName: string
+    SpeechLang: string
+    IsRtl: bool
+}
+
+/// <summary>
+/// Lightweight, zero-bloat localization service with a single English Master catalog.
+/// English reads directly from <c>masterStrings</c> (zero fetch); other locales lazy-load from <c>wwwroot/i18n/&lt;code&gt;.json</c>.
+/// </summary>
+module I18n =
+    let primaryLocales : LocaleInfo list = [
+        { Code = "en"; ShortLabel = "EN"; NativeName = "English";    SpeechLang = "en-US"; IsRtl = false }
+        { Code = "es"; ShortLabel = "ES"; NativeName = "Español";    SpeechLang = "es-ES"; IsRtl = false }
+        { Code = "fr"; ShortLabel = "FR"; NativeName = "Français";   SpeechLang = "fr-FR"; IsRtl = false }
+        { Code = "de"; ShortLabel = "DE"; NativeName = "Deutsch";    SpeechLang = "de-DE"; IsRtl = false }
+        { Code = "hi"; ShortLabel = "HI"; NativeName = "हिन्दी";      SpeechLang = "hi-IN"; IsRtl = false }
+        { Code = "kn"; ShortLabel = "KN"; NativeName = "ಕನ್ನಡ";      SpeechLang = "kn-IN"; IsRtl = false }
+        { Code = "ta"; ShortLabel = "TA"; NativeName = "தமிழ்";      SpeechLang = "ta-IN"; IsRtl = false }
+        { Code = "te"; ShortLabel = "TE"; NativeName = "తెలుగు";     SpeechLang = "te-IN"; IsRtl = false }
+        { Code = "ml"; ShortLabel = "ML"; NativeName = "മലയാളം";    SpeechLang = "ml-IN"; IsRtl = false }
+    ]
+
+    let extraLocales : LocaleInfo list = [
+        { Code = "pt"; ShortLabel = "PT"; NativeName = "Português";  SpeechLang = "pt-PT"; IsRtl = false }
+        { Code = "it"; ShortLabel = "IT"; NativeName = "Italiano";   SpeechLang = "it-IT"; IsRtl = false }
+        { Code = "zh"; ShortLabel = "ZH"; NativeName = "中文";        SpeechLang = "zh-CN"; IsRtl = false }
+        { Code = "ja"; ShortLabel = "JA"; NativeName = "日本語";      SpeechLang = "ja-JP"; IsRtl = false }
+        { Code = "ko"; ShortLabel = "KO"; NativeName = "한국어";      SpeechLang = "ko-KR"; IsRtl = false }
+        { Code = "ar"; ShortLabel = "AR"; NativeName = "العربية";    SpeechLang = "ar-SA"; IsRtl = true }
+    ]
+
+    let supportedLocales : LocaleInfo list = primaryLocales @ extraLocales
+
+    /// Typed key constants grouped by UI area.
+    module K =
+        module Meta =
+            let WeaveName = "meta.weaveName"
+            let WovenBy = "meta.wovenBy"
+            let LangTitle = "meta.langTitle"
+            let LoadMoreLangs = "meta.loadMoreLangs"
+        module Footer =
+            let ReleasedUnder = "footer.releasedUnder"
+            let MitLicense = "footer.mitLicense"
+            let AboutHywe = "footer.aboutHywe"
+        module Tab =
+            let Program = "tab.program"
+            let Boundary = "tab.boundary"
+            let BoundaryBound = "tab.boundaryBound"
+            let BoundaryUnbound = "tab.boundaryUnbound"
+            let Layout = "tab.layout"
+            let Analyze = "tab.analyze"
+            let ThreeD = "tab.3d"
+            let Batch = "tab.batch"
+            let Teach = "tab.teach"
+            let Report = "tab.report"
+        module Levels =
+            let Label = "levels.label"
+        module Prop =
+            let Child = "prop.child"
+            let Delete = "prop.delete"
+            let DeleteNest = "prop.deleteNest"
+            let Elevate = "prop.elevate"
+            let Nest = "prop.nest"
+            let AddChildTitle = "prop.addChildTitle"
+            let ElevateTitle = "prop.elevateTitle"
+            let NestTitle = "prop.nestTitle"
+        module Action =
+            let Delete = "action.delete"
+            let Elevate = "action.elevate"
+            let Nest = "action.nest"
+        module Hyweave =
+            let Stop = "hyweave.stop"
+            let Altered = "hyweave.altered"
+            let Regenerate = "hyweave.regenerate"
+        module Describe =
+            let Placeholder = "describe.placeholder"
+            let Generate = "describe.generate"
+            let Generating = "describe.generating"
+            let VoiceTitle = "describe.voiceTitle"
+        module Batch =
+            let RankBtn = "batch.rankBtn"
+            let SortLabel = "batch.sortLabel"
+            let SortSequence = "batch.sortSequence"
+            let SortBestScore = "batch.sortBestScore"
+            let Generating = "batch.generating"
+        module Boundary =
+            let Width = "boundary.width"
+            let Height = "boundary.height"
+            let Scale = "boundary.scale"
+            let Site = "boundary.site"
+            let Count = "boundary.count"
+            let Base = "boundary.base"
+            let Courts = "boundary.courts"
+            let None = "boundary.none"
+            let Boundary = "boundary.boundary"
+            let Relative = "boundary.relative"
+            let Absolute = "boundary.absolute"
+            let Map = "boundary.map"
+            let Off = "boundary.off"
+            let Auto = "boundary.auto"
+            let Undo = "boundary.undo"
+            let Redo = "boundary.redo"
+            let Guide = "boundary.guide"
+            let Reset = "boundary.reset"
+            let Lock = "boundary.lock"
+            let Locked = "boundary.locked"
+            let Close = "boundary.close"
+            let MapWidthFmt = "boundary.mapWidthFmt"
+        module Analyze =
+            let AdjMatrix = "analyze.adjMatrix"
+            let AreaMetrics = "analyze.areaMetrics"
+            let Envelope = "analyze.envelope"
+            let SpaceSyntax = "analyze.spaceSyntax"
+            let Index = "analyze.index"
+            let Label = "analyze.label"
+            let Required = "analyze.required"
+            let Achieved = "analyze.achieved"
+            let Proportion = "analyze.proportion"
+            let Total = "analyze.total"
+            let Open = "analyze.open"
+            let Solar = "analyze.solar"
+            let TotalOpen = "analyze.totalOpen"
+            let Depth = "analyze.depth"
+            let Deg = "analyze.deg"
+            let Integ = "analyze.integ"
+            let Ctrl = "analyze.ctrl"
+            let Btw = "analyze.btw"
+            let MeanMax = "analyze.meanMax"
+            let CsvTitle = "analyze.csvTitle"
+            let DownloadCsv = "analyze.downloadCsv"
+            let KpiCompact = "analyze.kpiCompact"
+            let KpiExposed = "analyze.kpiExposed"
+            let KpiHierarchy = "analyze.kpiHierarchy"
+            let KpiAdjDelta = "analyze.kpiAdjDelta"
+            let KpiAreaDelta = "analyze.kpiAreaDelta"
+            let KpiSyntax = "analyze.kpiSyntax"
+            let PropUnplaced = "analyze.propUnplaced"
+            let PropCompact = "analyze.propCompact"
+            let PropProportionate = "analyze.propProportionate"
+            let PropElongated = "analyze.propElongated"
+            let CompCompact = "analyze.compCompact"
+            let CompBalanced = "analyze.compBalanced"
+            let CompSprawled = "analyze.compSprawled"
+            let OrientInternal = "analyze.orientInternal"
+            let OrientExterior = "analyze.orientExterior"
+            let OrientNorth = "analyze.orientNorth"
+            let OrientEastWest = "analyze.orientEastWest"
+            let OrientSouth = "analyze.orientSouth"
+            let ExposedDescFmt = "analyze.exposedDescFmt"
+            let TiersFmt = "analyze.tiersFmt"
+            let Units = "analyze.units"
+            let IntShort = "analyze.intShort"
+            let SyntaxHubFmt = "analyze.syntaxHubFmt"
+            let SyntaxMeanFmt = "analyze.syntaxMeanFmt"
+            let CiSubFmt = "analyze.ciSubFmt"
+            let HierarchySub = "analyze.hierarchySub"
+            let AdjSubFmt = "analyze.adjSubFmt"
+            let AreaSubFmt = "analyze.areaSubFmt"
+        module Report =
+            let Title = "report.title"
+            let Subtitle = "report.subtitle"
+            let CoverPage = "report.coverPage"
+            let CoverLocked = "report.coverLocked"
+            let CoverUnlocked = "report.coverUnlocked"
+            let FlowChart = "report.flowChart"
+            let BatchGrid = "report.batchGrid"
+            let Variations = "report.variations"
+            let FilterShow = "report.filterShow"
+            let FilterHide = "report.filterHide"
+            let SortSeq = "report.sortSeq"
+            let SortRank = "report.sortRank"
+            let Generate = "report.generate"
+            let Generating = "report.generating"
+            let Compiling = "report.compiling"
+            let ReadyFmt = "report.readyFmt"
+            let MissingFmt = "report.missingFmt"
+            let MissingAuthor = "report.missingAuthor"
+            let MissingName3 = "report.missingName3"
+            let MissingNameCountFmt = "report.missingNameCountFmt"
+            let MissingNameChars = "report.missingNameChars"
+        module Teach =
+            let DescPlaceholder = "teach.descPlaceholder"
+            let HynteractNote = "teach.hynteractNote"
+            let Title = "teach.title"
+            let Intro = "teach.intro"
+            let Level = "teach.level"
+            let Levels = "teach.levels"
+            let Node = "teach.node"
+            let Nodes = "teach.nodes"
+            let Typology = "teach.typology"
+            let Scale = "teach.scale"
+            let Flow = "teach.flow"
+            let Ambience = "teach.ambience"
+            let Stage = "teach.stage"
+            let Thumbnail = "teach.thumbnail"
+            let ThumbnailHint = "teach.thumbnailHint"
+            let Commit = "teach.commit"
+            let Committing = "teach.committing"
+            let OptOther = "teach.opt.Other"
+            let NarrativeTitle = "teach.narrativeTitle"
+            let CustomHint = "teach.customHint"
+            let UrlWarning = "teach.urlWarning"
+            let ReadyHint = "teach.readyHint"
+            let ReadyHintEmpty = "teach.readyHintEmpty"
+            let StatsAllFmt = "teach.statsAllFmt"
+            let StatsPartialFmt = "teach.statsPartialFmt"
+            let MissingTypology = "teach.missingTypology"
+            let SubmitSuccess = "teach.submitSuccess"
+        module Drawer =
+            let Presets = "drawer.presets"
+            let Save = "drawer.save"
+            let Load = "drawer.load"
+            let Share = "drawer.share"
+            let Copied = "drawer.copied"
+            let Reset = "drawer.reset"
+            let PresetSimple = "drawer.presetSimple"
+            let PresetBranch = "drawer.presetBranch"
+            let PresetStack = "drawer.presetStack"
+            let PresetNest = "drawer.presetNest"
+            let Harvest = "drawer.harvest"
+            let Gallery = "drawer.gallery"
+            let WaggleExchange = "drawer.waggleExchange"
+            let CoordsWindow = "drawer.coordsWindow"
+            let CoordsDesc = "drawer.coordsDesc"
+            let HarvestEmpty = "drawer.harvestEmpty"
+            let NoExports = "drawer.noExports"
+        module Node =
+            let ChildBadge = "node.childBadge"
+            let RootBadge = "node.rootBadge"
+            let LabelField = "node.labelField"
+            let AreaField = "node.areaField"
+        module ThreeD =
+            let AllLevels = "threed.allLevels"
+            let FocusFmt = "threed.focusFmt"
+        module Common =
+            let All = "common.all"
+            let None = "common.none"
+            let Cancel = "common.cancel"
+            let Close = "common.close"
+            let Boundary = "common.boundary"
+            let Hierarchy = "common.hierarchy"
+            let BaseUnavailable = "common.baseUnavailable"
+            let GeneratingSyntax = "common.generatingSyntax"
+            let Install = "common.install"
+            let Dismiss = "common.dismiss"
+            let Featured = "common.featured"
+            let LoadArrow = "common.loadArrow"
+            let GalleryLoading = "common.galleryLoading"
+            let GallerySyncing = "common.gallerySyncing"
+            let GalleryNoMatch = "common.galleryNoMatch"
+        module Tutorial =
+            let Skip = "tutorial.skip"
+            let Pause = "tutorial.pause"
+            let Auto = "tutorial.auto"
+            let Back = "tutorial.back"
+            let StartDesigning = "tutorial.startDesigning"
+            let Next = "tutorial.next"
+        module Gallery =
+            let ByFmt = "gallery.byFmt"
+            let Anonymous = "gallery.anonymous"
+            let Untitled = "gallery.untitled"
+            let JustNow = "gallery.justNow"
+            let MinAgoFmt = "gallery.minAgoFmt"
+            let HourAgoFmt = "gallery.hourAgoFmt"
+            let DayAgoFmt = "gallery.dayAgoFmt"
+
+    /// Canonical English master catalog (single source of truth for keys & placeholders).
+    let masterStrings : Map<string, string> = Map [
+        K.Meta.WeaveName, "Weave name..."
+        K.Meta.WovenBy, "Woven by..."
+        K.Meta.LangTitle, "Interface & voice language"
+        K.Meta.LoadMoreLangs, "+ Load more languages..."
+        K.Footer.ReleasedUnder, " · Released under the "
+        K.Footer.MitLicense, "MIT License"
+        K.Footer.AboutHywe, "About HYWE"
+        K.Tab.Program, "Program"
+        K.Tab.Boundary, "Boundary"
+        K.Tab.BoundaryBound, "Boundary (Bound)"
+        K.Tab.BoundaryUnbound, "Boundary (Unbound)"
+        K.Tab.Layout, "Layout"
+        K.Tab.Analyze, "Analyze"
+        K.Tab.ThreeD, "3D"
+        K.Tab.Batch, "Batch"
+        K.Tab.Teach, "Teach"
+        K.Tab.Report, "Report"
+        K.Levels.Label, "LEVELS:"
+        K.Prop.Child, "Child"
+        K.Prop.Delete, "Delete"
+        K.Prop.DeleteNest, "Delete Nest"
+        K.Prop.Elevate, "Elevate"
+        K.Prop.Nest, "Nest"
+        K.Prop.AddChildTitle, "Add Child"
+        K.Prop.ElevateTitle, "Elevate Node"
+        K.Prop.NestTitle, "Nest Node"
+        K.Action.Delete, "DELETE"
+        K.Action.Elevate, "ELEVATE"
+        K.Action.Nest, "NEST"
+        K.Hyweave.Stop, " S T O P "
+        K.Hyweave.Altered, "input altered"
+        K.Hyweave.Regenerate, "to regenerate"
+        K.Describe.Placeholder, "Describe your layout (vague or detailed)... e.g., 'Cozy 2-bedroom house with a central courtyard' or 'L0: Living 20 leading to Kitchen 12 and Entry 8'"
+        K.Describe.Generate, "G E N E R A T E"
+        K.Describe.Generating, "G E N E R A T I N G . . ."
+        K.Describe.VoiceTitle, "Dictate layout description"
+        K.Batch.RankBtn, "Rank Configurations"
+        K.Batch.SortLabel, "Sort:"
+        K.Batch.SortSequence, "Sequence"
+        K.Batch.SortBestScore, "Best Score"
+        K.Batch.Generating, "Generating Configurations"
+        K.Boundary.Width, "Width:"
+        K.Boundary.Height, "Height:"
+        K.Boundary.Scale, "Scale:"
+        K.Boundary.Site, "Site:"
+        K.Boundary.Count, "Count:"
+        K.Boundary.Base, "Base:"
+        K.Boundary.Courts, "Courts:"
+        K.Boundary.None, "None"
+        K.Boundary.Boundary, "Boundary"
+        K.Boundary.Relative, "Relative"
+        K.Boundary.Absolute, "Absolute"
+        K.Boundary.Map, "Map"
+        K.Boundary.Off, "Off"
+        K.Boundary.Auto, "Auto"
+        K.Boundary.Undo, "Undo"
+        K.Boundary.Redo, "Redo"
+        K.Boundary.Guide, "Boundary Guide"
+        K.Boundary.Reset, "Reset Boundary"
+        K.Boundary.Lock, "Lock"
+        K.Boundary.Locked, "Locked"
+        K.Boundary.Close, "Close"
+        K.Boundary.MapWidthFmt, "Map Width: {0} meters"
+        K.Analyze.AdjMatrix, "ADJACENCY MATRIX"
+        K.Analyze.AreaMetrics, "AREA METRICS"
+        K.Analyze.Envelope, "ENVELOPE ANALYSIS"
+        K.Analyze.SpaceSyntax, "SPACE SYNTAX"
+        K.Analyze.Index, "Index"
+        K.Analyze.Label, "Label"
+        K.Analyze.Required, "Required"
+        K.Analyze.Achieved, "Achieved"
+        K.Analyze.Proportion, "Proportion"
+        K.Analyze.Total, "Total"
+        K.Analyze.Open, "Open"
+        K.Analyze.Solar, "Solar"
+        K.Analyze.TotalOpen, "Total Open"
+        K.Analyze.Depth, "Depth"
+        K.Analyze.Deg, "Deg"
+        K.Analyze.Integ, "Integ"
+        K.Analyze.Ctrl, "Ctrl"
+        K.Analyze.Btw, "Btw"
+        K.Analyze.MeanMax, "Mean / Max"
+        K.Analyze.CsvTitle, "HEXEL COORDINATES (CSV)"
+        K.Analyze.DownloadCsv, "Download CSV"
+        K.Analyze.KpiCompact, "Plan Compactness (I_comp)"
+        K.Analyze.KpiExposed, "Exterior Access (E_ext)"
+        K.Analyze.KpiHierarchy, "Circulation Hierarchy"
+        K.Analyze.KpiAdjDelta, "Adjacency Delta (ΔJ)"
+        K.Analyze.KpiAreaDelta, "Total Area Deviation (ΔA)"
+        K.Analyze.KpiSyntax, "Space Syntax (Graph)"
+        K.Analyze.PropUnplaced, "Unplaced"
+        K.Analyze.PropCompact, "Compact"
+        K.Analyze.PropProportionate, "Proportionate"
+        K.Analyze.PropElongated, "Elongated"
+        K.Analyze.CompCompact, "Compact"
+        K.Analyze.CompBalanced, "Balanced"
+        K.Analyze.CompSprawled, "Sprawled"
+        K.Analyze.OrientInternal, "Internal"
+        K.Analyze.OrientExterior, "Exterior"
+        K.Analyze.OrientNorth, "North"
+        K.Analyze.OrientEastWest, "East / West"
+        K.Analyze.OrientSouth, "South"
+        K.Analyze.ExposedDescFmt, "{0} of {1} spaces with perimeter contact"
+        K.Analyze.TiersFmt, "{0} Tiers"
+        K.Analyze.Units, "units"
+        K.Analyze.IntShort, "Int"
+        K.Analyze.SyntaxHubFmt, "Max depth {0} steps • Hub: {1} ({2:F2})"
+        K.Analyze.SyntaxMeanFmt, "Max depth {0} steps • Mean depth {1:F1}"
+        K.Analyze.CiSubFmt, "CI: {0:F3} • Envelope efficiency"
+        K.Analyze.HierarchySub, "Spatial depth from arrival to private core"
+        K.Analyze.AdjSubFmt, "{0} shared / {1} total graph edges"
+        K.Analyze.AreaSubFmt, "Achieved {0:F0} vs required {1:F0}"
+        K.Report.Title, "Report Generation"
+        K.Report.Subtitle, "Consolidates all generated configurations in a single compilation."
+        K.Report.CoverPage, "Cover Page"
+        K.Report.CoverLocked, "(3D view locked: will be included in cover page)"
+        K.Report.CoverUnlocked, "Please lock 3D view for inclusion in cover page"
+        K.Report.FlowChart, "Flow Chart"
+        K.Report.BatchGrid, "Batch Overview (Grid)"
+        K.Report.Variations, "Individual Variations"
+        K.Report.FilterShow, "Filter variations"
+        K.Report.FilterHide, "Hide filters"
+        K.Report.SortSeq, "Sort: Seq"
+        K.Report.SortRank, "Sort: Rank"
+        K.Report.Generate, "Generate Report (PDF)"
+        K.Report.Generating, "Generating..."
+        K.Report.Compiling, "Processing layouts and compiling report..."
+        K.Report.ReadyFmt, "Report ready — {0} pages"
+        K.Report.MissingFmt, "Missing: {0}"
+        K.Report.MissingAuthor, "Woven by"
+        K.Report.MissingName3, "Weave name (min 3 words)"
+        K.Report.MissingNameCountFmt, "Weave name (min 3 words, currently {0})"
+        K.Report.MissingNameChars, "Weave name (min 8 characters)"
+        K.Teach.DescPlaceholder, "Describe your design nuances, circulation logic, or spatial atmosphere in your own words (or use voice capture to dictate)..."
+        K.Teach.HynteractNote, "Note: Non-English submissions are translated to English (with original description and language preserved for review)."
+        K.Teach.Title, "Teach HYWE"
+        K.Teach.Intro, "Contribute an architectural exploration to the HYWE Spatial Dataset. Each contribution records design intent alongside its structured relational representation and deterministic spatial configurations."
+        K.Teach.Level, "Level"
+        K.Teach.Levels, "Levels"
+        K.Teach.Node, "Node"
+        K.Teach.Nodes, "Nodes"
+        K.Teach.Typology, "Typology*"
+        K.Teach.Scale, "Scale"
+        K.Teach.Flow, "Flow"
+        K.Teach.Ambience, "Ambience"
+        K.Teach.Stage, "Stage"
+        K.Teach.Thumbnail, "Thumbnail"
+        K.Teach.ThumbnailHint, "Matches 60×60 gallery card"
+        K.Teach.Commit, "Commit to Dataset"
+        K.Teach.Committing, "Committing..."
+        "teach.opt.Residential", "Residential"
+        "teach.opt.Commercial", "Commercial"
+        "teach.opt.Institutional", "Institutional"
+        "teach.opt.Layout", "Layout"
+        "teach.opt.Building", "Building"
+        "teach.opt.Masterplan", "Masterplan"
+        "teach.opt.Sequential", "Sequential"
+        "teach.opt.Radial", "Radial"
+        "teach.opt.Hierarchical", "Hierarchical"
+        "teach.opt.Organic", "Organic"
+        "teach.opt.Structured", "Structured"
+        "teach.opt.Intimate", "Intimate"
+        "teach.opt.Ideation", "Ideation"
+        "teach.opt.Zoning", "Zoning"
+        "teach.opt.Massing", "Massing"
+        K.Teach.OptOther, "Other..."
+        K.Teach.NarrativeTitle, "Architectural Intent & Spatial Narrative"
+        K.Teach.CustomHint, "Leave blank to record as N/A, or enter your custom classification."
+        K.Teach.UrlWarning, "⚠ External URLs and links are prohibited in dataset submissions."
+        K.Teach.ReadyHint, "Ready to commit. Your spatial narrative will be paired with the structural breakdown."
+        K.Teach.ReadyHintEmpty, "Ready to commit. Sharing your spatial insights above greatly enriches the dataset."
+        K.Teach.StatsAllFmt, "⚡ All {0} spatial configurations explored & ready (24 variations × {1} {2})"
+        K.Teach.StatsPartialFmt, "⚙ {0}/{1} spatial configurations explored (24 variations × {2} {3}), remaining will compute on commit"
+        K.Teach.MissingTypology, "Typology"
+        K.Teach.SubmitSuccess, "✓ Spatial intent successfully submitted for review."
+        K.Drawer.Presets, "Presets"
+        K.Drawer.Save, "Save"
+        K.Drawer.Load, "Load"
+        K.Drawer.Share, "Share"
+        K.Drawer.Copied, "Copied"
+        K.Drawer.Reset, "Reset"
+        K.Drawer.PresetSimple, "Simple"
+        K.Drawer.PresetBranch, "Branch"
+        K.Drawer.PresetStack, "Stack"
+        K.Drawer.PresetNest, "Nest"
+        K.Drawer.Harvest, "Harvest"
+        K.Drawer.Gallery, "Gallery"
+        K.Drawer.WaggleExchange, "Waggle Exchange"
+        K.Drawer.CoordsWindow, "Coordinates Inspector Window"
+        K.Drawer.CoordsDesc, "Open or close the on-screen live coordinate inspector."
+        K.Drawer.HarvestEmpty, "Lock map in boundary editor or generate layout to harvest site and terrain data."
+        K.Drawer.NoExports, "No exportable outputs on the current screen. Switch to Tree, Layout, 3D, Variations, or Analysis to export drawings and datasets."
+        K.Node.ChildBadge, "↳ child"
+        K.Node.RootBadge, "ROOT"
+        K.Node.LabelField, "Label"
+        K.Node.AreaField, "Area"
+        K.ThreeD.AllLevels, "All Levels"
+        K.ThreeD.FocusFmt, "L{0} Focus"
+        K.Common.All, "All"
+        K.Common.None, "None"
+        K.Common.Cancel, "Cancel"
+        K.Common.Close, "Close"
+        K.Common.Boundary, "BOUNDARY"
+        K.Common.Hierarchy, "HIERARCHY"
+        K.Common.BaseUnavailable, "Base Unavailable"
+        K.Common.GeneratingSyntax, "Generating layout syntax..."
+        K.Common.Install, "INSTALL"
+        K.Common.Dismiss, "DISMISS"
+        K.Common.Featured, "Featured"
+        K.Common.LoadArrow, "LOAD ↵"
+        K.Common.GalleryLoading, "Loading latest HYWE configurations..."
+        K.Common.GallerySyncing, "Gallery is syncing... Please check back in a few minutes."
+        K.Common.GalleryNoMatch, "No configurations match your search."
+        K.Tutorial.Skip, "Skip"
+        K.Tutorial.Pause, " Pause"
+        K.Tutorial.Auto, " Auto"
+        K.Tutorial.Back, " Back"
+        K.Tutorial.StartDesigning, "Start designing "
+        K.Tutorial.Next, "Next "
+        K.Gallery.ByFmt, "by {0}"
+        K.Gallery.Anonymous, "Anonymous"
+        K.Gallery.Untitled, "Untitled Exploration"
+        K.Gallery.JustNow, " • just now"
+        K.Gallery.MinAgoFmt, " • {0}m ago"
+        K.Gallery.HourAgoFmt, " • {0}h ago"
+        K.Gallery.DayAgoFmt, " • {0}d ago"
+    ]
+
+    let mutable private activeLang = "en"
+    let mutable private activeStrings : Map<string, string> = Map.empty
+    let mutable private cache : Map<string, Map<string, string>> = Map.empty
+
+    let currentLang () = activeLang
+
+    let getLocaleInfo (code: string) =
+        supportedLocales
+        |> List.tryFind (fun l -> String.Equals(l.Code, code, StringComparison.OrdinalIgnoreCase))
+        |> Option.defaultWith (fun () ->
+            let norm = if String.IsNullOrWhiteSpace code then "en" else code.Trim().ToLowerInvariant()
+            { Code = norm; ShortLabel = norm.ToUpperInvariant(); NativeName = norm; SpeechLang = norm; IsRtl = false })
+
+    let private languageAliases : Map<string, LocaleInfo> = Map [
+        "marathi",    { Code = "mr"; ShortLabel = "MR"; NativeName = "मराठी";     SpeechLang = "mr-IN"; IsRtl = false }
+        "bengali",    { Code = "bn"; ShortLabel = "BN"; NativeName = "বাংলা";     SpeechLang = "bn-IN"; IsRtl = false }
+        "gujarati",   { Code = "gu"; ShortLabel = "GU"; NativeName = "ગુજરાતી";   SpeechLang = "gu-IN"; IsRtl = false }
+        "punjabi",    { Code = "pa"; ShortLabel = "PA"; NativeName = "ਪੰਜਾਬੀ";    SpeechLang = "pa-IN"; IsRtl = false }
+        "urdu",       { Code = "ur"; ShortLabel = "UR"; NativeName = "اردو";      SpeechLang = "ur-PK"; IsRtl = true }
+        "dutch",      { Code = "nl"; ShortLabel = "NL"; NativeName = "Nederlands"; SpeechLang = "nl-NL"; IsRtl = false }
+        "polish",     { Code = "pl"; ShortLabel = "PL"; NativeName = "Polski";     SpeechLang = "pl-PL"; IsRtl = false }
+        "turkish",    { Code = "tr"; ShortLabel = "TR"; NativeName = "Türkçe";     SpeechLang = "tr-TR"; IsRtl = false }
+        "russian",    { Code = "ru"; ShortLabel = "RU"; NativeName = "Русский";    SpeechLang = "ru-RU"; IsRtl = false }
+        "vietnamese", { Code = "vi"; ShortLabel = "VI"; NativeName = "Tiếng Việt"; SpeechLang = "vi-VN"; IsRtl = false }
+        "thai",       { Code = "th"; ShortLabel = "TH"; NativeName = "ไทย";        SpeechLang = "th-TH"; IsRtl = false }
+        "indonesian", { Code = "id"; ShortLabel = "ID"; NativeName = "Indonesia";  SpeechLang = "id-ID"; IsRtl = false }
+        "portuguese", { Code = "pt"; ShortLabel = "PT"; NativeName = "Português";  SpeechLang = "pt-PT"; IsRtl = false }
+        "italian",    { Code = "it"; ShortLabel = "IT"; NativeName = "Italiano";   SpeechLang = "it-IT"; IsRtl = false }
+        "chinese",    { Code = "zh"; ShortLabel = "ZH"; NativeName = "中文";        SpeechLang = "zh-CN"; IsRtl = false }
+        "japanese",   { Code = "ja"; ShortLabel = "JA"; NativeName = "日本語";      SpeechLang = "ja-JP"; IsRtl = false }
+        "korean",     { Code = "ko"; ShortLabel = "KO"; NativeName = "한국어";      SpeechLang = "ko-KR"; IsRtl = false }
+        "arabic",     { Code = "ar"; ShortLabel = "AR"; NativeName = "العربية";    SpeechLang = "ar-SA"; IsRtl = true }
+        "spanish",    { Code = "es"; ShortLabel = "ES"; NativeName = "Español";    SpeechLang = "es-ES"; IsRtl = false }
+        "french",     { Code = "fr"; ShortLabel = "FR"; NativeName = "Français";   SpeechLang = "fr-FR"; IsRtl = false }
+        "german",     { Code = "de"; ShortLabel = "DE"; NativeName = "Deutsch";    SpeechLang = "de-DE"; IsRtl = false }
+        "hindi",      { Code = "hi"; ShortLabel = "HI"; NativeName = "हिन्दी";      SpeechLang = "hi-IN"; IsRtl = false }
+        "kannada",    { Code = "kn"; ShortLabel = "KN"; NativeName = "ಕನ್ನಡ";      SpeechLang = "kn-IN"; IsRtl = false }
+        "tamil",      { Code = "ta"; ShortLabel = "TA"; NativeName = "தமிழ்";      SpeechLang = "ta-IN"; IsRtl = false }
+        "telugu",     { Code = "te"; ShortLabel = "TE"; NativeName = "తెలుగు";     SpeechLang = "te-IN"; IsRtl = false }
+        "malayalam",  { Code = "ml"; ShortLabel = "ML"; NativeName = "മലയാളം";    SpeechLang = "ml-IN"; IsRtl = false }
+    ]
+
+    /// Resolves any user-entered language name or BCP-47 code into a LocaleInfo.
+    let resolveLanguageInput (raw: string) : LocaleInfo option =
+        let clean = if String.IsNullOrWhiteSpace raw then "" else raw.Trim()
+        if clean = "" then None
+        else
+            let lower = clean.ToLowerInvariant()
+            match supportedLocales |> List.tryFind (fun l -> l.Code = lower || l.NativeName.ToLowerInvariant() = lower) with
+            | Some found -> Some found
+            | None ->
+                match languageAliases |> Map.tryFind lower with
+                | Some aliased -> Some aliased
+                | None ->
+                    let code = lower.Split([| ' '; '_' |], StringSplitOptions.RemoveEmptyEntries).[0]
+                    let shortLbl = (if code.Length > 4 then code.Substring(0, 4) else code).ToUpperInvariant()
+                    Some { Code = code; ShortLabel = shortLbl; NativeName = clean; SpeechLang = code; IsRtl = (code = "ar" || code = "ur" || code = "he" || code = "fa") }
+
+    let speechLocale (code: string) =
+        (getLocaleInfo code).SpeechLang
+
+    let setActive (code: string) (strings: Map<string, string>) =
+        activeLang <- if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
+        activeStrings <- strings
+
+    /// Looks up a key from the active locale, falling back to the English Master catalog.
+    let t (key: string) : string =
+        if activeLang <> "en" && not activeStrings.IsEmpty then
+            match activeStrings |> Map.tryFind key with
+            | Some v -> v
+            | None -> masterStrings |> Map.tryFind key |> Option.defaultValue key
+        else
+            masterStrings |> Map.tryFind key |> Option.defaultValue key
+
+    /// Formats a localized template key with positional {0}, {1}, ... placeholders.
+    let fmt (key: string) (args: obj[]) : string =
+        String.Format(t key, args)
+
+    /// Legacy/custom fallback helper.
+    let tr (key: string) (fallback: string) : string =
+        if activeLang = "en" || activeStrings.IsEmpty then fallback
+        else activeStrings |> Map.tryFind key |> Option.defaultValue fallback
+
+    /// Checks whether a string contains non-ASCII characters (used to detect non-English labels/prompts).
+    let containsNonAscii (s: string) =
+        not (String.IsNullOrEmpty s) && s |> Seq.exists (fun c -> int c > 127)
+
+    /// Checks whether a string contains any ASCII Latin letters (A-Z, a-z).
+    let containsAsciiLetter (s: string) =
+        not (String.IsNullOrEmpty s) && s |> Seq.exists (fun c -> (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))
+
+    let private escapeJson (s: string) =
+        let sb = System.Text.StringBuilder(s.Length + 8)
+        for c in s do
+            match c with
+            | '"' -> sb.Append("\\\"") |> ignore
+            | '\\' -> sb.Append("\\\\") |> ignore
+            | '\n' -> sb.Append("\\n") |> ignore
+            | '\r' -> sb.Append("\\r") |> ignore
+            | '\t' -> sb.Append("\\t") |> ignore
+            | _ -> sb.Append(c) |> ignore
+        sb.ToString()
+
+    let private masterJsonAndHash () =
+        let sb = System.Text.StringBuilder(8192)
+        sb.Append('{') |> ignore
+        let mutable first = true
+        let mutable h = 2166136261u
+        for KeyValue (k, v) in masterStrings do
+            if not first then sb.Append(',') |> ignore
+            first <- false
+            sb.Append('"').Append(escapeJson k).Append("\":\"").Append(escapeJson v).Append('"') |> ignore
+            for c in k do h <- (h ^^^ uint32 c) * 16777619u
+            for c in v do h <- (h ^^^ uint32 c) * 16777619u
+        sb.Append('}') |> ignore
+        sb.ToString(), sprintf "%08x" h
+
+    /// Translates the English Master catalog on demand via browser built-in Translator/LanguageModel (cached in localStorage).
+    let loadLocaleAsync (js: IJSRuntime) (code: string) : Async<Map<string, string>> =
+        async {
+            let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
+            if norm = "en" then
+                return Map.empty
+            else
+                match cache |> Map.tryFind norm with
+                | Some cached -> return cached
+                | None ->
+                    try
+                        let masterJson, masterHash = masterJsonAndHash ()
+                        let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=13").AsTask() |> Async.AwaitTask
+                        let! json =
+                            async {
+                                try
+                                    return!
+                                        modRef.InvokeAsync<string>(
+                                            "translateMasterUiCatalog",
+                                            norm,
+                                            masterJson,
+                                            masterHash
+                                        ).AsTask() |> Async.AwaitTask
+                                finally
+                                    try modRef.DisposeAsync().AsTask() |> ignore with _ -> ()
+                            }
+                        if String.IsNullOrWhiteSpace json then
+                            return Map.empty
+                        else
+                            use doc = JsonDocument.Parse(json)
+                            let parsed =
+                                doc.RootElement.EnumerateObject()
+                                |> Seq.choose (fun prop ->
+                                    if prop.Value.ValueKind = JsonValueKind.String then
+                                        Some (prop.Name, prop.Value.GetString())
+                                    else None)
+                                |> Map.ofSeq
+                            if not parsed.IsEmpty then
+                                cache <- cache |> Map.add norm parsed
+                            return parsed
+                    with ex ->
+                        try do! js.InvokeVoidAsync("console.error", $"i18n load error ({norm}): {ex.Message}").AsTask() |> Async.AwaitTask with _ -> ()
+                        return Map.empty
+        }
+
+    let private serializeStringMap (items: Map<string, string>) =
+        let sb = System.Text.StringBuilder(512)
+        sb.Append('{') |> ignore
+        let mutable first = true
+        for KeyValue (k, v) in items do
+            if not first then sb.Append(',') |> ignore
+            first <- false
+            sb.Append('"').Append(escapeJson k).Append("\":\"").Append(escapeJson v).Append('"') |> ignore
+        sb.Append('}') |> ignore
+        sb.ToString()
+
+    /// Validates a resolved language code in the browser (Intl.DisplayNames + Translator.availability).
+    let validateLanguageAsync (js: IJSRuntime) (loc: LocaleInfo) : Async<Result<LocaleInfo, string>> =
+        async {
+            try
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=13").AsTask() |> Async.AwaitTask
+                try
+                    let! res = modRef.InvokeAsync<System.Text.Json.JsonElement>("validateLanguageCode", loc.Code).AsTask() |> Async.AwaitTask
+                    if res.GetProperty("ok").GetBoolean() then
+                        let code = res.GetProperty("code").GetString()
+                        let finalLoc =
+                            if String.Equals(loc.Code, code, StringComparison.OrdinalIgnoreCase) then loc
+                            else { loc with Code = code; ShortLabel = code.ToUpperInvariant() }
+                        return Ok finalLoc
+                    else
+                        let err = res.GetProperty("error").GetString()
+                        return Error (if String.IsNullOrWhiteSpace err then "Invalid language." else err)
+                finally
+                    try modRef.DisposeAsync().AsTask() |> ignore with _ -> ()
+            with _ ->
+                return Error "Could not validate language in this browser."
+        }
+
+    /// Returns candidate extra languages supported by the current browser's Translator API.
+    let getLanguagePromptsAsync (js: IJSRuntime) : Async<LocaleInfo list> =
+        async {
+            try
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=13").AsTask() |> Async.AwaitTask
+                try
+                    let! arr = modRef.InvokeAsync<System.Text.Json.JsonElement>("getAvailableLanguagePrompts").AsTask() |> Async.AwaitTask
+                    return
+                        arr.EnumerateArray()
+                        |> Seq.choose (fun el ->
+                            let code = el.GetProperty("code").GetString()
+                            let name = el.GetProperty("name").GetString()
+                            if String.IsNullOrWhiteSpace code then None
+                            else resolveLanguageInput code |> Option.map (fun l -> if l.NativeName = l.Code then { l with NativeName = name } else l))
+                        |> Seq.toList
+                finally
+                    try modRef.DisposeAsync().AsTask() |> ignore with _ -> ()
+            with _ ->
+                return []
+        }
+
+    /// Checks whether the current browser supports client-side translation (or a worker is configured).
+    let isTranslationSupportedAsync (js: IJSRuntime) : Async<bool> =
+        async {
+            try
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=13").AsTask() |> Async.AwaitTask
+                try
+                    return! modRef.InvokeAsync<bool>("isTranslationSupported").AsTask() |> Async.AwaitTask
+                finally
+                    try modRef.DisposeAsync().AsTask() |> ignore with _ -> ()
+            with _ ->
+                return false
+        }
+
+    /// Translates dynamic runtime text via browser Translator or configured Cloudflare Worker (never Hynteract).
+    let translateDynamicMapAsync (js: IJSRuntime) (code: string) (items: Map<string, string>) : Async<Map<string, string>> =
+        async {
+            let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
+            if norm = "en" || items.IsEmpty then
+                return items
+            else
+                try
+                    let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=13").AsTask() |> Async.AwaitTask
+                    let! json =
+                        async {
+                            try
+                                return! modRef.InvokeAsync<string>("translateDynamicMap", norm, serializeStringMap items).AsTask() |> Async.AwaitTask
+                            finally
+                                try modRef.DisposeAsync().AsTask() |> ignore with _ -> ()
+                        }
+                    if String.IsNullOrWhiteSpace json then return items
+                    else
+                        use doc = JsonDocument.Parse(json)
+                        return
+                            doc.RootElement.EnumerateObject()
+                            |> Seq.choose (fun prop ->
+                                if prop.Value.ValueKind = JsonValueKind.String then Some (prop.Name, prop.Value.GetString())
+                                else None)
+                            |> Map.ofSeq
+                with _ ->
+                    return items
+        }
+
+    /// Translates only room labels inside (id/area/Label) tuples and the weave title, preserving .hyw syntax intact.
+    let translateHyweDefinitionAsync (js: IJSRuntime) (code: string) (def: string) (title: string) : Async<string * string> =
+        async {
+            let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
+            if norm = "en" || String.IsNullOrWhiteSpace def then
+                return def, title
+            else
+                let tupleRx = System.Text.RegularExpressions.Regex(@"\(([0-9]+(?:\.[0-9]+)*)/(\d+)/([^/()]+)((?:/[^/()]+)?)\)")
+                let splitCamel (s: string) =
+                    System.Text.RegularExpressions.Regex.Replace(s, "([a-z0-9])([A-Z])", "$1 $2")
+                let rawLabels =
+                    tupleRx.Matches(def)
+                    |> Seq.cast<System.Text.RegularExpressions.Match>
+                    |> Seq.map (fun m -> m.Groups.[3].Value.Trim())
+                    |> Seq.filter (fun s -> s <> "")
+                    |> Seq.distinct
+                    |> Seq.toList
+                let labels =
+                    rawLabels
+                    |> List.indexed
+                    |> List.map (fun (i, lbl) -> $"l{i}", splitCamel lbl)
+                    |> Map.ofList
+                let origByKey =
+                    rawLabels
+                    |> List.indexed
+                    |> List.map (fun (i, lbl) -> $"l{i}", lbl)
+                    |> Map.ofList
+                let inputMap =
+                    if String.IsNullOrWhiteSpace title then labels
+                    else labels |> Map.add "title" title
+                let! translated = translateDynamicMapAsync js norm inputMap
+                let lookup =
+                    origByKey
+                    |> Seq.choose (fun (KeyValue (k, orig)) ->
+                        match translated |> Map.tryFind k with
+                        | Some tr when not (String.IsNullOrWhiteSpace tr) ->
+                            let safe = tr.Replace("/", " ").Replace("(", "").Replace(")", "").Trim()
+                            Some (orig, safe)
+                        | _ -> None)
+                    |> Map.ofSeq
+                let newDef =
+                    tupleRx.Replace(def, fun m ->
+                        let idPart = m.Groups.[1].Value
+                        let areaPart = m.Groups.[2].Value
+                        let lblOrig = m.Groups.[3].Value.Trim()
+                        let tailPart = m.Groups.[4].Value
+                        let newLbl = lookup |> Map.tryFind lblOrig |> Option.defaultValue lblOrig
+                        $"({idPart}/{areaPart}/{newLbl}{tailPart})")
+                let newTitle =
+                    translated |> Map.tryFind "title" |> Option.filter (fun s -> not (String.IsNullOrWhiteSpace s)) |> Option.defaultValue title
+                return newDef, newTitle
+        }

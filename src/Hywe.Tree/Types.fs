@@ -94,6 +94,7 @@ type SubMsg =
     | CancelAction
     | AddChild of Guid
     | UpdateName of Guid * string
+    | CommitNodeName of Guid * string
     | UpdateWeight of Guid * string
     | UpdateExtrusion of Guid * string
     | PointerDown of PointerEventData

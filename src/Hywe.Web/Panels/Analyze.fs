@@ -4,6 +4,7 @@ open Hywe.Core
 open Hywe.Core.Coxel
 open Bolero.Html
 open ModelTypes
+open Hywe.Web
 
 // --- UI MAPPING HELPERS ---
 
@@ -11,27 +12,27 @@ let getAspectBadge (cxl: Cxl) =
     let aspect = Mexel.roomAspect cxl
     let label, bg, clr =
         match Mexel.classifyProportion cxl with
-        | Mexel.Unplaced -> "Unplaced", "#fef2f2", "#dc2626"
-        | Mexel.Compact -> "Compact", "#ecfdf5", "#047857"
-        | Mexel.Proportionate -> "Proportionate", "#f1f5f9", "#334155"
-        | Mexel.Elongated -> "Elongated", "#fff7ed", "#c2410c"
+        | Mexel.Unplaced -> (I18n.t I18n.K.Analyze.PropUnplaced), "#fef2f2", "#dc2626"
+        | Mexel.Compact -> (I18n.t I18n.K.Analyze.PropCompact), "#ecfdf5", "#047857"
+        | Mexel.Proportionate -> (I18n.t I18n.K.Analyze.PropProportionate), "#f1f5f9", "#334155"
+        | Mexel.Elongated -> (I18n.t I18n.K.Analyze.PropElongated), "#fff7ed", "#c2410c"
     aspect, label, bg, clr
 
 let getCompactnessStyle (rating: Mexel.CompactnessRating) =
     match rating with
-    | Mexel.CompactForm -> "Compact", "#ecfdf5", "#047857"
-    | Mexel.BalancedForm -> "Balanced", "#f1f5f9", "#334155"
-    | Mexel.SprawledForm -> "Sprawled", "#fff7ed", "#c2410c"
+    | Mexel.CompactForm -> (I18n.t I18n.K.Analyze.CompCompact), "#ecfdf5", "#047857"
+    | Mexel.BalancedForm -> (I18n.t I18n.K.Analyze.CompBalanced), "#f1f5f9", "#334155"
+    | Mexel.SprawledForm -> (I18n.t I18n.K.Analyze.CompSprawled), "#fff7ed", "#c2410c"
 
 let getOrientationLabel (solarVal: float option) (avl: int) =
-    if avl <= 0 then "Internal", "#f2f2f2", "#888888"
+    if avl <= 0 then (I18n.t I18n.K.Analyze.OrientInternal), "#f2f2f2", "#888888"
     else
         match solarVal with
-        | None -> "Exterior", "#f8fafc", "#475569"
-        | Some s when s <= 0.0 -> "Internal", "#f2f2f2", "#888888"
-        | Some s when s < 160.0 -> "North", "#e0f2fe", "#0369a1"
-        | Some s when s < 235.0 -> "East / West", "#fef3c7", "#b45309"
-        | _ -> "South", "#fee2e2", "#b91c1c"
+        | None -> (I18n.t I18n.K.Analyze.OrientExterior), "#f8fafc", "#475569"
+        | Some s when s <= 0.0 -> (I18n.t I18n.K.Analyze.OrientInternal), "#f2f2f2", "#888888"
+        | Some s when s < 160.0 -> (I18n.t I18n.K.Analyze.OrientNorth), "#e0f2fe", "#0369a1"
+        | Some s when s < 235.0 -> (I18n.t I18n.K.Analyze.OrientEastWest), "#fef3c7", "#b45309"
+        | _ -> (I18n.t I18n.K.Analyze.OrientSouth), "#fee2e2", "#b91c1c"
 
 let isRootLevel0 (rfid: string) (name: string) (elv: int) =
     if elv <> 0 then false
@@ -134,7 +135,7 @@ let renderSolarRow (cxl: Cxl) (clr: string) (avl: int) (solarVal: float option) 
 
             match solarVal with
             | Some s when s <= 0.0 ->
-                text "None"
+                text (I18n.t I18n.K.Common.None)
             | Some s ->
                 let tier = 
                     if s < 160.0 then "Low"
@@ -167,7 +168,7 @@ let viewAdjacencyTable (sqnName: string) (names: string[]) (colors: string[]) (m
             attr.``style`` "width: 100%; box-sizing: border-box;"
             h3 { 
                 attr.``style`` "font-size: 14px; color: #444; margin-bottom: 20px; border-left: 4px solid #888; padding-left: 10px; display: flex; justify-content: space-between; align-items: center;"
-                text "ADJACENCY MATRIX" 
+                text (I18n.t I18n.K.Analyze.AdjMatrix) 
                 span {
                     attr.``style`` "font-size: 10px; color: #aaa; font-weight: normal; margin-left: 10px; letter-spacing: 1px;"
                     text $"[{sqnName}]"
@@ -235,8 +236,8 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
     let adjNames, adjMatrix = cxAdj1
     let compactnessBadge, compBg, compClr = getCompactnessStyle metrics.CompactnessRating
     let exposedPctStr = sprintf "%.0f%%" metrics.ExposedPct
-    let exposedDescStr = sprintf "%d of %d spaces with perimeter contact" metrics.ExposedCount metrics.TotalRooms
-    let depthStr = sprintf "%d Tiers" metrics.MaxTreeDepth
+    let exposedDescStr = I18n.fmt I18n.K.Analyze.ExposedDescFmt [| metrics.ExposedCount; metrics.TotalRooms |]
+    let depthStr = I18n.fmt I18n.K.Analyze.TiersFmt [| metrics.MaxTreeDepth |]
 
     let deltaJ = metrics.JaccardDelta
     let deltaJStr = sprintf "%.3f" deltaJ
@@ -246,21 +247,22 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
         else "#fff7ed", "#c2410c"
 
     let deltaA = metrics.ConfigScore.AreaDelta
+    let unitsWord = I18n.t I18n.K.Analyze.Units
     let deltaAStr =
-        if deltaA > 0.0 then sprintf "+%.0f units" deltaA
-        elif deltaA < 0.0 then sprintf "%.0f units" deltaA
-        else "0 units"
+        if deltaA > 0.0 then sprintf "+%.0f %s" deltaA unitsWord
+        elif deltaA < 0.0 then sprintf "%.0f %s" deltaA unitsWord
+        else sprintf "0 %s" unitsWord
     let deltaABg, deltaAClr =
         if abs deltaA <= 4.0 then "#ecfdf5", "#047857"
         elif abs deltaA <= 20.0 then "#f1f5f9", "#334155"
         else "#fff7ed", "#c2410c"
 
     let syntax = metrics.SpaceSyntax
-    let syntaxValStr = sprintf "Int %.2f" syntax.MeanIntegration
+    let syntaxValStr = sprintf "%s %.2f" (I18n.t I18n.K.Analyze.IntShort) syntax.MeanIntegration
     let syntaxSubtext =
         match syntax.BottleneckRoom with
-        | Some b -> sprintf "Max depth %d steps • Hub: %s (%.2f)" syntax.MaxStepDepth b syntax.MaxBetweenness
-        | None -> sprintf "Max depth %d steps • Mean depth %.1f" syntax.MaxStepDepth syntax.MeanStepDepth
+        | Some b -> I18n.fmt I18n.K.Analyze.SyntaxHubFmt [| syntax.MaxStepDepth; b; syntax.MaxBetweenness |]
+        | None -> I18n.fmt I18n.K.Analyze.SyntaxMeanFmt [| syntax.MaxStepDepth; syntax.MeanStepDepth |]
     let syntaxBg, syntaxClr =
         if syntax.MaxBetweenness >= 0.40 then "#fff7ed", "#c2410c"
         else "#ecfdf5", "#047857"
@@ -272,12 +274,12 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
         div {
             attr.``style`` "width: 100%; display: flex; flex-wrap: wrap; gap: 12px;"
 
-            renderKpiCard "Plan Compactness (I_comp)" compactnessBadge compBg compClr (sprintf "CI: %.3f • Envelope efficiency" metrics.CompactnessIndex)
-            renderKpiCard "Exterior Access (E_ext)" exposedPctStr "#ecfdf5" "#047857" exposedDescStr
-            renderKpiCard "Circulation Hierarchy" depthStr "#f8fafc" "#475569" "Spatial depth from arrival to private core"
-            renderKpiCard "Adjacency Delta (ΔJ)" deltaJStr deltaJBg deltaJClr (sprintf "%d shared / %d total graph edges" metrics.SharedEdges metrics.UnionEdges)
-            renderKpiCard "Total Area Deviation (ΔA)" deltaAStr deltaABg deltaAClr (sprintf "Achieved %.0f vs required %.0f" totalAch totalReq)
-            renderKpiCard "Space Syntax (Graph)" syntaxValStr syntaxBg syntaxClr syntaxSubtext
+            renderKpiCard (I18n.t I18n.K.Analyze.KpiCompact) compactnessBadge compBg compClr (I18n.fmt I18n.K.Analyze.CiSubFmt [| metrics.CompactnessIndex |])
+            renderKpiCard (I18n.t I18n.K.Analyze.KpiExposed) exposedPctStr "#ecfdf5" "#047857" exposedDescStr
+            renderKpiCard (I18n.t I18n.K.Analyze.KpiHierarchy) depthStr "#f8fafc" "#475569" (I18n.t I18n.K.Analyze.HierarchySub)
+            renderKpiCard (I18n.t I18n.K.Analyze.KpiAdjDelta) deltaJStr deltaJBg deltaJClr (I18n.fmt I18n.K.Analyze.AdjSubFmt [| metrics.SharedEdges; metrics.UnionEdges |])
+            renderKpiCard (I18n.t I18n.K.Analyze.KpiAreaDelta) deltaAStr deltaABg deltaAClr (I18n.fmt I18n.K.Analyze.AreaSubFmt [| totalAch; totalReq |])
+            renderKpiCard (I18n.t I18n.K.Analyze.KpiSyntax) syntaxValStr syntaxBg syntaxClr syntaxSubtext
         }
 
         // --- MAIN ANALYTICS TABLES ---
@@ -289,7 +291,7 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
                 attr.``style`` "flex: 1 1 calc(50% - 15px); min-width: 250px; max-width: 100%;"
                 h3 { 
                     attr.``style`` "font-size: 14px; color: #444; margin-bottom: 15px; border-left: 4px solid #888; padding-left: 10px; display: flex; justify-content: space-between; align-items: center;"
-                    text "AREA METRICS"
+                    text (I18n.t I18n.K.Analyze.AreaMetrics)
                     span {
                         attr.``style`` "font-size: 10px; color: #aaa; font-weight: normal; margin-left: 10px; letter-spacing: 1px;"
                         text $"[{sqn}]"
@@ -303,14 +305,14 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
                         thead {
                             tr {
                                 attr.``style`` "height: 32px;"
-                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text "Index" }
-                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text "Label" }
-                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text "Required" }
-                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text "Achieved" }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text (I18n.t I18n.K.Analyze.Index) }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text (I18n.t I18n.K.Analyze.Label) }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text (I18n.t I18n.K.Analyze.Required) }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text (I18n.t I18n.K.Analyze.Achieved) }
                                 th { 
                                     attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"
                                     attr.title "Geometric room proportion derived from layout bounding aspect"
-                                    text "Proportion" 
+                                    text (I18n.t I18n.K.Analyze.Proportion) 
                                 }
                             }
                         }
@@ -321,7 +323,7 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
                         tfoot {
                             tr {
                                 attr.``style`` "font-weight: bold; border-top: 2px solid #ddd; height: 32px;"
-                                td { attr.colspan 2; attr.``style`` "border: 1px solid #eee; text-align: center; font-size: 10.5px; color: #888;"; text "Total" }
+                                td { attr.colspan 2; attr.``style`` "border: 1px solid #eee; text-align: center; font-size: 10.5px; color: #888;"; text (I18n.t I18n.K.Analyze.Total) }
                                 td { 
                                     attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"
                                     text (sprintf "%.0f" totalReq) 
@@ -348,7 +350,7 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
                 attr.``style`` "flex: 1 1 calc(50% - 15px); min-width: 250px; max-width: 100%;"
                 h3 { 
                     attr.``style`` "font-size: 14px; color: #444; margin-bottom: 15px; border-left: 4px solid #f59e0b; padding-left: 10px; display: flex; justify-content: space-between; align-items: center;"
-                    text "ENVELOPE ANALYSIS" 
+                    text (I18n.t I18n.K.Analyze.Envelope) 
                     span {
                         attr.``style`` "font-size: 10px; color: #aaa; font-weight: normal; margin-left: 10px; letter-spacing: 1px;"
                         text $"[{sqn}]"
@@ -362,17 +364,17 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
                         thead {
                             tr {
                                 attr.``style`` "height: 32px;"
-                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text "Index" }
-                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text "Label" }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text (I18n.t I18n.K.Analyze.Index) }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text (I18n.t I18n.K.Analyze.Label) }
                                 th { 
                                     attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"
                                     attr.title "Exterior boundary contact count"
-                                    text "Open" 
+                                    text (I18n.t I18n.K.Analyze.Open) 
                                 }
                                 th { 
                                     attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"
                                     attr.title "Relative solar exposure rating"
-                                    text "Solar" 
+                                    text (I18n.t I18n.K.Analyze.Solar) 
                                 }
                             }
                         }
@@ -384,7 +386,7 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
                         tfoot {
                             tr {
                                 attr.``style`` "font-weight: bold; border-top: 2px solid #ddd; height: 32px;"
-                                td { attr.colspan 2; attr.``style`` "border: 1px solid #eee; text-align: center; font-size: 10.5px; color: #888;"; text "Total Open" }
+                                td { attr.colspan 2; attr.``style`` "border: 1px solid #eee; text-align: center; font-size: 10.5px; color: #888;"; text (I18n.t I18n.K.Analyze.TotalOpen) }
                                 td { 
                                     attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"
                                     text (sprintf "%.0f" totalOpen) 
@@ -401,7 +403,7 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
                 attr.``style`` "flex: 1 1 calc(50% - 15px); min-width: 250px; max-width: 100%;"
                 h3 {
                     attr.``style`` "font-size: 14px; color: #444; margin-bottom: 15px; border-left: 4px solid #6366f1; padding-left: 10px; display: flex; justify-content: space-between; align-items: center;"
-                    text "SPACE SYNTAX"
+                    text (I18n.t I18n.K.Analyze.SpaceSyntax)
                     span {
                         attr.``style`` "font-size: 10px; color: #aaa; font-weight: normal; margin-left: 10px; letter-spacing: 1px;"
                         text $"[{sqn}]"
@@ -415,13 +417,13 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
                         thead {
                             tr {
                                 attr.``style`` "height: 32px;"
-                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text "Index" }
-                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text "Label" }
-                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"; attr.title "Shortest-path hops from arrival root"; text "Depth" }
-                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"; attr.title "Direct physical neighbor count"; text "Deg" }
-                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"; attr.title "Hillier-Hanson Integration (higher = more central/accessible)"; text "Integ" }
-                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"; attr.title "Local access control over adjacent spaces"; text "Ctrl" }
-                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"; attr.title "Normalized Betweenness Centrality (corridor/hub load)"; text "Btw" }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text (I18n.t I18n.K.Analyze.Index) }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd;"; text (I18n.t I18n.K.Analyze.Label) }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"; attr.title "Shortest-path hops from arrival root"; text (I18n.t I18n.K.Analyze.Depth) }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"; attr.title "Direct physical neighbor count"; text (I18n.t I18n.K.Analyze.Deg) }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"; attr.title "Hillier-Hanson Integration (higher = more central/accessible)"; text (I18n.t I18n.K.Analyze.Integ) }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"; attr.title "Local access control over adjacent spaces"; text (I18n.t I18n.K.Analyze.Ctrl) }
+                                th { attr.``style`` "border: 1px solid #eee; padding: 8px; background: #fdfdfd; cursor: help;"; attr.title "Normalized Betweenness Centrality (corridor/hub load)"; text (I18n.t I18n.K.Analyze.Btw) }
                             }
                         }
                         tbody {
@@ -431,7 +433,7 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
                         tfoot {
                             tr {
                                 attr.``style`` "font-weight: bold; border-top: 2px solid #ddd; height: 32px;"
-                                td { attr.colspan 2; attr.``style`` "border: 1px solid #eee; text-align: center; font-size: 10.5px; color: #888;"; text "Mean / Max" }
+                                td { attr.colspan 2; attr.``style`` "border: 1px solid #eee; text-align: center; font-size: 10.5px; color: #888;"; text (I18n.t I18n.K.Analyze.MeanMax) }
                                 td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text (sprintf "%.1f" syntax.MeanStepDepth) }
                                 td { attr.``style`` "border: 1px solid #eee;" }
                                 td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text (sprintf "%.2f" syntax.MeanIntegration) }
@@ -450,20 +452,20 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
                 attr.``style`` "width: 100%; margin-top: 10px; background: #fdfdfd; border: 1px solid #eee; padding: 15px; box-shadow: inset 0 2px 4px rgba(0,0,0,0.02); border-radius: 4px;"
                 div {
                     attr.``style`` "display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;"
-                    h4 { attr.``style`` "font-size: 11px; color: #888; margin: 0; letter-spacing: 1px;"; text "HEXEL COORDINATES (CSV)" }
+                    h4 { attr.``style`` "font-size: 11px; color: #888; margin: 0; letter-spacing: 1px;"; text (I18n.t I18n.K.Analyze.CsvTitle) }
                     div {
                         attr.``style`` "display: flex; gap: 10px;"
                         button {
                             attr.``class`` "hywe-btn"
                             attr.``style`` "font-size: 9px; padding: 4px 8px;"
                             on.click (fun _ -> dispatch DownloadCoordCsv)
-                            text "Download CSV"
+                            text (I18n.t I18n.K.Analyze.DownloadCsv)
                         }
                         button {
                             attr.``class`` "hywe-btn"
                             attr.``style`` "font-size: 9px; padding: 4px 8px;"
                             on.click (fun _ -> dispatch ToggleCoords)
-                            text "Close"
+                            text (I18n.t I18n.K.Common.Close)
                         }
                     }
                 }

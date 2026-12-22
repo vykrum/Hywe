@@ -750,6 +750,141 @@ window.openReport = function (html) {
     document.body.appendChild(banner);
 };
 
+// --- On-Demand UI Catalog Translation (cached in localStorage by catalog hash) ---
+window.translateMasterUiCatalog = async (apiUri, targetLang, masterJson, masterHash) => {
+    if (!targetLang || targetLang === 'en') return "";
+    const storageKey = `hywe_i18n_${targetLang}_${masterHash}`;
+    try {
+        const cached = localStorage.getItem(storageKey);
+        if (cached) {
+            JSON.parse(cached);
+            return cached;
+        }
+    } catch (_) {}
+
+    const makePrompt = (chunkJson) =>
+        `Translate all JSON string values from English into "${targetLang}".\n` +
+        `Rules:\n` +
+        `1. Return ONLY valid JSON with the exact same keys as the input.\n` +
+        `2. Keep placeholders like {0}, {1}, {2:F2}, {0:F0}, {0:F3} unchanged.\n` +
+        `3. Keep "HYWE", "L{0}", "3D", "CSV", "PDF", "Hynteract" unchanged.\n` +
+        `4. Keep UI button labels concise.\n\n` +
+        chunkJson;
+
+    const tryParseObj = (raw) => {
+        if (!raw) return null;
+        const cleaned = raw.replace(/^```[a-zA-Z]*\s*|\s*```$/g, "").trim();
+        const start = cleaned.indexOf('{');
+        const end = cleaned.lastIndexOf('}');
+        if (start < 0 || end <= start) return null;
+        try {
+            const obj = JSON.parse(cleaned.slice(start, end + 1));
+            if (obj && typeof obj === 'object' && !Array.isArray(obj)) return obj;
+        } catch (_) {}
+        return null;
+    };
+
+    const saveCache = (jsonText) => {
+        try {
+            const prefix = `hywe_i18n_${targetLang}_`;
+            for (let i = localStorage.length - 1; i >= 0; i--) {
+                const k = localStorage.key(i);
+                if (k && k.startsWith(prefix) && k !== storageKey) localStorage.removeItem(k);
+            }
+            localStorage.setItem(storageKey, jsonText);
+        } catch (_) {}
+        return jsonText;
+    };
+
+    let masterObj = {};
+    try { masterObj = JSON.parse(masterJson); } catch (_) { return ""; }
+    const entries = Object.entries(masterObj);
+    const chunkSize = 40;
+    const chunks = [];
+    for (let i = 0; i < entries.length; i += chunkSize) {
+        chunks.push(JSON.stringify(Object.fromEntries(entries.slice(i, i + chunkSize))));
+    }
+
+    const translateChunk = async (chunkJson) => {
+        if (typeof Translator !== 'undefined' && typeof Translator.availability === 'function' && sourceLang && sourceLang !== 'en') {
+        try {
+            const avail = await Translator.availability({ sourceLanguage: sourceLang, targetLanguage: 'en' });
+            if (avail && avail !== 'unavailable') {
+                const tr = await Translator.create({ sourceLanguage: sourceLang, targetLanguage: 'en' });
+                try {
+                    const tupleRx = /\(([0-9]+(?:\.[0-9]+)*)\/(\d+)\/([^/()]+)((?:\/[^/()]+)?)\)/g;
+                    const labelSet = new Set();
+                    for (const m of definition.matchAll(tupleRx)) {
+                        const lbl = (m[3] || "").trim();
+                        if (lbl) labelSet.add(lbl);
+                    }
+                    const labelMap = {};
+                    for (const lbl of labelSet) {
+                        const translated = (await tr.translate(lbl)).replace(/\//g, " ").replace(/[()]/g, "").trim();
+                        if (translated) labelMap[lbl] = translated;
+                    }
+                    const enDef = definition.replace(tupleRx, (_, id, area, lbl, tail) => {
+                        const cleanLbl = (lbl || "").trim();
+                        return `(${id}/${area}/${labelMap[cleanLbl] || cleanLbl}${tail || ""})`;
+                    });
+                    const enDesc = description ? await tr.translate(description) : "";
+                    const enTitle = explorationDescription ? await tr.translate(explorationDescription) : "";
+                    return { ok: true, definition: enDef, description: enDesc, explorationDescription: enTitle, error: "" };
+                } finally {
+                    if (typeof tr.destroy === 'function') tr.destroy();
+                }
+            }
+        } catch (_) {}
+    }
+
+    if (typeof LanguageModel !== 'undefined' && typeof LanguageModel.availability === 'function') {
+            try {
+                const opts = { expectedInputs: [{ type: 'text', languages: ['en'] }], expectedOutputs: [{ type: 'text', languages: [targetLang, 'en'] }] };
+                const avail = await LanguageModel.availability(opts);
+                if (avail !== 'unavailable') {
+                    const session = await LanguageModel.create(opts);
+                    try {
+                        const raw = await session.prompt(makePrompt(chunkJson));
+                        const parsed = tryParseObj(raw);
+                        if (parsed) return parsed;
+                    } finally {
+                        if (typeof session.destroy === 'function') session.destroy();
+                    }
+                }
+            } catch (_) {}
+        }
+
+        try {
+            const res = await fetch(apiUri, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Hywe-Key': 'hywe-hynteract'
+                },
+                body: JSON.stringify({ prompt: makePrompt(chunkJson), mode: "translate_ui", targetLang })
+            });
+            if (!res.ok) return null;
+            const rawText = await res.text();
+            let outer = {};
+            try { outer = JSON.parse(rawText); } catch (_) {}
+            return tryParseObj(outer.syntax || outer.translation || rawText);
+        } catch (e) {
+            console.error("UI translation chunk failed:", e);
+            return null;
+        }
+    };
+
+    const results = await Promise.all(chunks.map(translateChunk));
+    const merged = {};
+    for (const part of results) {
+        if (part) Object.assign(merged, part);
+    }
+    if (Object.keys(merged).length > 0) {
+        return saveCache(JSON.stringify(merged));
+    }
+    return "";
+};
+
 // --- External Services Interop ---
 window.recordToHynteract = async (apiUri, payload) => {
     try {
@@ -804,6 +939,11 @@ Output: L0(Q=VRCCNE/L=0/W=30/H=20)(1/8/Entry)(1.1/20/Living)(1.2/12/Kitchen)
 Prompt: "Two story residence, ground floor living and dining with kitchen off dining, upper floor master suite with bath and two bedrooms"
 Output: L0(Q=VRCCNE/L=0/W=30/H=20)(1/18/Living)(1.1/12/Dining)(1.1.1/10/Kitchen)L1(Q=VRCCNE/L=1/W=30/H=20)(1/16/MasterBed)(1.1/6/Ensuite)(1.2/12/Bedroom1)(1.3/12/Bedroom2)`;
 
+function buildSystemPrompt(language) {
+    if (!language || language === 'en') return HYWE_SYSTEM_PROMPT;
+    return `${HYWE_SYSTEM_PROMPT}\n7. The user's active language is "${language}". Understand prompts in "${language}" (or mixed languages) and write room Label names in "${language}" (preserving Unicode letters/spaces, without slashes or parentheses), while keeping all HYWE syntax keywords (L0, L1, N0, Q=, L=, W=, H=, B=) unchanged.`;
+}
+
 function buildUserPromptWithContext(prompt, currentSyntax) {
     const cleanCurrent = (currentSyntax || "").trim();
     if (!cleanCurrent) return prompt;
@@ -815,19 +955,22 @@ const CHROME_AI_OPTIONS = {
     expectedOutputs: [{ type: 'text', languages: ['en'] }]
 };
 
-async function tryChromeBuiltInAI(prompt, dotNetRef, currentSyntax) {
+async function tryChromeBuiltInAI(prompt, dotNetRef, currentSyntax, language) {
     if (typeof LanguageModel === 'undefined' || typeof LanguageModel.availability !== 'function') {
         return null;
     }
     try {
-        const availability = await LanguageModel.availability(CHROME_AI_OPTIONS);
+        const langOpts = (!language || language === 'en')
+            ? CHROME_AI_OPTIONS
+            : { expectedInputs: [{ type: 'text', languages: [language, 'en'] }], expectedOutputs: [{ type: 'text', languages: [language, 'en'] }] };
+        const availability = await LanguageModel.availability(langOpts);
         if (availability === 'unavailable') {
             return null;
         }
         const isDownloading = availability !== 'available';
         const session = await LanguageModel.create({
-            ...CHROME_AI_OPTIONS,
-            initialPrompts: [{ role: 'system', content: HYWE_SYSTEM_PROMPT }],
+            ...langOpts,
+            initialPrompts: [{ role: 'system', content: buildSystemPrompt(language) }],
             monitor(m) {
                 if (!isDownloading) return;
                 m.addEventListener('downloadprogress', (e) => {
@@ -857,8 +1000,77 @@ async function tryChromeBuiltInAI(prompt, dotNetRef, currentSyntax) {
     }
 }
 
-window.generateFromHynteract = async (apiUri, prompt, dotNetRef = null, currentSyntax = "") => {
-    const localSyntax = await tryChromeBuiltInAI(prompt, dotNetRef, currentSyntax);
+async function translatePromptAndSyntaxToEnglish(prompt, currentSyntax, sourceLang) {
+    const hasNonAscii = (s) => /[^\x00-\x7F]/.test(s || "");
+    const effectiveLang = (sourceLang && sourceLang !== 'en') ? sourceLang : null;
+    if (!effectiveLang && !hasNonAscii(prompt) && !hasNonAscii(currentSyntax)) {
+        return { prompt, currentSyntax, translated: false };
+    }
+    if (typeof Translator === 'undefined' || typeof Translator.availability !== 'function') {
+        return { prompt, currentSyntax, translated: false };
+    }
+    let srcLang = effectiveLang;
+    if (!srcLang && typeof LanguageDetector !== 'undefined' && typeof LanguageDetector.create === 'function') {
+        try {
+            const detector = await LanguageDetector.create();
+            try {
+                const detected = await detector.detect(prompt || currentSyntax);
+                if (detected && detected.length > 0 && detected[0].detectedLanguage && detected[0].detectedLanguage !== 'en') {
+                    srcLang = detected[0].detectedLanguage.split('-')[0].toLowerCase();
+                }
+            } finally {
+                if (typeof detector.destroy === 'function') detector.destroy();
+            }
+        } catch (_) {}
+    }
+    if (!srcLang || srcLang === 'en') {
+        return { prompt, currentSyntax, translated: false };
+    }
+    try {
+        const avail = await Translator.availability({ sourceLanguage: srcLang, targetLanguage: 'en' });
+        if (!avail || avail === 'unavailable') {
+            return { prompt, currentSyntax, translated: false };
+        }
+        const tr = await Translator.create({ sourceLanguage: srcLang, targetLanguage: 'en' });
+        try {
+            const enPrompt = prompt ? (await tr.translate(prompt)).trim() : "";
+            let enSyntax = currentSyntax || "";
+            if (enSyntax.trim()) {
+                const tupleRx = /\(([0-9]+(?:\.[0-9]+)*)\/(\d+)\/([^/()]+)((?:\/[^/()]+)?)\)/g;
+                const labelSet = new Set();
+                for (const m of enSyntax.matchAll(tupleRx)) {
+                    const lbl = (m[3] || "").trim();
+                    if (lbl && hasNonAscii(lbl)) labelSet.add(lbl);
+                }
+                if (labelSet.size > 0) {
+                    const labelMap = {};
+                    for (const lbl of labelSet) {
+                        const tLbl = (await tr.translate(lbl)).replace(/\//g, " ").replace(/[()]/g, "").trim();
+                        if (tLbl) labelMap[lbl] = tLbl;
+                    }
+                    enSyntax = enSyntax.replace(tupleRx, (_, id, area, lbl, tail) => {
+                        const cleanLbl = (lbl || "").trim();
+                        return `(${id}/${area}/${labelMap[cleanLbl] || cleanLbl}${tail || ""})`;
+                    });
+                }
+            }
+            return { prompt: enPrompt || prompt, currentSyntax: enSyntax, translated: true };
+        } finally {
+            if (typeof tr.destroy === 'function') tr.destroy();
+        }
+    } catch (e) {
+        console.warn("Input translation to English failed:", e);
+        return { prompt, currentSyntax, translated: false };
+    }
+}
+
+window.generateFromHynteract = async (apiUri, prompt, dotNetRef = null, currentSyntax = "", language = "en") => {
+    const enInput = await translatePromptAndSyntaxToEnglish(prompt, currentSyntax, language);
+    const llmPrompt = enInput.prompt;
+    const llmSyntax = enInput.currentSyntax;
+    const llmLang = enInput.translated ? "en" : language;
+
+    const localSyntax = await tryChromeBuiltInAI(llmPrompt, dotNetRef, llmSyntax, llmLang);
     if (localSyntax) {
         return {
             ok: true,
@@ -874,7 +1086,7 @@ window.generateFromHynteract = async (apiUri, prompt, dotNetRef = null, currentS
                 'Content-Type': 'application/json',
                 'X-Hywe-Key': 'hywe-hynteract'
             },
-            body: JSON.stringify({ prompt, currentSyntax })
+            body: JSON.stringify({ prompt: llmPrompt, currentSyntax: llmSyntax, language: llmLang })
         });
         const rawText = await response.text();
         let parsed = {};
@@ -900,6 +1112,148 @@ window.generateFromHynteract = async (apiUri, prompt, dotNetRef = null, currentS
             error: "Network error while contacting Hynteract generator. Please check your connection."
         };
     }
+};
+
+window.translateHynteractToEnglish = async (apiUri, definition, description, explorationDescription, sourceLang) => {
+    const translatePrompt =
+        `Translate the following HYWE submission from "${sourceLang || 'auto'}" to English.\n` +
+        `Rules:\n` +
+        `1. Return ONLY valid JSON with keys: "definition", "description", "explorationDescription".\n` +
+        `2. In "definition", translate ONLY the room label names inside (id/area/Label) tuples to concise English architectural names (no slashes or parentheses). Keep ALL markers (L0, L1, N0, Q=, L=, W=, H=, B=), node ids, and area numbers identical.\n` +
+        `3. Translate "description" and "explorationDescription" into natural English.\n\n` +
+        `Input JSON:\n${JSON.stringify({ definition, description, explorationDescription })}`;
+
+    const tryParseResult = (raw) => {
+        if (!raw) return null;
+        const cleaned = raw.replace(/^```[a-zA-Z]*\s*|\s*```$/g, "").trim();
+        try {
+            const obj = JSON.parse(cleaned);
+            if (obj && typeof obj.definition === 'string' && typeof obj.description === 'string' && typeof obj.explorationDescription === 'string') {
+                return obj;
+            }
+        } catch (_) {}
+        return null;
+    };
+
+    if (typeof Translator !== 'undefined' && typeof Translator.availability === 'function' && sourceLang && sourceLang !== 'en') {
+        try {
+            const avail = await Translator.availability({ sourceLanguage: sourceLang, targetLanguage: 'en' });
+            if (avail && avail !== 'unavailable') {
+                const tr = await Translator.create({ sourceLanguage: sourceLang, targetLanguage: 'en' });
+                try {
+                    const tupleRx = /\(([0-9]+(?:\.[0-9]+)*)\/(\d+)\/([^/()]+)((?:\/[^/()]+)?)\)/g;
+                    const labelSet = new Set();
+                    for (const m of definition.matchAll(tupleRx)) {
+                        const lbl = (m[3] || "").trim();
+                        if (lbl) labelSet.add(lbl);
+                    }
+                    const labelMap = {};
+                    for (const lbl of labelSet) {
+                        const translated = (await tr.translate(lbl)).replace(/\//g, " ").replace(/[()]/g, "").trim();
+                        if (translated) labelMap[lbl] = translated;
+                    }
+                    const enDef = definition.replace(tupleRx, (_, id, area, lbl, tail) => {
+                        const cleanLbl = (lbl || "").trim();
+                        return `(${id}/${area}/${labelMap[cleanLbl] || cleanLbl}${tail || ""})`;
+                    });
+                    const enDesc = description ? await tr.translate(description) : "";
+                    const enTitle = explorationDescription ? await tr.translate(explorationDescription) : "";
+                    return { ok: true, definition: enDef, description: enDesc, explorationDescription: enTitle, error: "" };
+                } finally {
+                    if (typeof tr.destroy === 'function') tr.destroy();
+                }
+            }
+        } catch (_) {}
+    }
+
+    if (typeof LanguageModel !== 'undefined' && typeof LanguageModel.availability === 'function') {
+        try {
+            const avail = await LanguageModel.availability(CHROME_AI_OPTIONS);
+            if (avail !== 'unavailable') {
+                const session = await LanguageModel.create(CHROME_AI_OPTIONS);
+                try {
+                    const raw = await session.prompt(translatePrompt);
+                    const parsed = tryParseResult(raw);
+                    if (parsed) return { ok: true, ...parsed, error: "" };
+                } finally {
+                    if (typeof session.destroy === 'function') session.destroy();
+                }
+            }
+        } catch (_) {}
+    }
+
+    try {
+        const response = await fetch(apiUri, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Hywe-Key': 'hywe-hynteract'
+            },
+            body: JSON.stringify({ prompt: translatePrompt, currentSyntax: definition, mode: "translate_en", sourceLang })
+        });
+        if (!response.ok) {
+            return { ok: false, definition: "", description: "", explorationDescription: "", error: "Translation service failed before recording to Hynteract." };
+        }
+        const rawText = await response.text();
+        let outer = {};
+        try { outer = JSON.parse(rawText); } catch (_) {}
+        const candidate = outer.definition ? outer : (tryParseResult(outer.syntax) || tryParseResult(rawText));
+        if (candidate && candidate.definition) {
+            return {
+                ok: true,
+                definition: candidate.definition,
+                description: candidate.description || description,
+                explorationDescription: candidate.explorationDescription || explorationDescription,
+                error: ""
+            };
+        }
+        return { ok: false, definition: "", description: "", explorationDescription: "", error: "Could not translate entry to English before recording to Hynteract." };
+    } catch (e) {
+        return { ok: false, definition: "", description: "", explorationDescription: "", error: "Network error while translating entry to English for Hynteract." };
+    }
+};
+
+window.translateGalleryEntryFromEnglish = async (apiUri, definition, name, targetLang) => {
+    if (!targetLang || targetLang === 'en') {
+        return { ok: true, definition, name, error: "" };
+    }
+    const prompt =
+        `Translate the following English HYWE entry into "${targetLang}".\n` +
+        `Rules:\n` +
+        `1. Return ONLY valid JSON with keys: "definition", "name".\n` +
+        `2. In "definition", translate ONLY the room label names inside (id/area/Label) tuples into concise "${targetLang}" architectural names (no slashes or parentheses). Keep ALL markers (L0, L1, N0, Q=, L=, W=, H=, B=), node ids, and area numbers identical.\n` +
+        `3. Translate "name" into natural "${targetLang}".\n\n` +
+        `Input JSON:\n${JSON.stringify({ definition, name })}`;
+
+    const tryParse = (raw) => {
+        if (!raw) return null;
+        const cleaned = raw.replace(/^```[a-zA-Z]*\s*|\s*```$/g, "").trim();
+        try {
+            const obj = JSON.parse(cleaned);
+            if (obj && typeof obj.definition === 'string') return obj;
+        } catch (_) {}
+        return null;
+    };
+
+    try {
+        const response = await fetch(apiUri, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Hywe-Key': 'hywe-hynteract'
+            },
+            body: JSON.stringify({ prompt, currentSyntax: definition, mode: "translate_from_en", targetLang })
+        });
+        if (!response.ok) return { ok: false, definition, name, error: "" };
+        const rawText = await response.text();
+        let outer = {};
+        try { outer = JSON.parse(rawText); } catch (_) {}
+        const candidate = outer.definition ? outer : (tryParse(outer.syntax) || tryParse(rawText));
+        if (candidate && candidate.definition) {
+            return { ok: true, definition: candidate.definition, name: candidate.name || name, error: "" };
+        }
+    } catch (_) {}
+    return { ok: false, definition, name, error: "" };
 };
 
 window.fetchHFGallery = async () => {

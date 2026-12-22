@@ -358,6 +358,17 @@ type Model =
         ShowPrivacyAlert: bool
         IsStandalone: bool
         IsCoordsVisible: bool
+        Language: string
+        ShowAllLanguages: bool
+        CustomLocales: Hywe.Web.LocaleInfo list
+        ShowLangModal: bool
+        ShowLangUnsupportedModal: bool
+        CustomLangInput: string
+        CustomLangError: string option
+        AvailableLangPrompts: Hywe.Web.LocaleInfo list
+        IsTranslatingUi: bool
+        Translations: Map<string, string>
+        GalleryTranslatedTitles: Map<string, string>
         ShowLinkCopied: bool
         ShowGallery: bool
         ShowAboutModal: bool
@@ -466,6 +477,22 @@ type Message =
     | AddBatchItem of LayoutCache
     | ToggleEditorMode
     | SetEditorMode of EditorMode
+    | SetLanguage of string
+    | ShowAllLanguages
+    | OpenLangModal
+    | CloseLangModal
+    | CheckLangSupport
+    | LangSupportChecked of bool
+    | CloseLangUnsupportedModal
+    | SetCustomLangInput of string
+    | ApplyCustomLang
+    | CustomLangValidated of Result<Hywe.Web.LocaleInfo, string>
+    | LangPromptsLoaded of Hywe.Web.LocaleInfo list
+    | LanguageLoaded of lang: string * Map<string, string>
+    | TranslateGalleryPage
+    | GalleryPageTranslated of Map<string, string>
+    | TranslateActiveTree
+    | ActiveTreeTranslated of string
     | SetDescribePrompt of string
     | SetDescribeDownloadProgress of int option
     | StartDescribeVoiceCapture

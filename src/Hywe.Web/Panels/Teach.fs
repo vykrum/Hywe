@@ -9,10 +9,12 @@ open Hywe.Core
 open Hywe.Core.Hexel
 open Hywe.Core.Coxel
 open PageElements
+open Hywe.Web
 
 // --- UTILITIES & TRANSCRIPTION ---
 
-let startTranscription (js: IJSRuntime) (textAreaId: string) =
+let startTranscription (js: IJSRuntime) (textAreaId: string) (speechLang: string) =
+    let safeLang = if String.IsNullOrWhiteSpace speechLang then "en-US" else speechLang.Replace("'", "")
     async {
         do! js.InvokeVoidAsync("eval", sprintf """
             (function() {
@@ -24,6 +26,7 @@ let startTranscription (js: IJSRuntime) (textAreaId: string) =
                         return; 
                     }
                     const recognition = new SpeechRecognition();
+                    recognition.lang = '%s';
                     const textArea = document.getElementById('%s');
                     recognition.onresult = (event) => {
                         let finalTranscript = '';
@@ -43,7 +46,7 @@ let startTranscription (js: IJSRuntime) (textAreaId: string) =
                     recognition.start();
                 });
             })()
-        """ textAreaId).AsTask() |> Async.AwaitTask
+        """ safeLang textAreaId).AsTask() |> Async.AwaitTask
     }
 
 // --- GENERATOR LOGIC (from UP-Teach.fs) ---
@@ -304,10 +307,11 @@ let update (js: IJSRuntime) (msg: Message) (model: Model) : (Model * Cmd<Message
     | SetHoveredInfo info -> Some ({ model with HoveredInfo = info }, Cmd.none)
     | StartVoiceCapture -> 
         let newModel = { model with IsRecording = true }
+        let speechLang = I18n.speechLocale model.Language
         let cmd = 
             Cmd.OfAsync.perform (fun () -> 
                 async { 
-                    do! startTranscription js "hynteract-desc-input"
+                    do! startTranscription js "hynteract-desc-input" speechLang
                     return () 
                 }) () (fun _ -> OnVoiceResult)
         Some (newModel, cmd)
@@ -434,11 +438,56 @@ let update (js: IJSRuntime) (msg: Message) (model: Model) : (Model * Cmd<Message
                         else
                             sprintf "Described:\n%s\n\nGenerated:\n%s" userDesc genSummary
 
+                    let hasNonEnglish =
+                        model.Language <> "en"
+                        || I18n.containsNonAscii currentSrc
+                        || I18n.containsNonAscii userDesc
+                        || I18n.containsNonAscii finalDesc
+
+                    let langTag =
+                        if model.Language <> "en" && not (String.IsNullOrWhiteSpace model.Language) then model.Language
+                        elif hasNonEnglish then "non-en"
+                        else "en"
+
+                    let! finalDef, finalCombinedDesc, finalTitle =
+                        async {
+                            if not hasNonEnglish then
+                                return (currentSrc, combinedDesc, finalDesc)
+                            else
+                                try
+                                    let! trRes =
+                                        js.InvokeAsync<System.Text.Json.JsonElement>(
+                                            "translateHynteractToEnglish",
+                                            "https://hynteract.vercel.app/api/generate",
+                                            currentSrc,
+                                            combinedDesc,
+                                            finalDesc,
+                                            langTag
+                                        ).AsTask() |> Async.AwaitTask
+                                    let ok = trRes.GetProperty("ok").GetBoolean()
+                                    if ok then
+                                        let enDef = trRes.GetProperty("definition").GetString()
+                                        let enDesc = trRes.GetProperty("description").GetString()
+                                        let enTitle = trRes.GetProperty("explorationDescription").GetString()
+                                        let parsedEn = try Lexel.processFullString enDef with _ -> []
+                                        if not (String.IsNullOrWhiteSpace enDef) && not parsedEn.IsEmpty then
+                                            return (enDef, enDesc, enTitle)
+                                        else
+                                            return (currentSrc, combinedDesc, finalDesc)
+                                    else
+                                        return (currentSrc, combinedDesc, finalDesc)
+                                with _ ->
+                                    return (currentSrc, combinedDesc, finalDesc)
+                        }
+
+                    let origDesc = if hasNonEnglish then userDesc else ""
+
                     let payload = {| 
-                        definition = currentSrc
-                        description = combinedDesc
+                        definition = finalDef
+                        description = finalCombinedDesc
+                        originalDescription = origDesc
                         configuration = payloadArray
-                        explorationDescription = finalDesc
+                        explorationDescription = finalTitle
                         author = model.TeachMetadata.Author
                         svgThumbnail = thumbSvg
                         typology = model.TeachMetadata.Typology
@@ -448,6 +497,7 @@ let update (js: IJSRuntime) (msg: Message) (model: Model) : (Model * Cmd<Message
                         ambience = model.TeachMetadata.Ambience
                         levelsCount = levelsCount
                         spacesCount = spacesCount
+                        language = langTag
                         createdAt = DateTime.UtcNow.ToString("o")
                     |}
                     let! res = js.InvokeAsync<HynteractResponse>("recordToHynteract", "https://hynteract.vercel.app/api/record", payload).AsTask() |> Async.AwaitTask
@@ -466,14 +516,15 @@ let private countWords (s: string) =
     if String.IsNullOrWhiteSpace s then 0
     else s.Split([| ' '; '\t'; '\n'; '\r' |], StringSplitOptions.RemoveEmptyEntries).Length
 
-let private selectField (model: Model) dispatch (label: string) (current: string) (options: string list) (descriptions: Map<string, string>) updater =
+let private selectField (model: Model) dispatch (labelKey: string) (labelFallback: string) (current: string) (options: string list) (descriptions: Map<string, string>) updater =
+    let label = I18n.t labelKey
     let isPredefined = options |> List.contains current
     let isCustom = not (String.IsNullOrWhiteSpace current) && not isPredefined
     let rowTips = descriptions |> Map.toSeq |> Seq.map snd |> Set.ofSeq
     let currentTip = 
         match model.HoveredInfo with
         | Some (tip: string) when rowTips.Contains tip -> Some tip
-        | Some (tip: string) when tip.Contains(label.ToLower()) -> Some tip
+        | Some (tip: string) when tip.Contains(labelFallback.ToLower()) -> Some tip
         | _ -> 
             if isPredefined then descriptions |> Map.tryFind current 
             elif isCustom && current <> "Other" then Some $"Custom {label.ToLower()} tag applied."
@@ -492,7 +543,7 @@ let private selectField (model: Model) dispatch (label: string) (current: string
                     on.click (fun _ -> 
                         let nextVal = if current = opt then "" else opt
                         dispatch (UpdateMetadata (fun m -> updater m nextVal)))
-                    text opt
+                    text (I18n.t ("teach.opt." + opt))
                 }
             let otherActiveClass = if isCustom then "active teach-option" else "teach-option"
             button {
@@ -502,7 +553,7 @@ let private selectField (model: Model) dispatch (label: string) (current: string
                 on.click (fun _ -> 
                     let nextVal = if isCustom then "" else "Other"
                     dispatch (UpdateMetadata (fun m -> updater m nextVal)))
-                text "Other..."
+                text (I18n.t I18n.K.Teach.OptOther)
             }
         }
         match currentTip with | Some tip -> div { attr.``class`` "teach-row-tip"; text tip } | None -> ()
@@ -515,10 +566,10 @@ let private selectField (model: Model) dispatch (label: string) (current: string
                     attr.value (if current = "Other" then "" else current)
                     on.input (fun e -> dispatch (UpdateMetadata (fun m -> updater m (unbox<string> e.Value))))
                 }
-                if not (label.StartsWith("Typology")) then
+                if not (labelFallback.StartsWith("Typology")) then
                     span {
                         attr.``class`` "teach-custom-hint"
-                        text "Leave blank to record as N/A, or enter your custom classification."
+                        text (I18n.t I18n.K.Teach.CustomHint)
                     }
             }
     }
@@ -554,27 +605,27 @@ let view model dispatch =
         attr.``class`` "u-flex-col u-items-center u-gap-xl u-p-lg u-w-full u-max-w-800"
         div {
             attr.``class`` "teach-intro-section"
-            h2 { attr.``class`` "teach-intro-title"; text "Teach HYWE" }
-            p { attr.``class`` "teach-intro-text"; text "Contribute an architectural exploration to the HYWE Spatial Dataset. Each contribution records design intent alongside its structured relational representation and deterministic spatial configurations." }
+            h2 { attr.``class`` "teach-intro-title"; text (I18n.t I18n.K.Teach.Title) }
+            p { attr.``class`` "teach-intro-text"; text (I18n.t I18n.K.Teach.Intro) }
             div {
                 attr.``class`` "teach-badge-group"
                 span {
                     attr.``class`` "teach-badge"
-                    text (sprintf "%d %s" currentLevelsCount (if currentLevelsCount = 1 then "Level" else "Levels"))
+                    text (sprintf "%d %s" currentLevelsCount (if currentLevelsCount = 1 then (I18n.t I18n.K.Teach.Level) else (I18n.t I18n.K.Teach.Levels)))
                 }
                 span {
                     attr.``class`` "teach-badge"
-                    text (sprintf "%d %s" currentNodesCount (if currentNodesCount = 1 then "Node" else "Nodes"))
+                    text (sprintf "%d %s" currentNodesCount (if currentNodesCount = 1 then (I18n.t I18n.K.Teach.Node) else (I18n.t I18n.K.Teach.Nodes)))
                 }
             }
         }
         div {
             attr.``class`` "teach-objective-section"
-            selectField model dispatch "Typology*" model.TeachMetadata.Typology [ "Residential"; "Commercial"; "Institutional" ] typoDescs (fun m v -> { m with Typology = v })
-            selectField model dispatch "Scale" model.TeachMetadata.Scale [ "Layout"; "Building"; "Masterplan" ] scaleDescs (fun m v -> { m with Scale = v })
-            selectField model dispatch "Flow" model.TeachMetadata.Flow [ "Sequential"; "Radial"; "Hierarchical" ] flowDescs (fun m v -> { m with Flow = v })
-            selectField model dispatch "Ambience" model.TeachMetadata.Ambience [ "Organic"; "Structured"; "Intimate" ] ambiDescs (fun m v -> { m with Ambience = v })
-            selectField model dispatch "Stage" model.TeachMetadata.Stage [ "Ideation"; "Zoning"; "Massing" ] stageDescs (fun m v -> { m with Stage = v })
+            selectField model dispatch I18n.K.Teach.Typology "Typology*" model.TeachMetadata.Typology [ "Residential"; "Commercial"; "Institutional" ] typoDescs (fun m v -> { m with Typology = v })
+            selectField model dispatch I18n.K.Teach.Scale "Scale" model.TeachMetadata.Scale [ "Layout"; "Building"; "Masterplan" ] scaleDescs (fun m v -> { m with Scale = v })
+            selectField model dispatch I18n.K.Teach.Flow "Flow" model.TeachMetadata.Flow [ "Sequential"; "Radial"; "Hierarchical" ] flowDescs (fun m v -> { m with Flow = v })
+            selectField model dispatch I18n.K.Teach.Ambience "Ambience" model.TeachMetadata.Ambience [ "Organic"; "Structured"; "Intimate" ] ambiDescs (fun m v -> { m with Ambience = v })
+            selectField model dispatch I18n.K.Teach.Stage "Stage" model.TeachMetadata.Stage [ "Ideation"; "Zoning"; "Massing" ] stageDescs (fun m v -> { m with Stage = v })
 
             let baseLevelMarker = 
                 match currentLevels with
@@ -629,10 +680,10 @@ let view model dispatch =
                 attr.``class`` "teach-select-row"
                 div {
                     attr.style "display: flex; justify-content: space-between; align-items: center; width: 100%;"
-                    span { attr.``class`` "hywe-label"; text "Thumbnail" }
+                    span { attr.``class`` "hywe-label"; text (I18n.t I18n.K.Teach.Thumbnail) }
                     span {
                         attr.style "font-size: 0.72rem; color: #868e96; font-style: italic;"
-                        text "Matches 60×60 gallery card"
+                        text (I18n.t I18n.K.Teach.ThumbnailHint)
                     }
                 }
                 div {
@@ -651,7 +702,7 @@ let view model dispatch =
                                 attr.style "display: flex; align-items: center; gap: 6px;"
                                 span {
                                     attr.style "font-size: 0.72rem; color: #6c757d; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;"
-                                    text "Level"
+                                    text (I18n.t I18n.K.Teach.Level)
                                 }
                                 elt "select" {
                                     attr.``class`` "teach-level-select"
@@ -686,7 +737,7 @@ let view model dispatch =
                     attr.style "display: flex; align-items: baseline; gap: 0.5rem;"
                     label { 
                         attr.style "font-size: 0.85rem; font-weight: 600; color: #2c3e50;"
-                        text "Architectural Intent & Spatial Narrative" 
+                        text (I18n.t I18n.K.Teach.NarrativeTitle) 
                     }
                 }
                 div {
@@ -709,7 +760,7 @@ let view model dispatch =
             textarea {
                 attr.id "hynteract-desc-input"
                 attr.``class`` "hywe-input teach-desc-textarea"
-                attr.placeholder "Describe your design nuances, circulation logic, or spatial atmosphere in your own words (or use voice capture to dictate)..."
+                attr.placeholder (I18n.t I18n.K.Teach.DescPlaceholder)
                 attr.value model.UserDescription
                 on.input (fun e -> dispatch (SetDescription (unbox<string> e.Value)))
             }
@@ -733,7 +784,7 @@ let view model dispatch =
                 containsClientUrl model.TeachMetadata.Stage ||
                 containsClientUrl model.UserDescription
 
-            let levelLabel = if currentLevelsCount = 1 then "level" else "levels"
+            let levelLabel = if currentLevelsCount = 1 then (I18n.t I18n.K.Teach.Level).ToLowerInvariant() else (I18n.t I18n.K.Teach.Levels).ToLowerInvariant()
             let totalLayouts = currentLevelsCount * 24
             let cachedLayoutsCount =
                 if currentLevels.IsEmpty then 0
@@ -760,39 +811,39 @@ let view model dispatch =
             if hasUrlWarning then
                 div {
                     attr.``class`` "teach-status-msg warning"
-                    text "⚠ External URLs and links are prohibited in dataset submissions."
+                    text (I18n.t I18n.K.Teach.UrlWarning)
                 }
             elif not canCommit then
                 let missing = [
-                    if not hasAuthor then "Woven by"
-                    if expWords = 0 then "Weave name (min 3 words)"
-                    elif expWords < 3 then sprintf "Weave name (min 3 words, currently %d)" expWords
-                    elif model.TeachMetadata.ExplorationDescription.Trim().Length < 8 then "Weave name (min 8 characters)"
-                    if not hasTypology then "Typology"
+                    if not hasAuthor then I18n.t I18n.K.Report.MissingAuthor
+                    if expWords = 0 then I18n.t I18n.K.Report.MissingName3
+                    elif expWords < 3 then I18n.fmt I18n.K.Report.MissingNameCountFmt [| expWords |]
+                    elif model.TeachMetadata.ExplorationDescription.Trim().Length < 8 then I18n.t I18n.K.Report.MissingNameChars
+                    if not hasTypology then I18n.t I18n.K.Teach.MissingTypology
                 ]
                 div {
                     attr.``class`` "teach-status-msg warning"
-                    text (sprintf "Missing: %s" (String.concat ", " missing))
+                    text (I18n.fmt I18n.K.Report.MissingFmt [| String.concat ", " missing |])
                 }
             else
                 p { 
                     attr.``class`` "teach-status-msg ready"
                     if String.IsNullOrWhiteSpace model.UserDescription then
-                        text "Ready to commit. Sharing your spatial insights above greatly enriches the dataset."
+                        text (I18n.t I18n.K.Teach.ReadyHintEmpty)
                     else
-                        text "Ready to commit. Your spatial narrative will be paired with the structural breakdown."
+                        text (I18n.t I18n.K.Teach.ReadyHint)
                 }
             div {
                 attr.``class`` "teach-stats-row"
                 if cachedLayoutsCount = totalLayouts then
                     span {
                         attr.style "color: #27ae60; font-size: 0.78rem; font-weight: 600;"
-                        text (sprintf "⚡ All %d spatial configurations explored & ready (24 variations × %d %s)" totalLayouts currentLevelsCount levelLabel)
+                        text (I18n.fmt I18n.K.Teach.StatsAllFmt [| totalLayouts; currentLevelsCount; levelLabel |])
                     }
                 else
                     span {
                         attr.style "color: #7f8c8d; font-size: 0.78rem;"
-                        text (sprintf "⚙ %d/%d spatial configurations explored (24 variations × %d %s), remaining will compute on commit" cachedLayoutsCount totalLayouts currentLevelsCount levelLabel)
+                        text (I18n.fmt I18n.K.Teach.StatsPartialFmt [| cachedLayoutsCount; totalLayouts; currentLevelsCount; levelLabel |])
                     }
             }
             button {
@@ -800,7 +851,7 @@ let view model dispatch =
                 attr.title (if not canCommit then "Please set Weave name (at least 3 words) and Woven by above, and select Typology" else "Commit this intent to the dataset")
                 attr.disabled (isBusy || not canCommit)
                 on.click (fun _ -> dispatch RecordToHynteract)
-                match isBusy with | true -> text "Committing..." | false -> text "Commit to Dataset"
+                match isBusy with | true -> text (I18n.t I18n.K.Teach.Committing) | false -> text (I18n.t I18n.K.Teach.Commit)
             }
             match model.TeachErrorMessage with
             | Some errMsg ->
@@ -812,7 +863,7 @@ let view model dispatch =
                 if model.ShowSuccessMessage then
                     div {
                         attr.``class`` "teach-alert success"
-                        text "✓ Spatial intent successfully submitted for review."
+                        text (I18n.t I18n.K.Teach.SubmitSuccess)
                     }
         }
     }

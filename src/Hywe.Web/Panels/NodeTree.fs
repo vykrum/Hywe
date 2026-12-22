@@ -303,6 +303,7 @@ let updateSub (js: IJSRuntime) msg model =
             let updated = updateCurrentTree model laidOut |> Coloring.colorModel
             { updated with SelectedNodeId = Some newChild.Id }, Cmd.none
     | UpdateName _ | UpdateWeight _ | UpdateExtrusion _ | ActionInput _ -> handleNodeUpdate msg model
+    | CommitNodeName _ -> model, Cmd.none
     | PointerDown _ | PointerMove _ | PointerUp | DragStartInternal _ | NodePointerDown _ | PointerUpInternal -> handlePointerEvent msg js model
 
 // --------------------
@@ -319,7 +320,7 @@ let viewLevelNav (model: SubModel) (dispatch: SubMsg -> unit) =
     let maxLevel = if model.Levels.IsEmpty then 0 else model.Levels.Keys |> Seq.max
     div {
         attr.``class`` "level-controls-container"
-        span { attr.``class`` "level-label"; text "LEVELS:" }
+        span { attr.``class`` "level-label"; text (I18n.t I18n.K.Levels.Label) }
         forEach (List.init (maxLevel + 1) id) (fun i ->
             let elv = if i < elevations.Length then elevations.[i] else 0.0
             let elvStr = if elv = floor elv then string (int elv) else string elv

@@ -3,6 +3,7 @@ module NodeActions
 open System
 open Bolero
 open Bolero.Html
+open Hywe.Web
 
 // --------------------
 // UI Action Registry
@@ -31,7 +32,7 @@ let deleteAction = {
                 on.stopPropagation "pointerdown" true
                 on.stopPropagation "click" true
                 on.pointerdown (fun _ -> dispatch (ExecuteAction (node.Id, ActionIds.Delete)))
-                text "DELETE"
+                text (I18n.t I18n.K.Action.Delete)
             }
             cancelButton dispatch
         }
@@ -54,7 +55,7 @@ let elevateAction = {
                 on.stopPropagation "pointerdown" true
                 on.stopPropagation "click" true
                 on.pointerdown (fun _ -> dispatch (ExecuteAction (node.Id, ActionIds.Elevate)))
-                text "ELEVATE"
+                text (I18n.t I18n.K.Action.Elevate)
             }
             cancelButton dispatch
         }
@@ -74,7 +75,7 @@ let nestAction = {
                 on.stopPropagation "pointerdown" true
                 on.stopPropagation "click" true
                 on.pointerdown (fun _ -> dispatch (ExecuteAction (node.Id, ActionIds.Nest)))
-                text "NEST"
+                text (I18n.t I18n.K.Action.Nest)
             }
             cancelButton dispatch
         }

@@ -2,6 +2,7 @@ module Shell
 
 open Bolero.Html
 open ModelTypes
+open Hywe.Web
 
 /// The top navigation header with branding
 let siteHeader (_dispatch: Message -> unit) =
@@ -74,17 +75,17 @@ let siteFooter (dispatch: Message -> unit) =
                 attr.rel "noopener noreferrer"
                 text "Vikram Subbaiah"
             }
-            text " · Released under the "
+            text (I18n.t I18n.K.Footer.ReleasedUnder)
             a {
                 attr.href "https://github.com/vykrum/Hywe/blob/394fddf8edb5c43f594d008c0c876e092f4d38cf/LICENSE#L11"
                 attr.target "_blank"
-                text "MIT License"
+                text (I18n.t I18n.K.Footer.MitLicense)
             }
             text " · "
             a {
                 attr.style "cursor: pointer; text-decoration: underline;"
                 on.click (fun _ -> dispatch ToggleAboutModal)
-                text "About HYWE"
+                text (I18n.t I18n.K.Footer.AboutHywe)
             }
         }
     }
