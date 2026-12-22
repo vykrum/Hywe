@@ -30,6 +30,7 @@
 	<ItemGroup>
 		<!-- Common Infrastructure -->
 		<Compile Include="Common/Haptics.fs" />
+		<Compile Include="Common/I18n.fs" />
 
 		<!-- Rendering Layer -->
 		<Compile Include="Rendering/Graphics.fs" />

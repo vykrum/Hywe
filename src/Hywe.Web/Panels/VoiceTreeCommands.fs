@@ -12,10 +12,11 @@ type VoiceTreeResult =
     | VoiceError of string
 
 /// Captures a single spoken command via the browser's Web Speech API.
-let recognizeSpeechOnce (js: IJSRuntime) : Async<string> =
+let recognizeSpeechOnce (js: IJSRuntime) (speechLang: string) : Async<string> =
+    let safeLang = if String.IsNullOrWhiteSpace speechLang then "en-US" else speechLang.Replace("'", "")
     async {
         return!
-            js.InvokeAsync<string>("eval", """
+            js.InvokeAsync<string>("eval", sprintf """
                 new Promise((resolve) => {
                     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
                     if (!SpeechRecognition) {
@@ -23,7 +24,7 @@ let recognizeSpeechOnce (js: IJSRuntime) : Async<string> =
                         return;
                     }
                     const recognition = new SpeechRecognition();
-                    recognition.lang = 'en-US';
+                    recognition.lang = '%s';
                     recognition.interimResults = false;
                     recognition.maxAlternatives = 1;
                     let resolved = false;
@@ -45,7 +46,7 @@ let recognizeSpeechOnce (js: IJSRuntime) : Async<string> =
                     };
                     recognition.start();
                 })
-            """).AsTask() |> Async.AwaitTask
+            """ safeLang).AsTask() |> Async.AwaitTask
     }
 
 let private getCurrentTree (model: SubModel) =

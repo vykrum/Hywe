@@ -75,30 +75,30 @@ let controlAndInstructions model dispatch (js: IJSRuntime) canUndo canRedo =
             attr.``class`` "toggle-column"
 
             let siteOptions = [
-                "None", not model.UseBoundary, (fun () -> Haptics.trigger js HapticPattern.Tick; dispatch (ToggleBoundary false))
-                "Boundary", model.UseBoundary, (fun () -> Haptics.trigger js HapticPattern.Tick; dispatch (ToggleBoundary true))
+                (I18n.t I18n.K.Boundary.None), not model.UseBoundary, (fun () -> Haptics.trigger js HapticPattern.Tick; dispatch (ToggleBoundary false))
+                (I18n.t I18n.K.Boundary.Boundary), model.UseBoundary, (fun () -> Haptics.trigger js HapticPattern.Tick; dispatch (ToggleBoundary true))
             ]
             let countOptions = [
-                "Relative", not model.UseAbsolute, (fun () -> Haptics.trigger js HapticPattern.Tick; dispatch (ToggleAbsolute false))
-                "Absolute", model.UseAbsolute, (fun () -> Haptics.trigger js HapticPattern.Tick; dispatch (ToggleAbsolute true))
+                (I18n.t I18n.K.Boundary.Relative), not model.UseAbsolute, (fun () -> Haptics.trigger js HapticPattern.Tick; dispatch (ToggleAbsolute false))
+                (I18n.t I18n.K.Boundary.Absolute), model.UseAbsolute, (fun () -> Haptics.trigger js HapticPattern.Tick; dispatch (ToggleAbsolute true))
             ]
             let baseOptions = [
-                "None", not model.UseMapBase, (fun () -> Haptics.trigger js HapticPattern.Select; dispatch (ToggleMapBase false))
-                "Map", model.UseMapBase, (fun () ->
+                (I18n.t I18n.K.Boundary.None), not model.UseMapBase, (fun () -> Haptics.trigger js HapticPattern.Select; dispatch (ToggleMapBase false))
+                (I18n.t I18n.K.Boundary.Map), model.UseMapBase, (fun () ->
                     Haptics.trigger js HapticPattern.Select
                     dispatch (ToggleMapBase true)
                     js.InvokeVoidAsync("Hymap.init").AsTask() |> ignore
                 )
             ]
             let courtOptions = [
-                "Off", not model.AutoCourts, (fun () -> Haptics.trigger js HapticPattern.Tick; dispatch (ToggleAutoCourts false))
-                "Auto", model.AutoCourts, (fun () -> Haptics.trigger js HapticPattern.Tick; dispatch (ToggleAutoCourts true))
+                (I18n.t I18n.K.Boundary.Off), not model.AutoCourts, (fun () -> Haptics.trigger js HapticPattern.Tick; dispatch (ToggleAutoCourts false))
+                (I18n.t I18n.K.Boundary.Auto), model.AutoCourts, (fun () -> Haptics.trigger js HapticPattern.Tick; dispatch (ToggleAutoCourts true))
             ]
 
-            toggleRow "Site:" true siteOptions
-            toggleRow "Count:" model.UseBoundary countOptions
-            toggleRow "Base:" model.UseBoundary baseOptions
-            toggleRow "Courts:" true courtOptions
+            toggleRow (I18n.t I18n.K.Boundary.Site) true siteOptions
+            toggleRow (I18n.t I18n.K.Boundary.Count) model.UseBoundary countOptions
+            toggleRow (I18n.t I18n.K.Boundary.Base) model.UseBoundary baseOptions
+            toggleRow (I18n.t I18n.K.Boundary.Courts) true courtOptions
         }
 
         // Col 2: Dimensions & Scale
@@ -112,12 +112,12 @@ let controlAndInstructions model dispatch (js: IJSRuntime) canUndo canRedo =
             div {
                 attr.``class`` dimInputsClass
 
-                renderNumericInput "Width:" model.DisplayWidth areDimensionsDisabled (UpdateLogicalWidth >> dispatch)
-                renderNumericInput "Height:" model.DisplayHeight areDimensionsDisabled (UpdateLogicalHeight >> dispatch)
+                renderNumericInput (I18n.t I18n.K.Boundary.Width) model.DisplayWidth areDimensionsDisabled (UpdateLogicalWidth >> dispatch)
+                renderNumericInput (I18n.t I18n.K.Boundary.Height) model.DisplayHeight areDimensionsDisabled (UpdateLogicalHeight >> dispatch)
 
                 div {
                     attr.``class`` "field-group"
-                    span { attr.``class`` "hywe-label"; text "Scale:" }
+                    span { attr.``class`` "hywe-label"; text (I18n.t I18n.K.Boundary.Scale) }
                     span { 
                         attr.``class`` "boundary-scale-text"
                         text (sprintf "%d : 1" (int scaleRatio))
@@ -134,21 +134,21 @@ let controlAndInstructions model dispatch (js: IJSRuntime) canUndo canRedo =
                 attr.``type`` "button"
                 attr.``class`` (classList [ "hywe-btn u-w-full", true; "active", model.ShowInstructions ])
                 on.click (fun _ -> dispatch ToggleInstructions)
-                text "Boundary Guide"
+                text (I18n.t I18n.K.Boundary.Guide)
             }
             button {
                 attr.``type`` "button"
                 attr.``class`` "hywe-btn u-w-full"
                 attr.disabled (not model.UseBoundary || model.UseMapBase || model.IsLocked)
                 on.click (fun _ -> dispatch RequestResetBoundary)
-                text "Reset Boundary"
+                text (I18n.t I18n.K.Boundary.Reset)
             }
             div {
                 attr.``class`` "action-trio-row"
                 let (lockTitle, lockText) =
                     match model.IsLocked with
-                    | true -> "Unlock boundary editor", "Locked"
-                    | false -> "Lock boundary editor to prevent accidental changes", "Lock"
+                    | true -> "Unlock boundary editor", (I18n.t I18n.K.Boundary.Locked)
+                    | false -> "Lock boundary editor to prevent accidental changes", (I18n.t I18n.K.Boundary.Lock)
 
                 let trioBtn title disabled isActive onClick content =
                     button {
@@ -160,8 +160,8 @@ let controlAndInstructions model dispatch (js: IJSRuntime) canUndo canRedo =
                         text content
                     }
 
-                trioBtn "Undo last action (Ctrl+Z)" (not canUndo || model.IsLocked || not model.UseBoundary) false (fun () -> dispatch UndoBoundary) "Undo"
-                trioBtn "Redo last action (Ctrl+Y)" (not canRedo || model.IsLocked || not model.UseBoundary) false (fun () -> dispatch RedoBoundary) "Redo"
+                trioBtn "Undo last action (Ctrl+Z)" (not canUndo || model.IsLocked || not model.UseBoundary) false (fun () -> dispatch UndoBoundary) (I18n.t I18n.K.Boundary.Undo)
+                trioBtn "Redo last action (Ctrl+Y)" (not canRedo || model.IsLocked || not model.UseBoundary) false (fun () -> dispatch RedoBoundary) (I18n.t I18n.K.Boundary.Redo)
                 trioBtn lockTitle (not model.UseBoundary) model.IsLocked (fun () -> dispatch ToggleLock) lockText
             }
         }
@@ -221,13 +221,13 @@ let instructionsModal model dispatch (js: IJSRuntime) =
 
                 div {
                     attr.style "display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom: 1px solid #e0e0e0; padding-bottom: 8px;"
-                    h4 { attr.style "margin: 0; font-size: 1.05rem; color: #111; font-weight: 600;"; text "Boundary Guide" }
+                    h4 { attr.style "margin: 0; font-size: 1.05rem; color: #111; font-weight: 600;"; text (I18n.t I18n.K.Boundary.Guide) }
                     button {
                         attr.``type`` "button"
                         attr.``class`` "hywe-btn"
                         attr.style "padding: 2px 8px; font-size: 0.85rem;"
                         on.click (fun _ -> closeGuide ())
-                        text "Close"
+                        text (I18n.t I18n.K.Boundary.Close)
                     }
                 }
 

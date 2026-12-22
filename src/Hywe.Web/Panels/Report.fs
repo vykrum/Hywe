@@ -5,6 +5,7 @@ open ModelTypes
 open System
 open Hywe.Core
 open Hywe.Core.Coxel
+open Hywe.Web
 
 // --- DATA TYPES ---
 
@@ -646,19 +647,19 @@ let viewReport (model: Model) dispatch =
         
         div {
             attr.``class`` "teach-intro-section"
-            h2 { attr.``class`` "teach-intro-title"; text "Report Generation" }
+            h2 { attr.``class`` "teach-intro-title"; text (I18n.t I18n.K.Report.Title) }
             p { 
                 attr.``class`` "teach-intro-text"
-                text "Consolidates all generated configurations in a single compilation."
+                text (I18n.t I18n.K.Report.Subtitle)
             }
         }
         
-        renderToggleRow "Cover Page" opts.IncludeCover (fun v -> updateOpts (fun o -> { o with IncludeCover = v }))
+        renderToggleRow (I18n.t I18n.K.Report.CoverPage) opts.IncludeCover (fun v -> updateOpts (fun o -> { o with IncludeCover = v }))
         
         if opts.IncludeCover then
             let isLocked = model.ViewLocked
             let noticeClass = if isLocked then "report-cover-notice locked" else "report-cover-notice unlocked"
-            let msg = if isLocked then "(3D view locked: will be included in cover page)" else "Please lock 3D view for inclusion in cover page"
+            let msg = if isLocked then (I18n.t I18n.K.Report.CoverLocked) else (I18n.t I18n.K.Report.CoverUnlocked)
 
             div {
                 attr.``class`` noticeClass
@@ -683,17 +684,17 @@ let viewReport (model: Model) dispatch =
                     attr.``class`` "report-section-toggles"
                     div {
                         attr.``class`` "report-toggle-group"
-                        renderToggleRow "Flow Chart" s.FlowChart (fun v -> updateOpts (fun o -> { o with LevelSections = Map.add marker { s with FlowChart = v } o.LevelSections }))
-                        renderToggleRow "Batch Overview (Grid)" s.BatchOverview (fun v -> updateOpts (fun o -> { o with LevelSections = Map.add marker { s with BatchOverview = v } o.LevelSections }))
+                        renderToggleRow (I18n.t I18n.K.Report.FlowChart) s.FlowChart (fun v -> updateOpts (fun o -> { o with LevelSections = Map.add marker { s with FlowChart = v } o.LevelSections }))
+                        renderToggleRow (I18n.t I18n.K.Report.BatchGrid) s.BatchOverview (fun v -> updateOpts (fun o -> { o with LevelSections = Map.add marker { s with BatchOverview = v } o.LevelSections }))
                     }
                     div {
                         attr.``class`` "report-toggle-group with-action"
-                        renderToggleRow "Individual Variations" s.Variations (fun v -> updateOpts (fun o -> { o with LevelSections = Map.add marker { s with Variations = v } o.LevelSections }))
+                        renderToggleRow (I18n.t I18n.K.Report.Variations) s.Variations (fun v -> updateOpts (fun o -> { o with LevelSections = Map.add marker { s with Variations = v } o.LevelSections }))
                         button {
                             attr.disabled (not s.Variations)
                             attr.``class`` "hywe-btn report-filter-toggle"
                             on.click (fun _ -> if s.Variations then updateOpts (fun o -> { o with LevelSections = Map.add marker { s with IsFilterExpanded = not s.IsFilterExpanded } o.LevelSections }))
-                            text (if s.Variations && s.IsFilterExpanded then "Hide filters" else "Filter variations")
+                            text (if s.Variations && s.IsFilterExpanded then (I18n.t I18n.K.Report.FilterHide) else (I18n.t I18n.K.Report.FilterShow))
                         }
                     }
                 }
@@ -727,12 +728,12 @@ let viewReport (model: Model) dispatch =
                             button {
                                 attr.``class`` "hywe-btn report-mini-btn"
                                 on.click (fun _ -> updateOpts (fun o -> { o with LevelSections = Map.add marker { s with SelectedVariations = Set.ofList [0..23] } o.LevelSections }))
-                                text "All"
+                                text (I18n.t I18n.K.Common.All)
                             }
                             button {
                                 attr.``class`` "hywe-btn report-mini-btn"
                                 on.click (fun _ -> updateOpts (fun o -> { o with LevelSections = Map.add marker { s with SelectedVariations = Set.empty } o.LevelSections }))
-                                text "None"
+                                text (I18n.t I18n.K.Common.None)
                             }
                             match rankMapOpt with
                             | Some _ ->
@@ -740,14 +741,14 @@ let viewReport (model: Model) dispatch =
                                     attr.``class`` ("hywe-btn report-mini-btn" + (if model.SortBatchByScore then " active" else ""))
                                     attr.title "Toggle between sequence order and best rank order"
                                     on.click (fun _ -> dispatch ToggleBatchSort)
-                                    text (if model.SortBatchByScore then "Sort: Rank" else "Sort: Seq")
+                                    text (if model.SortBatchByScore then (I18n.t I18n.K.Report.SortRank) else (I18n.t I18n.K.Report.SortSeq))
                                 }
                             | None ->
                                 button {
                                     attr.``class`` "hywe-btn report-mini-btn"
                                     attr.title "Compute all 24 variations to show ranks"
                                     on.click (fun _ -> dispatch ComputeBatchRanks)
-                                    text (if model.IsHyweaving && model.BatchProgress > 0 && model.BatchProgress < 24 then $"Ranking ({model.BatchProgress}/24)" else "Rank Configurations")
+                                    text (if model.IsHyweaving && model.BatchProgress > 0 && model.BatchProgress < 24 then $"Ranking ({model.BatchProgress}/24)" else (I18n.t I18n.K.Batch.RankBtn))
                                 }
                         }
                         div {
@@ -782,19 +783,19 @@ let viewReport (model: Model) dispatch =
         let reportPages = buildPageManifest opts markers
         div {
             attr.``class`` "report-page-count"
-            text (sprintf "Report ready — %d pages" reportPages.Length)
+            text (I18n.fmt I18n.K.Report.ReadyFmt [| reportPages.Length |])
         }
         
         if not canGenerate then
             let missing = [
-                if not hasAuthor then "Woven by"
-                if expWords = 0 then "Weave name (min 3 words)"
-                elif expWords < 3 then sprintf "Weave name (min 3 words, currently %d)" expWords
-                elif opts.ProjectTitle.Trim().Length < 8 then "Weave name (min 8 characters)"
+                if not hasAuthor then I18n.t I18n.K.Report.MissingAuthor
+                if expWords = 0 then I18n.t I18n.K.Report.MissingName3
+                elif expWords < 3 then I18n.fmt I18n.K.Report.MissingNameCountFmt [| expWords |]
+                elif opts.ProjectTitle.Trim().Length < 8 then I18n.t I18n.K.Report.MissingNameChars
             ]
             div {
                 attr.``class`` "report-warning"
-                text (sprintf "Missing: %s" (String.concat ", " missing))
+                text (I18n.fmt I18n.K.Report.MissingFmt [| String.concat ", " missing |])
             }
         
         button {
@@ -802,13 +803,13 @@ let viewReport (model: Model) dispatch =
             attr.title (if not canGenerate then "Please set Weave name (at least 3 words) and Woven by above" else "Generate Report (PDF)")
             attr.disabled (model.IsGeneratingReport || not canGenerate)
             on.click (fun _ -> dispatch GenerateReport)
-            text (if model.IsGeneratingReport then "Generating..." else "Generate Report (PDF)")
+            text (if model.IsGeneratingReport then (I18n.t I18n.K.Report.Generating) else (I18n.t I18n.K.Report.Generate))
         }
         
         if model.IsGeneratingReport then
             div {
                 attr.``class`` "report-status"
                 span { attr.``class`` "report-spinner" }
-                text "Processing layouts and compiling report..."
+                text (I18n.t I18n.K.Report.Compiling)
             }
     }

@@ -1,5 +1,6 @@
 module NodeElement
 
+open Hywe.Web
 open System
 open Bolero
 open Bolero.Html
@@ -194,7 +195,7 @@ let private renderDropIndicators (dropTargetMode: DropMode option) : Node =
     | Some DropAsChild ->
         div {
             attr.``class`` "drop-badge-child"
-            text "↳ child"
+            text (I18n.t I18n.K.Node.ChildBadge)
         }
     | Some DropBefore ->
         div { attr.``class`` "drop-line-before" }
@@ -228,6 +229,9 @@ let private renderInlineControls
                     dispatch (SelectNode (Some node.Id))
             )
             on.input (fun e -> dispatch (UpdateName (node.Id, string e.Value)))
+            on.change (fun e -> dispatch (CommitNodeName (node.Id, string e.Value)))
+            on.blur (fun _ -> dispatch (CommitNodeName (node.Id, node.Name)))
+            on.keydown (fun e -> if e.Key = "Enter" then dispatch (CommitNodeName (node.Id, node.Name)))
         }
 
         // Inline Weight / Area Input
@@ -391,7 +395,7 @@ let renderPropertiesBar (model: SubModel) (dispatch: SubMsg -> unit) : Node =
                     span { attr.``class`` "prop-badge prop-badge-nest"; text $"N{nId}" }
                 | None ->
                     if isRoot && model.ActiveLevel = 0 then
-                        span { attr.``class`` "prop-badge prop-badge-root"; text "ROOT" }
+                        span { attr.``class`` "prop-badge prop-badge-root"; text (I18n.t I18n.K.Node.RootBadge) }
                     elif isRoot then
                         span { attr.``class`` "prop-badge prop-badge-level"; text $"L{model.ActiveLevel}" }
                     else
@@ -406,19 +410,22 @@ let renderPropertiesBar (model: SubModel) (dispatch: SubMsg -> unit) : Node =
 
             div {
                 attr.``class`` "prop-field"
-                span { attr.``class`` "prop-label"; text "Label" }
+                span { attr.``class`` "prop-label"; text (I18n.t I18n.K.Node.LabelField) }
                 input {
                     attr.``class`` "prop-input"
                     attr.value node.Name
                     attr.placeholder "Name"
                     "readonly" => isAnchorForThisView
                     on.input (fun e -> dispatch (UpdateName (node.Id, string e.Value)))
+                    on.change (fun e -> dispatch (CommitNodeName (node.Id, string e.Value)))
+                    on.blur (fun _ -> dispatch (CommitNodeName (node.Id, node.Name)))
+                    on.keydown (fun e -> if e.Key = "Enter" then dispatch (CommitNodeName (node.Id, node.Name)))
                 }
             }
 
             div {
                 attr.``class`` "prop-field prop-field-sm"
-                span { attr.``class`` "prop-label"; text "Area" }
+                span { attr.``class`` "prop-label"; text (I18n.t I18n.K.Node.AreaField) }
                 div {
                     attr.``class`` "prop-stepper"
                     button {
@@ -462,26 +469,26 @@ let renderPropertiesBar (model: SubModel) (dispatch: SubMsg -> unit) : Node =
                 if nestIdOpt.IsNone then
                     button {
                         attr.``class`` "hywe-btn prop-action-btn"
-                        attr.title "Add Child"
+                        attr.title (I18n.t I18n.K.Prop.AddChildTitle)
                         on.pointerdown (fun _ -> dispatch (AddChild node.Id))
                         SvgAdd().Elt()
-                        span { text "Child" }
+                        span { text (I18n.t I18n.K.Prop.Child) }
                     }
                 if Actions.deleteActionLogic.IsApplicable model node then
                     button {
                         attr.``class`` "hywe-btn prop-action-btn prop-btn-delete"
-                        attr.title (if isRoot && model.ActiveNest.IsSome then "Delete Nest" else "Delete Node")
+                        attr.title (if isRoot && model.ActiveNest.IsSome then I18n.t I18n.K.Prop.DeleteNest else I18n.t I18n.K.Prop.Delete)
                         on.pointerdown (fun _ -> dispatch (PrepareAction (node.Id, ActionIds.Delete)))
                         SvgDelete().Elt()
-                        span { text (if isRoot && model.ActiveNest.IsSome then "Delete Nest" else "Delete") }
+                        span { text (if isRoot && model.ActiveNest.IsSome then I18n.t I18n.K.Prop.DeleteNest else I18n.t I18n.K.Prop.Delete) }
                     }
                 if Actions.elevateActionLogic.IsApplicable model node then
                     button {
                         attr.``class`` "hywe-btn prop-action-btn prop-btn-elevate"
-                        attr.title "Elevate Node"
+                        attr.title (I18n.t I18n.K.Prop.ElevateTitle)
                         on.pointerdown (fun _ -> dispatch (PrepareAction (node.Id, ActionIds.Elevate)))
                         SvgElevate().Elt()
-                        span { text "Elevate" }
+                        span { text (I18n.t I18n.K.Prop.Elevate) }
                     }
                 match nestIdOpt with
                 | Some nId ->
@@ -494,10 +501,10 @@ let renderPropertiesBar (model: SubModel) (dispatch: SubMsg -> unit) : Node =
                 | None when Actions.nestActionLogic.IsApplicable model node ->
                     button {
                         attr.``class`` "hywe-btn prop-action-btn prop-btn-nest"
-                        attr.title "Nest Node"
+                        attr.title (I18n.t I18n.K.Prop.NestTitle)
                         on.pointerdown (fun _ -> dispatch (PrepareAction (node.Id, ActionIds.Nest)))
                         SvgNest().Elt()
-                        span { text "Nest" }
+                        span { text (I18n.t I18n.K.Prop.Nest) }
                     }
                 | _ -> ()
 

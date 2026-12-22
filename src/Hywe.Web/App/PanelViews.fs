@@ -10,6 +10,7 @@ open PageElements
 open ModelTypes
 open Bolero.Html
 open Hywe.Core
+open Hywe.Web
 open Tutorial
 open ModelHelpers
 
@@ -123,7 +124,7 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                         attr.style "padding: 2px 9px; font-size: 10px; border-radius: 10px; color: #64748b;"
                         attr.title "Generate all 24 variations to show ranks below each slider marker"
                         on.click (fun _ -> dispatch ComputeBatchRanks)
-                        text "Rank Configurations"
+                        text (I18n.t I18n.K.Batch.RankBtn)
                     }
                 }
 
@@ -373,7 +374,7 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                             "position: absolute; top: 10px; left: 10px; height: 34px; padding: 0 10px; border-radius: 17px; z-index: 10; border: none; backdrop-filter: blur(4px); font-size: 11px; font-weight: 600; " +
                             (if model.IsolateActiveLevel3D then "background: #333333; color: #ffffff;" else "background: rgba(255,255,255,0.75); color: #333333;"))
                         on.pointerdown (fun _ -> dispatch ToggleIsolateLevel3D)
-                        text (if model.IsolateActiveLevel3D then $"L{model.Tree.ActiveLevel} Focus" else "All Levels")
+                        text (if model.IsolateActiveLevel3D then I18n.fmt I18n.K.ThreeD.FocusFmt [| model.Tree.ActiveLevel |] else I18n.t I18n.K.ThreeD.AllLevels)
                     }
 
                     button {
@@ -414,18 +415,18 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                     let meta = ExportHelpers.createExportMetadata model lvlStr
                     div {
                         attr.style "display: flex; align-items: center; gap: 6px; margin: 4px 0 2px; font-size: 11px; color: #64748b;"
-                        span { text "Sort:" }
+                        span { text (I18n.t I18n.K.Batch.SortLabel) }
                         button {
                             attr.``class`` ("hywe-btn" + (if not model.SortBatchByScore then " active" else ""))
                             attr.style "padding: 2px 8px; font-size: 10px; border-radius: 10px;"
                             on.click (fun _ -> if model.SortBatchByScore then dispatch ToggleBatchSort)
-                            text "Sequence"
+                            text (I18n.t I18n.K.Batch.SortSequence)
                         }
                         button {
                             attr.``class`` ("hywe-btn" + (if model.SortBatchByScore then " active" else ""))
                             attr.style "padding: 2px 8px; font-size: 10px; border-radius: 10px;"
                             on.click (fun _ -> if not model.SortBatchByScore then dispatch ToggleBatchSort)
-                            text "Best Score"
+                            text (I18n.t I18n.K.Batch.SortBestScore)
                         }
                     }
                     alternateConfigurations
@@ -446,7 +447,7 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                         // Text Above - Multi-line, width constrained to match 4x6 grid (156px)
                         div {
                             attr.style "font-family: 'Outfit', system-ui, sans-serif; font-size: 1.1em; letter-spacing: 0.5px; color: #666; width: 156px; margin-bottom: 15px; text-align: center; font-weight: 500; line-height: 1.3;"
-                            text "Generating Configurations"
+                            text (I18n.t I18n.K.Batch.Generating)
                         }
 
                         span { attr.``class`` "spinner"; attr.style "display: block; margin-bottom: 25px;" }
@@ -492,4 +493,6 @@ let view model dispatch (js: IJSRuntime) =
         viewHyweTabs model dispatch
         viewHywePanels model dispatch js
         Overlays.viewConfirmOverlay model dispatch
+        Overlays.viewLangModal model dispatch
+        Overlays.viewLangUnsupportedModal model dispatch
     }

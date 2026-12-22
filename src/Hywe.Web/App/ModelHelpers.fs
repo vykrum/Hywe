@@ -6,6 +6,7 @@ open PageElements
 open ModelTypes
 open Bolero.Html
 open Tutorial
+open Hywe.Web
 
 // View helpers
 let iconSwitchNode model = drawMenuIcon (match model.EditorMode with Syntax | Describe -> pathSwitchNode | Interactive -> pathSwitchCode)
@@ -108,21 +109,43 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
                     ""
             }
 
-            match model.InstallPromptAvailable with
-            | false -> empty()
-            | true ->
-                div {
-                    attr.style "margin-left: auto; margin-top: 6px; pointer-events: auto; display: flex; align-items: center;"
+            div {
+                attr.style "margin-left: auto; margin-top: 6px; pointer-events: auto; display: flex; align-items: center; gap: 4px;"
+                if model.InstallPromptAvailable then
                     button {
                         attr.``class`` "hywe-btn"
                         attr.title "Install as an App"
-                        attr.style "display: flex; align-items: center; gap: 2px; padding: 1px 4px; border: 1px solid rgba(0,0,0,0.1); background: transparent; box-shadow: none; opacity: 0.6; transition: opacity 0.2s ease;"
+                        attr.style "display: flex; align-items: center; justify-content: center; padding: 2px 4px; height: 18px; border: 1px solid rgba(0,0,0,0.1); background: transparent; box-shadow: none; opacity: 0.65; transition: opacity 0.2s ease;"
                         on.click (fun _ -> dispatch InstallRequested)
                         
-                        rawHtml """<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#666" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>"""
-                        span { attr.style "font-size: 8.5px; font-weight: 400; color: #666; letter-spacing: -0.3px;"; text "Install" }
+                        rawHtml """<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#666" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>"""
+                    }
+
+                select {
+                    attr.key (if model.ShowLangModal then "lang-modal" else $"lang-{model.Language}-{model.CustomLocales.Length}")
+                    attr.style "font-size: 9px; font-weight: 600; padding: 0 2px; height: 18px; width: auto; min-width: 0; border-radius: 4px; color: #555; background: transparent; border: 1px solid rgba(0,0,0,0.12); cursor: pointer; flex-shrink: 0;"
+                    attr.title (I18n.t I18n.K.Meta.LangTitle)
+                    attr.value model.Language
+                    on.pointerdown (fun _ -> dispatch CheckLangSupport)
+                    on.change (fun e -> dispatch (SetLanguage (unbox<string> e.Value)))
+                    for loc in I18n.primaryLocales @ model.CustomLocales do
+                        option {
+                            attr.value loc.Code
+                            attr.title loc.NativeName
+                            text loc.ShortLabel
+                        }
+                    option {
+                        attr.value "__other__"
+                        attr.title (I18n.t I18n.K.Meta.LoadMoreLangs)
+                        text "+"
                     }
                 }
+                if model.IsTranslatingUi then
+                    span {
+                        attr.style "font-size: 8.5px; color: #64748b; white-space: nowrap;"
+                        text "…"
+                    }
+            }
         }
         
         // 2. Waggle Exchange Drawer
@@ -145,15 +168,15 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
                         attr.style "display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px;"
                         
                         // Save
-                        drawerActionBtn "Save" "Save" (Some SaveRequested) iconSave dispatch ""
+                        drawerActionBtn "Save" (I18n.t I18n.K.Drawer.Save) (Some SaveRequested) iconSave dispatch ""
 
                         // Load
-                        drawerActionBtn "Load" "Load" (Some ImportRequested) iconLoad dispatch ""
+                        drawerActionBtn "Load" (I18n.t I18n.K.Drawer.Load) (Some ImportRequested) iconLoad dispatch ""
 
                         // Share
                         drawerActionBtn 
                             (match model.ShowLinkCopied with true -> "Link Shared!" | false -> "Share Link")
-                            (match model.ShowLinkCopied with true -> "Copied" | false -> "Share")
+                            (match model.ShowLinkCopied with true -> I18n.t I18n.K.Drawer.Copied | false -> I18n.t I18n.K.Drawer.Share)
                             (Some ShareLink)
                             (iconShare model)
                             dispatch
@@ -162,7 +185,7 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
                         // Reset
                         drawerActionBtn 
                             "Hard Reset" 
-                            "Reset"
+                            (I18n.t I18n.K.Drawer.Reset)
                             (Some (ToggleConfirm (Some ConfirmAction.ResetWorkspace))) 
                             iconReset 
                             dispatch 
@@ -175,7 +198,7 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
                         // Header row with Presets
                         div {
                             attr.style "font-size: 9.5px; font-weight: 700; color: #999; text-transform: uppercase; letter-spacing: 0.5px; text-align: left; border-bottom: 1px solid #e0e0e0; margin-bottom: 2px; padding-bottom: 2px; width: 100%;"
-                            text "Presets"
+                            text (I18n.t I18n.K.Drawer.Presets)
                         }
                         
                         let presetLink name label isActive =
@@ -194,10 +217,10 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
 
                         div {
                             attr.style "display: grid; grid-template-columns: 1fr 1fr; gap: 2px 4px; width: 100%; margin-top: 2px;"
-                            presetLink "Simple" "Simple" true
-                            presetLink "Branched" "Branch" true
-                            presetLink "Stacked" "Stack" true
-                            presetLink "Nest" "Nest" false
+                            presetLink "Simple" (I18n.t I18n.K.Drawer.PresetSimple) true
+                            presetLink "Branched" (I18n.t I18n.K.Drawer.PresetBranch) true
+                            presetLink "Stacked" (I18n.t I18n.K.Drawer.PresetStack) true
+                            presetLink "Nest" (I18n.t I18n.K.Drawer.PresetNest) false
                         }
                         
                         div {
@@ -209,12 +232,12 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
                             | _ ->
                                 let panelBadge =
                                     match model.ActivePanel with
-                                    | TreePanel -> "Tree"
-                                    | BoundaryPanel -> "Boundary"
-                                    | LayoutPanel -> "Layout"
-                                    | AnalyzePanel -> "Analysis"
-                                    | ViewPanel -> "3D View"
-                                    | BatchPanel -> "Variations"
+                                    | TreePanel -> I18n.t I18n.K.Tab.Program
+                                    | BoundaryPanel -> I18n.t I18n.K.Tab.Boundary
+                                    | LayoutPanel -> I18n.t I18n.K.Tab.Layout
+                                    | AnalyzePanel -> I18n.t I18n.K.Tab.Analyze
+                                    | ViewPanel -> I18n.t I18n.K.Tab.ThreeD
+                                    | BatchPanel -> I18n.t I18n.K.Tab.Batch
                                     | _ -> ""
 
                                 button {
@@ -229,7 +252,7 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
                                     div {
                                         attr.style "display: flex; align-items: center; gap: 4px;"
                                         rawHtml """<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>"""
-                                        span { text "Harvest" }
+                                        span { text (I18n.t I18n.K.Drawer.Harvest) }
                                     }
                                     if panelBadge <> "" then
                                         span {
@@ -247,7 +270,7 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
                                     dispatch ToggleWorkspaceCollapse
                                 )
                                 rawHtml """<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>"""
-                                text "Gallery"
+                                text (I18n.t I18n.K.Drawer.Gallery)
                             }
                         }
                     }
@@ -273,7 +296,7 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
                     on.click (fun _ -> dispatch ToggleWorkspaceCollapse)
                     span { 
                         attr.style "white-space: pre;"
-                        text "Waggle  Exchange" 
+                        text (I18n.t I18n.K.Drawer.WaggleExchange) 
                     }
                 }
             }
@@ -294,7 +317,7 @@ let viewSessionMetadataBar (model: Model) (dispatch: Message -> unit) =
             attr.``class`` "workspace-meta-title-wrapper"
             input {
                 attr.``class`` "workspace-meta-title"
-                attr.placeholder "Weave name..."
+                attr.placeholder (I18n.t I18n.K.Meta.WeaveName)
                 attr.title "Weave name (at least 3 words, required before committing to dataset or generating report)"
                 attr.value model.TeachMetadata.ExplorationDescription
                 on.input (fun e -> dispatch (SetExplorationTitle (unbox<string> e.Value)))
@@ -311,7 +334,7 @@ let viewSessionMetadataBar (model: Model) (dispatch: Message -> unit) =
 
             input {
                 attr.``class`` "workspace-meta-author"
-                attr.placeholder "Woven by..."
+                attr.placeholder (I18n.t I18n.K.Meta.WovenBy)
                 attr.title "Woven by (required before committing to dataset or generating report)"
                 attr.value model.TeachMetadata.Author
                 on.input (fun e -> dispatch (SetAuthor (unbox<string> e.Value)))
@@ -341,7 +364,7 @@ let viewEditorPanel (model: Model) (dispatch: Message -> unit) =
                 attr.id "hywe-describe-input"
                 attr.``class`` "hyweSyntax"
                 attr.style "min-height: 150px; width: 100%; resize: vertical; font-family: inherit; line-height: 1.45;"
-                attr.placeholder "Describe your layout (vague or detailed)... e.g., 'Cozy 2-bedroom house with a central courtyard' or 'L0: Living 20 leading to Kitchen 12 and Entry 8'"
+                attr.placeholder (I18n.t I18n.K.Describe.Placeholder)
                 attr.value model.DescribePrompt
                 attr.disabled model.IsGeneratingSyntax
                 on.input (fun e -> dispatch (SetDescribePrompt (unbox<string> e.Value)))
@@ -365,7 +388,7 @@ let viewEditorPanel (model: Model) (dispatch: Message -> unit) =
                     | None ->
                         div {
                             attr.style "font-size: 0.8rem; opacity: 0.75;"
-                            text "Generating layout syntax..."
+                            text (I18n.t I18n.K.Common.GeneratingSyntax)
                         }
                 }
             else empty()
@@ -405,9 +428,9 @@ let viewGenerateButton (model: Model) (dispatch: Message -> unit) =
             on.click (fun _ -> dispatch GenerateSyntaxFromPrompt)
             if model.IsGeneratingSyntax then
                 span { attr.key "gen-spinner"; attr.``class`` "spinner" }
-                span { attr.key "gen-lbl"; attr.``class`` "hyweave-main-text"; text "G E N E R A T I N G . . ." }
+                span { attr.key "gen-lbl"; attr.``class`` "hyweave-main-text"; text (I18n.t I18n.K.Describe.Generating) }
             else
-                span { attr.key "gen-main-txt"; attr.``class`` "hyweave-main-text"; text "G E N E R A T E" }
+                span { attr.key "gen-main-txt"; attr.``class`` "hyweave-main-text"; text (I18n.t I18n.K.Describe.Generate) }
         }
     }
 
@@ -445,16 +468,16 @@ let viewHyweButton (model: Model) (dispatch: Message -> unit) =
                     span { 
                         attr.key "stop-lbl"
                         attr.``class`` "stop-label"
-                        span { attr.style "color: #E67E22; font-weight: bold;white-space: pre"; text " S T O P " } 
+                        span { attr.style "color: #E67E22; font-weight: bold;white-space: pre"; text (I18n.t I18n.K.Hyweave.Stop) } 
                         text "h y W E A V E i n g" 
                     }
                 }
             | false -> 
                 match syntaxAltered with
                 | true ->
-                    span { attr.``class`` "hyweave-prompt"; text "input altered" }
+                    span { attr.``class`` "hyweave-prompt"; text (I18n.t I18n.K.Hyweave.Altered) }
                     span { attr.key "hy-tree-main-txt"; attr.``class`` "hyweave-main-text"; text "h y W E A V E" }
-                    span { attr.``class`` "hyweave-prompt"; text "to regenerate" }
+                    span { attr.``class`` "hyweave-prompt"; text (I18n.t I18n.K.Hyweave.Regenerate) }
                 | false -> 
                     span { attr.key "hy-tree-idle-txt"; text "h y W E A V E" }
         }
@@ -492,16 +515,16 @@ let viewBoundaryWeaveButton (model: Model) (dispatch: Message -> unit) =
                     span { 
                         attr.key "stop-lbl"
                         attr.``class`` "stop-label"
-                        span { attr.style "color: #E67E22; font-weight: bold;white-space: pre"; text " S T O P " } 
+                        span { attr.style "color: #E67E22; font-weight: bold;white-space: pre"; text (I18n.t I18n.K.Hyweave.Stop) } 
                         text "h y W E A V E i n g" 
                     }
                 }
             | false -> 
                 match isChanged with
                 | true ->
-                    span { attr.key "boundary-altered-prompt"; attr.``class`` "hyweave-prompt"; text "boundary altered" }
+                    span { attr.key "boundary-altered-prompt"; attr.``class`` "hyweave-prompt"; text (I18n.t I18n.K.Hyweave.Altered) }
                     span { attr.key "boundary-altered-main"; attr.``class`` "hyweave-main-text"; text "h y W E A V E" }
-                    span { attr.key "boundary-altered-apply"; attr.``class`` "hyweave-prompt"; text "to apply changes" }
+                    span { attr.key "boundary-altered-apply"; attr.``class`` "hyweave-prompt"; text (I18n.t I18n.K.Hyweave.Regenerate) }
                 | false -> 
                     span { attr.key "boundary-idle-text"; text "h y W E A V E" }
         }
@@ -546,7 +569,7 @@ let viewHyweTabs (model: Model) (dispatch: Message -> unit) =
 
             let dynamicTitle =
                 if isBoundaryTab then
-                    if isBoundaryActive then "Boundary (Bound)" else "Boundary (Unbound)"
+                    if isBoundaryActive then I18n.t I18n.K.Tab.BoundaryBound else I18n.t I18n.K.Tab.BoundaryUnbound
                 else title
 
             button {
@@ -573,20 +596,20 @@ let viewHyweTabs (model: Model) (dispatch: Message -> unit) =
             }
 
         // Inputs
-        tab "Program"  pathTree          TreePanel     TabTreePanel
-        tab "Boundary" pathBoundary      BoundaryPanel NoBadge
+        tab (I18n.t I18n.K.Tab.Program)   pathTree          TreePanel     TabTreePanel
+        tab (I18n.t I18n.K.Tab.Boundary) pathBoundary      BoundaryPanel NoBadge
 
         divider ()
 
         // Analysis / Visualizations
-        tab "Layout"   pathLayout        LayoutPanel   TabLayoutPanel
-        tab "Analyze"  pathAnalyze       AnalyzePanel  NoBadge
-        tab "3D"       path3D            ViewPanel     TabViewPanel
-        tab "Batch"    pathBatch         BatchPanel    TabBatchPanel
+        tab (I18n.t I18n.K.Tab.Layout)     pathLayout        LayoutPanel   TabLayoutPanel
+        tab (I18n.t I18n.K.Tab.Analyze)   pathAnalyze       AnalyzePanel  NoBadge
+        tab (I18n.t I18n.K.Tab.ThreeD)    path3D            ViewPanel     TabViewPanel
+        tab (I18n.t I18n.K.Tab.Batch)     pathBatch         BatchPanel    TabBatchPanel
 
         divider ()
 
         // Outputs
-        tab "Teach"    pathTeach         TeachPanel    NoBadge
-        tab "Report"   pathReport        ReportPanel   NoBadge
+        tab (I18n.t I18n.K.Tab.Teach)     pathTeach         TeachPanel    NoBadge
+        tab (I18n.t I18n.K.Tab.Report)    pathReport        ReportPanel   NoBadge
     }

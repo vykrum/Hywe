@@ -3,6 +3,7 @@ module Overlays
 open System
 open Bolero.Html
 open ModelTypes
+open Hywe.Web
 
 let viewConfirmOverlay (model: Model) (dispatch: Message -> unit) =
     match model.PendingConfirm with
@@ -60,7 +61,7 @@ let viewConfirmOverlay (model: Model) (dispatch: Message -> unit) =
                     button {
                         attr.``class`` "hywe-btn"
                         on.pointerdown (fun _ -> dispatch (ToggleConfirm None))
-                        text "Cancel"
+                        text (I18n.t I18n.K.Common.Cancel)
                     }
                     button {
                         attr.``class`` "hywe-btn active"
@@ -92,7 +93,7 @@ let viewGalleryModal (model: Model) (dispatch: Message -> unit) =
                     attr.style "padding: 15px 20px; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center; background: #fafafa;"
                     h2 { 
                         attr.style "margin: 0; font-size: 1.2rem; color: #333; font-weight: 600;"
-                        text "Gallery" 
+                        text (I18n.t I18n.K.Drawer.Gallery) 
                     }
                     button {
                         attr.``class`` "hywe-btn"
@@ -109,14 +110,14 @@ let viewGalleryModal (model: Model) (dispatch: Message -> unit) =
                     | true ->
                         div {
                             attr.style "text-align: center; padding: 30px; color: #777; font-style: italic;"
-                            text "Loading latest HYWE configurations..."
+                            text (I18n.t I18n.K.Common.GalleryLoading)
                         }
                     | false ->
                         match model.GalleryEntries with
                         | None | Some [] -> 
                             div {
                                 attr.style "text-align: center; padding: 30px; color: #777;"
-                                text "Gallery is syncing... Please check back in a few minutes."
+                                text (I18n.t I18n.K.Common.GallerySyncing)
                             }
                         | Some entries ->
                             let filterText = 
@@ -158,7 +159,7 @@ let viewGalleryModal (model: Model) (dispatch: Message -> unit) =
                                 | true ->
                                     div {
                                         attr.style "text-align: center; padding: 30px; color: #777;"
-                                        text "No configurations match your search."
+                                        text (I18n.t I18n.K.Common.GalleryNoMatch)
                                     }
                                 | false ->
                                     div {
@@ -187,7 +188,11 @@ let viewGalleryModal (model: Model) (dispatch: Message -> unit) =
                                                         div {
                                                             attr.style "font-weight: 600; color: #1a1a1a; font-size: 0.92rem; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
                                                             attr.title entry.ExplorationDescription
-                                                            let desc = match String.IsNullOrWhiteSpace entry.ExplorationDescription with true -> "Untitled Exploration" | false -> entry.ExplorationDescription
+                                                            let shownTitle =
+                                                                model.GalleryTranslatedTitles
+                                                                |> Map.tryFind entry.Id
+                                                                |> Option.defaultValue entry.ExplorationDescription
+                                                            let desc = match String.IsNullOrWhiteSpace shownTitle with true -> I18n.t I18n.K.Gallery.Untitled | false -> shownTitle
                                                             text desc
                                                         }
 
@@ -202,49 +207,54 @@ let viewGalleryModal (model: Model) (dispatch: Message -> unit) =
                                                                     | true, dt ->
                                                                         let span = DateTime.UtcNow - dt.ToUniversalTime()
                                                                         match span.TotalMinutes < 1.0 with
-                                                                        | true -> " • just now"
+                                                                        | true -> I18n.t I18n.K.Gallery.JustNow
                                                                         | false ->
                                                                             match span.TotalHours < 1.0 with
-                                                                            | true -> sprintf " • %dm ago" (int span.TotalMinutes)
+                                                                            | true -> I18n.fmt I18n.K.Gallery.MinAgoFmt [| int span.TotalMinutes |]
                                                                             | false ->
                                                                                 match span.TotalDays < 1.0 with
-                                                                                | true -> sprintf " • %dh ago" (int span.TotalHours)
+                                                                                | true -> I18n.fmt I18n.K.Gallery.HourAgoFmt [| int span.TotalHours |]
                                                                                 | false ->
                                                                                     match span.TotalDays < 30.0 with
-                                                                                    | true -> sprintf " • %dd ago" (int span.TotalDays)
+                                                                                    | true -> I18n.fmt I18n.K.Gallery.DayAgoFmt [| int span.TotalDays |]
                                                                                     | false -> sprintf " • %s" (dt.ToString("MMM d"))
                                                                     | false, _ -> ""
                                                             span {
                                                                 attr.style "color: #6c757d; white-space: nowrap; margin-right: 2px;"
-                                                                let authorName = match String.IsNullOrWhiteSpace entry.Author with true -> "Anonymous" | false -> entry.Author
-                                                                text (sprintf "by %s%s" authorName dateSuffix)
+                                                                let authorName = match String.IsNullOrWhiteSpace entry.Author with true -> I18n.t I18n.K.Gallery.Anonymous | false -> entry.Author
+                                                                text ((I18n.fmt I18n.K.Gallery.ByFmt [| authorName |]) + dateSuffix)
                                                             }
                                                             match entry.IsFeatured with
                                                             | true ->
                                                                 span { 
                                                                     attr.style "background: #fef3c7; color: #92400e; border: 1px solid #fde68a; padding: 1px 5px; border-radius: 3px; font-size: 0.7rem; font-weight: 600;"
-                                                                    text "Featured" 
+                                                                    text (I18n.t I18n.K.Common.Featured) 
                                                                 }
                                                             | false -> empty()
                                                             
                                                             match entry.LevelsCount > 0 with
                                                             | true ->
-                                                                let lvlLabel = match entry.LevelsCount with 1 -> "Level" | _ -> "Levels"
+                                                                let lvlLabel = match entry.LevelsCount with 1 -> I18n.t I18n.K.Teach.Level | _ -> I18n.t I18n.K.Teach.Levels
                                                                 span { attr.style "background: #f1f3f5; color: #495057; padding: 1px 5px; border-radius: 3px; font-size: 0.7rem; font-weight: 500;"; text (sprintf "%d %s" entry.LevelsCount lvlLabel) }
                                                             | false -> empty()
                                                             
                                                             match entry.SpacesCount > 0 with
                                                             | true ->
-                                                                let spcLabel = match entry.SpacesCount with 1 -> "Node" | _ -> "Nodes"
+                                                                let spcLabel = match entry.SpacesCount with 1 -> I18n.t I18n.K.Teach.Node | _ -> I18n.t I18n.K.Teach.Nodes
                                                                 span { attr.style "background: #f1f3f5; color: #495057; padding: 1px 5px; border-radius: 3px; font-size: 0.7rem; font-weight: 500;"; text (sprintf "%d %s" entry.SpacesCount spcLabel) }
                                                             | false -> empty()
 
+                                                            let resolveTag (v: string) =
+                                                                let optKey = "teach.opt." + v
+                                                                if I18n.masterStrings.ContainsKey optKey then I18n.t optKey
+                                                                else model.GalleryTranslatedTitles |> Map.tryFind ("tag:" + v) |> Option.defaultValue v
+
                                                             match not (String.IsNullOrWhiteSpace entry.Typology) && entry.Typology <> "N/A" with
-                                                            | true -> span { attr.style "background: #e7f1ff; color: #0d6efd; padding: 1px 5px; border-radius: 3px; font-size: 0.7rem; font-weight: 500;"; text entry.Typology }
+                                                            | true -> span { attr.style "background: #e7f1ff; color: #0d6efd; padding: 1px 5px; border-radius: 3px; font-size: 0.7rem; font-weight: 500;"; text (resolveTag entry.Typology) }
                                                             | false -> empty()
 
                                                             match not (String.IsNullOrWhiteSpace entry.Flow) && entry.Flow <> "N/A" with
-                                                            | true -> span { attr.style "background: #f1f3f5; color: #495057; padding: 1px 5px; border-radius: 3px; font-size: 0.7rem; font-weight: 500;"; text entry.Flow }
+                                                            | true -> span { attr.style "background: #f1f3f5; color: #495057; padding: 1px 5px; border-radius: 3px; font-size: 0.7rem; font-weight: 500;"; text (resolveTag entry.Flow) }
                                                             | false -> empty()
                                                         }
                                                     }
@@ -260,7 +270,7 @@ let viewGalleryModal (model: Model) (dispatch: Message -> unit) =
                                                     on.click (fun _ -> dispatch (ToggleConfirm (Some (ConfirmAction.LoadGallery (entry.ExplorationDescription, entry.Id, entry.Author)))))
                                                     span {
                                                         attr.style "writing-mode: vertical-rl; transform: rotate(180deg); font-size: 8px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase;"
-                                                        text "LOAD ↵"
+                                                        text (I18n.t I18n.K.Common.LoadArrow)
                                                     }
                                                 }
                                             }
@@ -607,7 +617,7 @@ let viewHarvestModal (model: Model) (dispatch: Message -> unit) =
                         h1 {
                             attr.style "margin: 0; font-size: 1.35rem; font-weight: 600; color: #1e293b; display: flex; align-items: center; gap: 8px;"
                             rawHtml """<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>"""
-                            text "Harvest"
+                            text (I18n.t I18n.K.Drawer.Harvest)
                         }
                         p {
                             attr.style "margin: 4px 0 0 0; font-size: 12px; color: #64748b;"
@@ -710,7 +720,7 @@ let viewHarvestModal (model: Model) (dispatch: Message -> unit) =
                             attr.``class`` "harvest-modal-card-header"
                             span {
                                 attr.``class`` "harvest-modal-card-title"
-                                text "Coordinates Inspector Window"
+                                text (I18n.t I18n.K.Drawer.CoordsWindow)
                             }
                             span {
                                 attr.``class`` "hywe-badge"
@@ -720,7 +730,7 @@ let viewHarvestModal (model: Model) (dispatch: Message -> unit) =
                         }
                         p {
                             attr.``class`` "harvest-modal-card-desc"
-                            text "Open or close the on-screen live coordinate inspector."
+                            text (I18n.t I18n.K.Drawer.CoordsDesc)
                         }
                     }
 
@@ -737,13 +747,122 @@ let viewHarvestModal (model: Model) (dispatch: Message -> unit) =
                     | _ ->
                         div {
                             attr.style "font-size: 12px; color: #64748b; padding: 20px; text-align: center; background: #f8fafc; border-radius: 8px; border: 1px dashed #cbd5e1; margin-top: 10px;"
-                            text "Lock map in boundary editor or generate layout to harvest site and terrain data."
+                            text (I18n.t I18n.K.Drawer.HarvestEmpty)
                         }
 
                 | _ ->
                     div {
                         attr.style "font-size: 12px; color: #64748b; padding: 20px; text-align: center; background: #f8fafc; border-radius: 8px; border: 1px dashed #cbd5e1; margin-top: 10px;"
-                        text "No exportable outputs on the current screen. Switch to Tree, Layout, 3D, Variations, or Analysis to export drawings and datasets."
+                        text (I18n.t I18n.K.Drawer.NoExports)
                     }
+            }
+        }
+
+let viewLangModal (model: Model) (dispatch: Message -> unit) =
+    match model.ShowLangModal with
+    | false -> empty()
+    | true ->
+        div {
+            attr.style "position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;"
+            div {
+                attr.style "position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.45);"
+                on.click (fun _ -> dispatch CloseLangModal)
+            }
+            div {
+                attr.style "position: relative; background: #fff; width: 92%; max-width: 360px; border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 30px rgba(0,0,0,0.25);"
+                div {
+                    attr.style "display: flex; justify-content: space-between; align-items: center;"
+                    span { attr.style "font-weight: 600; font-size: 0.95rem; color: #1e293b;"; text (I18n.t I18n.K.Meta.LangTitle) }
+                    button {
+                        attr.``class`` "hywe-btn"
+                        attr.style "padding: 2px 6px; font-size: 0.95rem;"
+                        on.click (fun _ -> dispatch CloseLangModal)
+                        text "×"
+                    }
+                }
+                p {
+                    attr.style "margin: 0; font-size: 0.78rem; color: #64748b; line-height: 1.4;"
+                    text "Enter any language name or BCP-47 code (e.g. Marathi, Dutch, ja, pt, ko, ar, zh)."
+                }
+                input {
+                    attr.``class`` "hywe-input"
+                    attr.style "width: 100%; box-sizing: border-box;"
+                    attr.placeholder "e.g. Marathi, ja, pt, nl, ko..."
+                    attr.value model.CustomLangInput
+                    on.input (fun e -> dispatch (SetCustomLangInput (unbox<string> e.Value)))
+                    on.keydown (fun e -> if e.Key = "Enter" then dispatch ApplyCustomLang)
+                }
+                match model.CustomLangError with
+                | Some err ->
+                    div {
+                        attr.style "font-size: 0.76rem; color: #dc2626; line-height: 1.35;"
+                        text err
+                    }
+                | None -> ()
+                if not model.AvailableLangPrompts.IsEmpty then
+                    div {
+                        attr.style "display: flex; flex-wrap: wrap; gap: 5px; max-height: 92px; overflow-y: auto;"
+                        for loc in model.AvailableLangPrompts do
+                            button {
+                                attr.``class`` "hywe-btn"
+                                attr.style "font-size: 0.72rem; padding: 2px 7px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; color: #334155;"
+                                on.click (fun _ -> dispatch (CustomLangValidated (Ok loc)))
+                                text $"{loc.ShortLabel} · {loc.NativeName}"
+                            }
+                    }
+                div {
+                    attr.style "display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;"
+                    button {
+                        attr.``class`` "hywe-btn"
+                        on.click (fun _ -> dispatch CloseLangModal)
+                        text (I18n.t I18n.K.Common.Cancel)
+                    }
+                    button {
+                        attr.``class`` "hywe-btn active"
+                        on.click (fun _ -> dispatch ApplyCustomLang)
+                        text "Apply"
+                    }
+                }
+            }
+        }
+
+let viewLangUnsupportedModal (model: Model) (dispatch: Message -> unit) =
+    match model.ShowLangUnsupportedModal with
+    | false -> empty()
+    | true ->
+        div {
+            attr.style "position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;"
+            div {
+                attr.style "position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.45);"
+                on.click (fun _ -> dispatch CloseLangUnsupportedModal)
+            }
+            div {
+                attr.style "position: relative; background: #fff; width: 92%; max-width: 380px; border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 30px rgba(0,0,0,0.25);"
+                div {
+                    attr.style "display: flex; justify-content: space-between; align-items: center;"
+                    span { attr.style "font-weight: 600; font-size: 0.95rem; color: #1e293b;"; text "Multi-language Unavailable" }
+                    button {
+                        attr.``class`` "hywe-btn"
+                        attr.style "padding: 2px 6px; font-size: 0.95rem;"
+                        on.click (fun _ -> dispatch CloseLangUnsupportedModal)
+                        text "×"
+                    }
+                }
+                p {
+                    attr.style "margin: 0; font-size: 0.8rem; color: #475569; line-height: 1.45;"
+                    text "Your current browser does not support the built-in on-device Translator API required for live UI and tree translation."
+                }
+                p {
+                    attr.style "margin: 0; font-size: 0.78rem; color: #64748b; line-height: 1.45;"
+                    text "To use HYWE in other languages without English fallback, please open HYWE in desktop Google Chrome or Microsoft Edge (version 138+)."
+                }
+                div {
+                    attr.style "display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;"
+                    button {
+                        attr.``class`` "hywe-btn active"
+                        on.click (fun _ -> dispatch CloseLangUnsupportedModal)
+                        text "OK"
+                    }
+                }
             }
         }

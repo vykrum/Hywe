@@ -4,6 +4,7 @@ open System
 open Bolero.Html
 open Hywe.Core
 open ModelTypes
+open Hywe.Web
 
 /// <summary> Helper to parse a sequence name string into a Sqn type. </summary>
 let parseSqn (name: string) =
@@ -242,14 +243,14 @@ let viewTabs (active: EditorTab) (dispatch: Message -> unit) =
             attr.``class`` (if isBoundary then "hywe-tab-btn active" else "hywe-tab-btn")
             on.click (fun _ -> dispatch (ToggleConfirm (Some (ConfirmAction.SwitchTo Boundary))))
             drawIcon pathBoundary
-            text "BOUNDARY"
+            text (I18n.t I18n.K.Common.Boundary)
         }
 
         button {
             attr.``class`` (if isEditor then "hywe-tab-btn active" else "hywe-tab-btn")
             on.click (fun _ -> dispatch (ToggleConfirm (Some (ConfirmAction.SwitchTo (Editor false)))))
             drawIcon pathLayout
-            text "HIERARCHY"
+            text (I18n.t I18n.K.Common.Hierarchy)
         }
     }
 

@@ -123,6 +123,17 @@ let initModel =
         ShowPrivacyAlert = false
         IsStandalone = false
         IsCoordsVisible = false
+        Language = "en"
+        ShowAllLanguages = false
+        CustomLocales = []
+        ShowLangModal = false
+        ShowLangUnsupportedModal = false
+        CustomLangInput = ""
+        CustomLangError = None
+        AvailableLangPrompts = []
+        IsTranslatingUi = false
+        Translations = Map.empty
+        GalleryTranslatedTitles = Map.empty
         ShowLinkCopied = false
         ShowGallery = false
         ShowAboutModal = false
@@ -337,6 +348,27 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
             NeedsHyweave = false
         }, Cmd.none
 
+    | TreeMsg (SubMsg.CommitNodeName (nodeId, rawName)) ->
+        if model.Language = "en" || String.IsNullOrWhiteSpace rawName || not (I18n.containsAsciiLetter rawName) then
+            model, Cmd.none
+        else
+            let lang = model.Language
+            let cleanOrig = rawName.Trim()
+            let cmd =
+                Cmd.OfAsync.perform (fun () -> async {
+                    let! trMap = I18n.translateDynamicMapAsync js lang (Map [ "n", cleanOrig ])
+                    match trMap |> Map.tryFind "n" with
+                    | Some tr when not (String.IsNullOrWhiteSpace tr) ->
+                        let safe = tr.Replace("/", " ").Replace("(", "").Replace(")", "").Trim()
+                        if not (String.IsNullOrWhiteSpace safe) && not (String.Equals(safe, cleanOrig, StringComparison.OrdinalIgnoreCase)) then
+                            return Some safe
+                        else return None
+                    | _ -> return None
+                }) () (function
+                    | Some trName -> TreeMsg (SubMsg.UpdateName (nodeId, trName))
+                    | None -> NoOp)
+            model, cmd
+
     | TreeMsg subMsg ->
         let modelToUse, nextCount =
             match subMsg with
@@ -398,6 +430,19 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         | _ -> ()
 
         match subMsg with
+        | SubMsg.AddChild _ when model.Language <> "en" ->
+            let extraCmd =
+                match updatedTree.SelectedNodeId with
+                | Some newId ->
+                    let newNodeName =
+                        updatedTree.Levels
+                        |> Map.tryPick (fun _ root -> TreeOps.findNodeById newId root)
+                        |> Option.map (fun n -> n.Name)
+                        |> Option.defaultValue ""
+                    if String.IsNullOrWhiteSpace newNodeName then Cmd.none
+                    else Cmd.ofMsg (TreeMsg (SubMsg.CommitNodeName (newId, newNodeName)))
+                | None -> Cmd.none
+            modelWithTree, Cmd.batch [ Cmd.map TreeMsg treeCmd; extraCmd ]
         | SubMsg.SetLevel _ | SubMsg.SetNest _ | SubMsg.ExecuteAction _ ->
             match modelWithTree.ActivePanel with
             | BatchPanel ->
@@ -621,6 +666,79 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
     | DownloadLayoutSvg | DownloadLayoutPng | DownloadMapImage | DownloadTerrainGrid | GenerateReport as msg ->
         handlePageHelperUpdate js msg model
 
+    | ShowAllLanguages ->
+        { model with ShowAllLanguages = true }, Cmd.none
+
+    | OpenLangModal ->
+        let cmd = Cmd.OfAsync.perform (fun () -> I18n.getLanguagePromptsAsync js) () LangPromptsLoaded
+        { model with ShowLangModal = true; CustomLangInput = ""; CustomLangError = None }, cmd
+
+    | CheckLangSupport ->
+        let cmd = Cmd.OfAsync.perform (fun () -> I18n.isTranslationSupportedAsync js) () LangSupportChecked
+        model, cmd
+
+    | LangSupportChecked supported ->
+        if supported then model, Cmd.none
+        else { model with ShowLangUnsupportedModal = true }, Cmd.none
+
+    | CloseLangUnsupportedModal ->
+        { model with ShowLangUnsupportedModal = false }, Cmd.none
+
+    | LangPromptsLoaded prompts ->
+        { model with AvailableLangPrompts = prompts }, Cmd.none
+
+    | CloseLangModal ->
+        { model with ShowLangModal = false; CustomLangInput = ""; CustomLangError = None }, Cmd.none
+
+    | SetCustomLangInput s ->
+        { model with CustomLangInput = s; CustomLangError = None }, Cmd.none
+
+    | ApplyCustomLang ->
+        match I18n.resolveLanguageInput model.CustomLangInput with
+        | None ->
+            { model with CustomLangError = Some "Please enter a language name or BCP-47 code." }, Cmd.none
+        | Some loc ->
+            let cmd = Cmd.OfAsync.perform (fun () -> I18n.validateLanguageAsync js loc) () CustomLangValidated
+            { model with CustomLangError = None }, cmd
+
+    | CustomLangValidated (Error err) ->
+        { model with CustomLangError = Some err }, Cmd.none
+
+    | CustomLangValidated (Ok loc) ->
+        let existsInPrimary = I18n.primaryLocales |> List.exists (fun l -> l.Code = loc.Code)
+        let existsInCustom = model.CustomLocales |> List.exists (fun l -> l.Code = loc.Code)
+        let nextCustom = if existsInPrimary || existsInCustom then model.CustomLocales else model.CustomLocales @ [ loc ]
+        { model with ShowLangModal = false; CustomLangInput = ""; CustomLangError = None; CustomLocales = nextCustom }, Cmd.ofMsg (SetLanguage loc.Code)
+
+    | SetLanguage lang ->
+        if lang = "__other__" || lang = "__more__" then
+            model, Cmd.ofMsg OpenLangModal
+        else
+            let norm = if String.IsNullOrWhiteSpace lang then "en" else lang.ToLowerInvariant()
+            if norm = "en" then
+                I18n.setActive "en" Map.empty
+                let fmt = I18n.t I18n.K.Boundary.MapWidthFmt
+                let jsSync = Cmd.ofEffect (fun _ ->
+                    js.InvokeVoidAsync("eval", sprintf "window.__hyweMapWidthFmt = %s; const lbl = document.getElementById('hymap-distance-label'); if (lbl && lbl.dataset.widthMeters) lbl.innerText = window.__hyweMapWidthFmt.replace('{0}', lbl.dataset.widthMeters);" (System.Text.Json.JsonSerializer.Serialize(fmt))).AsTask() |> ignore)
+                { model with Language = "en"; IsTranslatingUi = false; Translations = Map.empty; GalleryTranslatedTitles = Map.empty }, jsSync
+            else
+                let cmd =
+                    Cmd.OfAsync.perform (fun () -> I18n.loadLocaleAsync js norm) () (fun map -> LanguageLoaded (norm, map))
+                { model with Language = norm; IsTranslatingUi = true; GalleryTranslatedTitles = Map.empty }, cmd
+
+    | LanguageLoaded (lang, map) ->
+        if lang <> "en" && map.IsEmpty then
+            I18n.setActive "en" Map.empty
+            { model with Language = "en"; IsTranslatingUi = false; Translations = Map.empty; ShowLangUnsupportedModal = true }, Cmd.none
+        else
+            I18n.setActive lang map
+            let fmt = I18n.t I18n.K.Boundary.MapWidthFmt
+            let jsSync = Cmd.ofEffect (fun _ ->
+                js.InvokeVoidAsync("eval", sprintf "window.__hyweMapWidthFmt = %s; const lbl = document.getElementById('hymap-distance-label'); if (lbl && lbl.dataset.widthMeters) lbl.innerText = window.__hyweMapWidthFmt.replace('{0}', lbl.dataset.widthMeters);" (System.Text.Json.JsonSerializer.Serialize(fmt))).AsTask() |> ignore)
+            let extraCmd = if model.ShowGallery && lang <> "en" then Cmd.ofMsg TranslateGalleryPage else Cmd.none
+            let treeCmd = if lang <> "en" then Cmd.ofMsg TranslateActiveTree else Cmd.none
+            { model with Language = lang; IsTranslatingUi = false; Translations = map }, Cmd.batch [ jsSync; extraCmd; treeCmd ]
+
     | SetDescribePrompt prompt ->
         { model with DescribePrompt = prompt; DescribeError = None }, Cmd.none
 
@@ -628,10 +746,11 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         { model with DescribeDownloadProgress = pct }, Cmd.none
 
     | StartDescribeVoiceCapture ->
+        let speechLang = I18n.speechLocale model.Language
         let cmd =
             Cmd.OfAsync.perform (fun () ->
                 async {
-                    do! Teach.startTranscription js "hywe-describe-input"
+                    do! Teach.startTranscription js "hywe-describe-input" speechLang
                     return ()
                 }) () (fun _ -> OnDescribeVoiceResult)
         { model with IsDescribeRecording = true; DescribeError = None }, cmd
@@ -640,8 +759,9 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         { model with IsDescribeRecording = false }, Cmd.none
 
     | StartTreeVoiceCommand ->
+        let speechLang = I18n.speechLocale model.Language
         { model with IsTreeVoiceRecording = true; TreeVoiceStatus = Some "Listening for tree command..." },
-        Cmd.OfAsync.perform (fun () -> VoiceTreeCommands.recognizeSpeechOnce js) () TreeVoiceCommandResult
+        Cmd.OfAsync.perform (fun () -> VoiceTreeCommands.recognizeSpeechOnce js speechLang) () TreeVoiceCommandResult
 
     | TreeVoiceCommandResult transcript ->
         let m = { model with IsTreeVoiceRecording = false }
@@ -698,7 +818,8 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                                     "https://hynteract.vercel.app/api/generate",
                                     prompt,
                                     r,
-                                    currentSyntax
+                                    currentSyntax,
+                                    model.Language
                                 ).AsTask() |> Async.AwaitTask
                             let ok = res.GetProperty("ok").GetBoolean()
                             let syntax = res.GetProperty("syntax").GetString()
@@ -780,6 +901,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
             let newSqns = Lexel.extractSequences processed
             let newDerived = Cache.deriveFromSource processed newSqns newExport m.Tree.ActiveLevel
             FileManager.sync js processed m.ActivePanel
+            let translateCmd = if m.Language <> "en" then Cmd.ofMsg TranslateActiveTree else Cmd.none
             { m with
                 SrcOfTrth = processed
                 LastValidTree = m.Tree
@@ -790,7 +912,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                 LayoutCache = Map.empty
                 NeedsHyweave = true
                 EditorMode = Interactive
-            }, Cmd.none
+            }, translateCmd
 
     | SetBatchFinished ->
         Haptics.trigger js HapticPattern.Success
@@ -1084,24 +1206,107 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         { model with IsLoadingGallery = true }, Cmd.OfAsync.either fetchGallery () GalleryEntriesLoaded (fun _ -> GalleryEntriesLoaded [])
 
     | GalleryEntriesLoaded entries ->
-        { model with IsLoadingGallery = false; GalleryEntries = Some entries }, Cmd.none
+        let cmd = if model.Language <> "en" then Cmd.ofMsg TranslateGalleryPage else Cmd.none
+        { model with IsLoadingGallery = false; GalleryEntries = Some entries }, cmd
 
     | NextGalleryPage ->
         let newOffset = model.GalleryOffset + GALLERY_PAGE_SIZE
-        { model with GalleryOffset = newOffset }, Cmd.none
+        let cmd = if model.Language <> "en" then Cmd.ofMsg TranslateGalleryPage else Cmd.none
+        { model with GalleryOffset = newOffset }, cmd
         
     | PrevGalleryPage ->
         let newOffset = max 0 (model.GalleryOffset - GALLERY_PAGE_SIZE)
-        { model with GalleryOffset = newOffset }, Cmd.none
+        let cmd = if model.Language <> "en" then Cmd.ofMsg TranslateGalleryPage else Cmd.none
+        { model with GalleryOffset = newOffset }, cmd
 
     | GoToGalleryPage page ->
         let newOffset = max 0 ((page - 1) * GALLERY_PAGE_SIZE)
-        { model with GalleryOffset = newOffset }, Cmd.none
+        let cmd = if model.Language <> "en" then Cmd.ofMsg TranslateGalleryPage else Cmd.none
+        { model with GalleryOffset = newOffset }, cmd
+
+    | TranslateGalleryPage ->
+        if model.Language = "en" then model, Cmd.none
+        else
+            match model.GalleryEntries with
+            | None -> model, Cmd.none
+            | Some entries ->
+                let pageEntries =
+                    entries
+                    |> List.skip (min entries.Length model.GalleryOffset)
+                    |> List.truncate GALLERY_PAGE_SIZE
+                let titleItems =
+                    pageEntries
+                    |> List.choose (fun e ->
+                        if String.IsNullOrWhiteSpace e.ExplorationDescription || model.GalleryTranslatedTitles.ContainsKey e.Id then None
+                        else Some (e.Id, e.ExplorationDescription))
+                let customTagItems =
+                    pageEntries
+                    |> List.collect (fun e -> [ e.Typology; e.Flow ])
+                    |> List.filter (fun v ->
+                        not (String.IsNullOrWhiteSpace v)
+                        && v <> "N/A"
+                        && not (I18n.masterStrings.ContainsKey ("teach.opt." + v))
+                        && not (model.GalleryTranslatedTitles.ContainsKey ("tag:" + v)))
+                    |> List.distinct
+                    |> List.map (fun v -> "tag:" + v, v)
+                let pageItems = (titleItems @ customTagItems) |> Map.ofList
+                if pageItems.IsEmpty then model, Cmd.none
+                else
+                    let lang = model.Language
+                    model, Cmd.OfAsync.perform (fun () -> I18n.translateDynamicMapAsync js lang pageItems) () GalleryPageTranslated
+
+    | GalleryPageTranslated trMap ->
+        let merged = trMap |> Map.fold (fun acc k v -> Map.add k v acc) model.GalleryTranslatedTitles
+        { model with GalleryTranslatedTitles = merged }, Cmd.none
+
+    | TranslateActiveTree ->
+        if model.Language = "en" || String.IsNullOrWhiteSpace model.SrcOfTrth then
+            model, Cmd.none
+        else
+            let lang = model.Language
+            let src = model.SrcOfTrth
+            let cmd =
+                Cmd.OfAsync.perform (fun () -> async {
+                    let! trDef, _ = I18n.translateHyweDefinitionAsync js lang src ""
+                    return trDef
+                }) () ActiveTreeTranslated
+            model, cmd
+
+    | ActiveTreeTranslated newSrc ->
+        if String.IsNullOrWhiteSpace newSrc || newSrc = model.SrcOfTrth then
+            model, Cmd.none
+        else
+            try
+                let processed = Serialization.preprocessCode newSrc
+                let newTree = Serialization.initModel processed
+                let currentInner = getInnerPolygonEditor model.PolygonEditor
+                let newState = FileManager.importFromHyw newSrc currentInner
+                let finalPoly = getInnerPolygonEditor newState
+                let newExport = syncPolygonState finalPoly
+                let newSqns = Lexel.extractSequences newSrc
+                let newDerived = Cache.deriveFromSource newSrc newSqns newExport newTree.ActiveLevel
+                { model with
+                    SrcOfTrth = newSrc
+                    Tree = newTree
+                    LastValidTree = newTree
+                    Derived = newDerived
+                    PolygonEditor = newState
+                    PolygonExport = newExport
+                    Sequences = newSqns
+                    LayoutCache = Map.empty
+                }, Cmd.none
+            with _ ->
+                model, Cmd.none
 
     | LoadGalleryDefinition (name, rowId, author) ->
+        let targetLang = model.Language
         let loadAsync () = async {
             let! def = js.InvokeAsync<string>("fetchGalleryDefinition", rowId).AsTask() |> Async.AwaitTask
-            return (name, def, author)
+            if String.IsNullOrWhiteSpace def || targetLang = "en" then
+                return (name, def, author)
+            else
+                let! trDef, trName = I18n.translateHyweDefinitionAsync js targetLang def name
+                return (trName, trDef, author)
         }
         let successHandler (loadedName, loadedDef, loadedAuthor) =
             match loadedDef with

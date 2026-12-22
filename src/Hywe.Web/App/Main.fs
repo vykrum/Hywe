@@ -8,6 +8,7 @@ open Bolero.Html
 open ModelTypes
 open Overlays
 open AppState
+open Hywe.Web
 
 type MyApp() =
     inherit ProgramComponent<Model, Message>()
@@ -133,14 +134,14 @@ type MyApp() =
                                             attr.``class`` "hywe-btn"
                                             attr.style "width: 100%; font-size: 10px; font-weight: 600;"
                                             on.click (fun _ -> dispatch InstallRequested)
-                                            text "INSTALL"
+                                            text (I18n.t I18n.K.Common.Install)
                                         }
                                     | false -> empty()
                                     button {
                                         attr.``class`` "hywe-btn"
                                         attr.style "width: 100%; color: white; opacity: 0.5; font-size: 10px;"
                                         on.click (fun _ -> dispatch (SetPrivacyAlert false))
-                                        text "DISMISS"
+                                        text (I18n.t I18n.K.Common.Dismiss)
                                     }
                                 }
                             }

@@ -8,6 +8,7 @@ open System
 open Bolero
 open Bolero.Html
 open ModelTypes
+open Hywe.Web
 
 // ─────────────────────────────────────────────
 // Level definitions
@@ -545,7 +546,7 @@ let viewTutorialBanner (level: TutorialLevel) (tutorialStep: int) (autoPlay: boo
                 button {
                     attr.``class`` "hywe-btn"
                     on.click (fun _ -> dispatch DismissTutorial)
-                    text "Skip"
+                    text (I18n.t I18n.K.Tutorial.Skip)
                 }
                 button {
                     attr.``class`` (if autoPlay then "hywe-btn active" else "hywe-btn")
@@ -553,10 +554,10 @@ let viewTutorialBanner (level: TutorialLevel) (tutorialStep: int) (autoPlay: boo
                     on.click (fun _ -> dispatch ToggleTutorialAutoPlay)
                     if autoPlay then
                         rawHtml iconPause
-                        text " Pause"
+                        text (I18n.t I18n.K.Tutorial.Pause)
                     else
                         rawHtml iconPlay
-                        text " Auto"
+                        text (I18n.t I18n.K.Tutorial.Auto)
                 }
             }
             div {
@@ -566,7 +567,7 @@ let viewTutorialBanner (level: TutorialLevel) (tutorialStep: int) (autoPlay: boo
                     attr.disabled isFirst
                     on.click (fun _ -> dispatch TutorialBack)
                     rawHtml iconBack
-                    text " Back"
+                    text (I18n.t I18n.K.Tutorial.Back)
                 }
                 if isLast then
                     match TutorialLevel.nextLevel level with
@@ -583,14 +584,14 @@ let viewTutorialBanner (level: TutorialLevel) (tutorialStep: int) (autoPlay: boo
                     button {
                         attr.``class`` "hywe-btn active"
                         on.click (fun _ -> dispatch DismissTutorial)
-                        text "Start designing "
+                        text (I18n.t I18n.K.Tutorial.StartDesigning)
                         rawHtml iconCheck
                     }
                 else
                     button {
                         attr.``class`` "hywe-btn active"
                         on.click (fun _ -> dispatch TutorialNext)
-                        text "Next "
+                        text (I18n.t I18n.K.Tutorial.Next)
                         rawHtml iconNext
                     }
             }
