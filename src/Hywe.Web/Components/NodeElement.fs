@@ -213,7 +213,7 @@ let private renderInlineControls
         input {
             attr.``class`` "nodename"
             attr.value (I18n.tLabel node.Name)
-            "readonly" => (state.IsAnchorForThisView || not state.IsSelected || I18n.currentLang() <> "en")
+            "readonly" => (state.IsAnchorForThisView || not state.IsSelected)
             "autocomplete" => "off"
             "autocorrect" => "off"
             "autocapitalize" => "off"
@@ -415,7 +415,7 @@ let renderPropertiesBar (model: SubModel) (dispatch: SubMsg -> unit) : Node =
                     attr.``class`` "prop-input"
                     attr.value (I18n.tLabel node.Name)
                     attr.placeholder "Name"
-                    "readonly" => (isAnchorForThisView || I18n.currentLang() <> "en")
+                    "readonly" => isAnchorForThisView
                     on.input (fun e -> dispatch (UpdateName (node.Id, string e.Value)))
                     on.change (fun e -> dispatch (CommitNodeName (node.Id, string e.Value)))
                     on.blur (fun _ -> dispatch (CommitNodeName (node.Id, node.Name)))

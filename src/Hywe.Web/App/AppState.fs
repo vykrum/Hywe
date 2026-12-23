@@ -367,6 +367,31 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
             I18n.setActiveLabels nextLabels
             { model with LabelTranslations = nextLabels }, Cmd.none
 
+    | NodeNameCommittedToEn (nodeId, enName, locName) ->
+        if model.Language = "en" then
+            model, Cmd.ofMsg (TreeMsg (SubMsg.UpdateName (nodeId, enName)))
+        else
+            let nextLabels = model.LabelTranslations |> Map.add enName locName
+            I18n.setActiveLabels nextLabels
+            { model with LabelTranslations = nextLabels }, Cmd.ofMsg (TreeMsg (SubMsg.UpdateName (nodeId, enName)))
+
+    | LocalizeNodeLabel enName ->
+        if model.Language = "en" || String.IsNullOrWhiteSpace enName || model.LabelTranslations.ContainsKey enName then
+            model, Cmd.none
+        else
+            let lang = model.Language
+            let cleanEn = enName.Trim()
+            let cmd =
+                Cmd.OfAsync.perform (fun () -> async {
+                    let! trMap = I18n.translateDynamicMapFromAsync js "en" lang (Map [ "n", cleanEn ])
+                    return
+                        trMap
+                        |> Map.tryFind "n"
+                        |> Option.map (fun s -> s.Replace("/", " ").Replace("(", "").Replace(")", "").Trim())
+                        |> Option.filter (fun s -> not (String.IsNullOrWhiteSpace s))
+                }) () (Option.map (fun locName -> NodeLabelLocalized (cleanEn, locName)) >> Option.defaultValue NoOp)
+            model, cmd
+
     | TreeMsg (SubMsg.CommitNodeName (nodeId, rawName)) ->
         let cleanOrig = if isNull rawName then "" else rawName.Trim()
         let sanitize (s: string) = s.Replace("/", " ").Replace("(", "").Replace(")", "").Trim()
@@ -384,14 +409,8 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         | "en", false, false -> model, Cmd.none
         | "en", false, true ->
             model, translateLabel "auto" "en" (Option.map (fun tr -> TreeMsg (SubMsg.UpdateName (nodeId, tr))) >> Option.defaultValue NoOp)
-        | lang, false, true ->
-            model, translateLabel lang "en" (Option.map (fun enName -> TreeMsg (SubMsg.UpdateName (nodeId, enName))) >> Option.defaultValue NoOp)
-        | lang, false, false ->
-            let toMsg = function
-                | Some locName when not (String.Equals(locName, cleanOrig, StringComparison.OrdinalIgnoreCase)) ->
-                    NodeLabelLocalized (cleanOrig, locName)
-                | _ -> NoOp
-            model, translateLabel "en" lang toMsg
+        | lang, false, _ ->
+            model, translateLabel lang "en" (Option.map (fun enName -> NodeNameCommittedToEn (nodeId, enName, cleanOrig)) >> Option.defaultValue NoOp)
 
     | TreeMsg subMsg ->
         let modelToUse, nextCount =
@@ -464,7 +483,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                         |> Option.map (fun n -> n.Name)
                         |> Option.defaultValue ""
                     if String.IsNullOrWhiteSpace newNodeName then Cmd.none
-                    else Cmd.ofMsg (TreeMsg (SubMsg.CommitNodeName (newId, newNodeName)))
+                    else Cmd.ofMsg (LocalizeNodeLabel newNodeName)
                 | None -> Cmd.none
             modelWithTree, Cmd.batch [ Cmd.map TreeMsg treeCmd; extraCmd ]
         | SubMsg.SetLevel _ | SubMsg.SetNest _ | SubMsg.ExecuteAction _ ->
