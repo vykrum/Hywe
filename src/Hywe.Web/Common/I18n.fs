@@ -667,9 +667,24 @@ module I18n =
     let speechLocale (code: string) =
         (getLocaleInfo code).SpeechLang
 
+    let mutable private activeLabelMap : Map<string, string> = Map.empty
+
     let setActive (code: string) (strings: Map<string, string>) =
         activeLang <- if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
         activeStrings <- strings
+        if activeLang = "en" then
+            activeLabelMap <- Map.empty
+
+    let setActiveLabels (labels: Map<string, string>) =
+        activeLabelMap <- labels
+
+    /// Looks up a localized room/node label from the active label overlay, falling back to the English label.
+    let tLabel (enLabel: string) : string =
+        if activeLang = "en" || activeLabelMap.IsEmpty || String.IsNullOrWhiteSpace enLabel then enLabel
+        else
+            match activeLabelMap |> Map.tryFind enLabel with
+            | Some v when not (String.IsNullOrWhiteSpace v) -> v
+            | _ -> enLabel
 
     /// Looks up a key from the active locale, falling back to the English Master catalog.
     let t (key: string) : string =
@@ -950,18 +965,19 @@ module I18n =
         }
 
     /// Translates dynamic runtime text via Cloudflare Worker or browser Translator (never Hynteract).
-    let translateDynamicMapAsync (js: IJSRuntime) (code: string) (items: Map<string, string>) : Async<Map<string, string>> =
+    let translateDynamicMapFromAsync (js: IJSRuntime) (sourceCode: string) (code: string) (items: Map<string, string>) : Async<Map<string, string>> =
         async {
             let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
+            let srcNorm = if String.IsNullOrWhiteSpace sourceCode then (if norm = "en" then "auto" else "en") else sourceCode.ToLowerInvariant()
             if items.IsEmpty then
                 return items
             else
                 try
-                    let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=17").AsTask() |> Async.AwaitTask
+                    let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=18").AsTask() |> Async.AwaitTask
                     let! json =
                         async {
                             try
-                                return! modRef.InvokeAsync<string>("translateDynamicMap", norm, serializeStringMap items).AsTask() |> Async.AwaitTask
+                                return! modRef.InvokeAsync<string>("translateDynamicMap", norm, serializeStringMap items, srcNorm).AsTask() |> Async.AwaitTask
                             finally
                                 try modRef.DisposeAsync().AsTask() |> ignore with _ -> ()
                         }
@@ -978,8 +994,11 @@ module I18n =
                     return items
         }
 
+    let translateDynamicMapAsync (js: IJSRuntime) (code: string) (items: Map<string, string>) : Async<Map<string, string>> =
+        translateDynamicMapFromAsync js (if code = "en" then "auto" else "en") code items
+
     /// Translates only room labels inside (id/area/Label) tuples, the weave title, and the author name, preserving .hyw syntax intact.
-    let translateHyweDefinitionAsync (js: IJSRuntime) (code: string) (def: string) (title: string) (author: string) : Async<string * string * string> =
+    let translateHyweDefinitionFromAsync (js: IJSRuntime) (sourceCode: string) (code: string) (def: string) (title: string) (author: string) : Async<string * string * string> =
         async {
             let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
             if String.IsNullOrWhiteSpace def && String.IsNullOrWhiteSpace title && String.IsNullOrWhiteSpace author then
@@ -1009,7 +1028,7 @@ module I18n =
                     labels
                     |> (fun m -> if String.IsNullOrWhiteSpace title then m else Map.add "title" title m)
                     |> (fun m -> if String.IsNullOrWhiteSpace author then m else Map.add "author" author m)
-                let! translated = translateDynamicMapAsync js norm inputMap
+                let! translated = translateDynamicMapFromAsync js sourceCode norm inputMap
                 let lookup =
                     origByKey
                     |> Seq.choose (fun (KeyValue (k, orig)) ->
@@ -1032,4 +1051,52 @@ module I18n =
                 let newAuthor =
                     translated |> Map.tryFind "author" |> Option.filter (fun s -> not (String.IsNullOrWhiteSpace s)) |> Option.defaultValue author
                 return newDef, newTitle, newAuthor
+        }
+
+    /// Translates room labels from an English .hyw definition plus weave title and author into a display-only lookup map, without modifying .hyw syntax.
+    let translateLabelsAsync (js: IJSRuntime) (sourceCode: string) (code: string) (def: string) (title: string) (author: string) : Async<Map<string, string> * string * string> =
+        async {
+            let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
+            if String.IsNullOrWhiteSpace def && String.IsNullOrWhiteSpace title && String.IsNullOrWhiteSpace author then
+                return Map.empty, title, author
+            else
+                let tupleRx = System.Text.RegularExpressions.Regex(@"\(([0-9]+(?:\.[0-9]+)*)/(\d+)/([^/()]+)((?:/[^/()]+)?)\)")
+                let splitCamel (s: string) =
+                    System.Text.RegularExpressions.Regex.Replace(s, "([a-z0-9])([A-Z])", "$1 $2")
+                let rawLabels =
+                    tupleRx.Matches(def)
+                    |> Seq.cast<System.Text.RegularExpressions.Match>
+                    |> Seq.map (fun m -> m.Groups.[3].Value.Trim())
+                    |> Seq.filter (fun s -> s <> "")
+                    |> Seq.distinct
+                    |> Seq.toList
+                let labels =
+                    rawLabels
+                    |> List.indexed
+                    |> List.map (fun (i, lbl) -> $"l{i}", splitCamel lbl)
+                    |> Map.ofList
+                let origByKey =
+                    rawLabels
+                    |> List.indexed
+                    |> List.map (fun (i, lbl) -> $"l{i}", lbl)
+                    |> Map.ofList
+                let inputMap =
+                    labels
+                    |> (fun m -> if String.IsNullOrWhiteSpace title then m else Map.add "title" title m)
+                    |> (fun m -> if String.IsNullOrWhiteSpace author then m else Map.add "author" author m)
+                let! translated = translateDynamicMapFromAsync js sourceCode norm inputMap
+                let lookup =
+                    origByKey
+                    |> Seq.choose (fun (KeyValue (k, orig)) ->
+                        match translated |> Map.tryFind k with
+                        | Some tr when not (String.IsNullOrWhiteSpace tr) ->
+                            let safe = tr.Replace("/", " ").Replace("(", "").Replace(")", "").Trim()
+                            Some (orig, safe)
+                        | _ -> None)
+                    |> Map.ofSeq
+                let newTitle =
+                    translated |> Map.tryFind "title" |> Option.filter (fun s -> not (String.IsNullOrWhiteSpace s)) |> Option.defaultValue title
+                let newAuthor =
+                    translated |> Map.tryFind "author" |> Option.filter (fun s -> not (String.IsNullOrWhiteSpace s)) |> Option.defaultValue author
+                return lookup, newTitle, newAuthor
         }

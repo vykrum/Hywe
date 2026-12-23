@@ -87,7 +87,7 @@ let renderAreaRow (cxl: Cxl) (clr: string) (ratio: float) (elv: int) =
         td { 
             attr.width "35%"
             attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"
-            text (prpVlu cxl.Name) 
+            text (I18n.tLabel (prpVlu cxl.Name)) 
         }
         td { 
             attr.width "15%"
@@ -119,7 +119,7 @@ let renderSolarRow (cxl: Cxl) (clr: string) (avl: int) (solarVal: float option) 
         td { 
             attr.width "35%"
             attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"
-            text (prpVlu cxl.Name) 
+            text (I18n.tLabel (prpVlu cxl.Name)) 
         }
         td { 
             attr.width "25%"
@@ -219,7 +219,7 @@ let renderSpaceSyntaxRow (room: Mexel.RoomSpaceSyntax) (clr: string) =
     tr {
         attr.``style`` $"background-color:{clr}; height: 32px;"
         td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text room.Rfid }
-        td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text room.Name }
+        td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text (I18n.tLabel room.Name) }
         td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text depthStr }
         td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text (sprintf "%d" room.Connectivity) }
         td { attr.``style`` "padding: 8px; text-align: center; border: 1px solid #eee;"; text (sprintf "%.2f" room.Integration) }

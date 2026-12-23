@@ -359,6 +359,9 @@ type Model =
         IsStandalone: bool
         IsCoordsVisible: bool
         Language: string
+        LabelTranslations: Map<string, string>
+        EnBaselineTitle: string option
+        EnBaselineAuthor: string option
         IsIndianLocale: bool
         ShowLangDropdown: bool
         ShowAllLanguages: bool
@@ -500,7 +503,9 @@ type Message =
     | TranslateGalleryPage
     | GalleryPageTranslated of Map<string, string>
     | TranslateActiveTree
-    | ActiveTreeTranslated of string * string * string
+    | TranslateActiveTreeFrom of sourceLang: string
+    | ActiveTreeTranslated of targetLang: string * Map<string, string> * string * string
+    | NodeLabelLocalized of enName: string * locName: string
     | SetDescribePrompt of string
     | SetDescribeDownloadProgress of int option
     | StartDescribeVoiceCapture

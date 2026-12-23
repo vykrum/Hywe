@@ -252,7 +252,7 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                 let legendItems =
                     if Array.length filteredCxls = Array.length filteredClrs then
                         Array.zip filteredCxls filteredClrs
-                        |> Array.map (fun (c, clr) -> Hywe.Core.Coxel.prpVlu c.Name, clr)
+                        |> Array.map (fun (c, clr) -> I18n.tLabel (Hywe.Core.Coxel.prpVlu c.Name), clr)
                     else
                         [||]
 
@@ -398,7 +398,7 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                     |> Array.filter (fun (c, _) ->
                         if not model.IsolateActiveLevel3D then true
                         else let (_, _, z) = Hexel.hxlCrd c.Base in z = model.Tree.ActiveLevel)
-                    |> Array.map (fun (c, clr) -> Coxel.prpVlu c.Name, clr)
+                    |> Array.map (fun (c, clr) -> I18n.tLabel (Coxel.prpVlu c.Name), clr)
                 Graphics.viewLegend d3LegendItems
             }
 

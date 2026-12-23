@@ -198,7 +198,7 @@ export function isTranslationSupported() {
 
 export async function translateMasterUiCatalog(targetLang, masterJson, masterHash) {
     if (!targetLang || targetLang === 'en') return "";
-    const storageKey = `hywe_i18n_${targetLang}_${masterHash}_v5`;
+    const storageKey = `hywe_i18n_${targetLang}_${masterHash}_v6`;
     let masterObj = {};
     try { masterObj = JSON.parse(masterJson); } catch (_) { return ""; }
     const entries = Object.entries(masterObj);
@@ -306,14 +306,14 @@ export async function getAvailableLanguagePrompts() {
 
 /// Translates dynamic runtime text (e.g. Gallery room labels & titles) into targetLang
 /// using Cloudflare Worker first, then browser Translator as fallback.
-export async function translateDynamicMap(targetLang, itemsJson) {
+export async function translateDynamicMap(targetLang, itemsJson, sourceLangOverride) {
     if (!targetLang) return itemsJson;
     let obj = {};
     try { obj = JSON.parse(itemsJson); } catch (_) { return itemsJson; }
     const entries = Object.entries(obj);
     if (entries.length === 0) return itemsJson;
 
-    const sourceLang = targetLang === 'en' ? 'auto' : 'en';
+    const sourceLang = sourceLangOverride || (targetLang === 'en' ? 'auto' : 'en');
     const workerOut = await translateEntriesViaWorker(targetLang, entries, sourceLang, "");
     if (workerOut && Object.keys(workerOut).length > 0) {
         return JSON.stringify(workerOut);

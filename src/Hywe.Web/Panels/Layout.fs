@@ -189,7 +189,7 @@ let svgCoxels
                                         let gx, gy = cxlCnt a
                                         let x, y = toCartesian a.Seqn (gx, gy)
                                         (x * float scl) + shfX, (y * float scl) + shfY) cxl
-            let lbl = Array.map2 (fun a b -> (prpVlu a.Name),b) cxl lPs
+            let lbl = Array.map2 (fun a b -> (I18n.tLabel (prpVlu a.Name)),b) cxl lPs
 
             svg {
                 "viewBox" => $"0 0 {wdt} {hgt}"
@@ -373,7 +373,7 @@ let generateSvgFromBatchConfig (cfg: BatchConfgrtns) (scl: float) =
             // Labels
             let tx = s.lx * scl + padd
             let ty = s.ly * scl + padd
-            let lines = wrapLabelLines 12 s.name
+            let lines = wrapLabelLines 12 (I18n.tLabel s.name)
             let fontPx = computeDensityFontPx baseFontPx centers i
             let roomYOffset = max 4.5 (baseYOffset * (fontPx / baseFontPx))
             let lineStep = fontPx * 1.15
@@ -438,7 +438,7 @@ let getStaticGeometry (cxl: Cxl[]) (colors: string[]) (elv: int) (scl: int) =
                     {|
                         color = colors.[i]
                         points = pts |> Array.collect (fun (px, py) -> [| px - minX; py - minY |])
-                        name = prpVlu label.Name
+                        name = I18n.tLabel (prpVlu label.Name)
                         lx = lx - minX
                         ly = ly - minY
                     |}
@@ -654,7 +654,7 @@ let alternateConfigurations
                                 if isSelected then
                                     let tx = ox + (s.lx * scale)
                                     let ty = oy + (s.ly * scale)
-                                    let lines = wrapLabelLines 10 s.name
+                                    let lines = wrapLabelLines 10 (I18n.tLabel s.name)
                                     let cellFontPx = max 9.0 (12.0 * gridScale)
                                     let topY = (ty - cellTextYOffset) - (float (lines.Length - 1) * cellFontPx * 1.15)
 
@@ -739,6 +739,6 @@ let alternateConfigurations
         }
 
         // --- UNIFIED LEGEND ---
-        let batchLegendItems = uniqueShapes |> Array.map (fun s -> s.name, s.color)
+        let batchLegendItems = uniqueShapes |> Array.map (fun s -> I18n.tLabel s.name, s.color)
         viewLegend batchLegendItems
     }

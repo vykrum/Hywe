@@ -27,8 +27,8 @@ let getOrderedMarkers (tree: SubModel) =
 let getIdToLabelMap (tree: SubModel) : Map<string, string> =
     let rec traverse (m: string) (prefix: string) (node: TreeNode) =
         seq {
-            yield $"{m}.{prefix}", node.Name
-            yield prefix, node.Name
+            yield $"{m}.{prefix}", I18n.tLabel node.Name
+            yield prefix, I18n.tLabel node.Name
             yield! node.Children |> List.indexed |> Seq.collect (fun (i, child) -> traverse m $"{prefix}.{i + 1}" child)
         }
     seq {
@@ -180,7 +180,7 @@ let renderFloorPlanSvg (shapes: BatchComponent[]) (wtmkShapes: BatchComponent[] 
         |> Array.filter (fun _ -> shapes.Length <= 20 || containerWidth > 200.0)
         |> Array.filter (fun shp -> not (System.String.IsNullOrWhiteSpace(shp.name)) && shp.points.Length > 0)
         |> Array.map (fun shp ->
-            let safeName = shp.name.Replace("<", "&lt;").Replace(">", "&gt;")
+            let safeName = (I18n.tLabel shp.name).Replace("<", "&lt;").Replace(">", "&gt;")
             sprintf """<text x="%f" y="%f" text-anchor="middle" dominant-baseline="central" font-size="%f" fill="#111" font-family="Outfit, sans-serif" font-weight="normal" style="pointer-events: none;">%s</text>""" shp.lx shp.ly fontSize safeName
         ) |> String.concat ""
     
@@ -517,7 +517,7 @@ let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<stri
                     | true -> 
                         batchInfo 
                         |> Array.collect (fun c -> c.shapes)
-                        |> Array.map (fun s -> s.name, s.color)
+                        |> Array.map (fun s -> I18n.tLabel s.name, s.color)
                         |> Map.ofArray 
                     | false -> Map.empty
                 let svg = renderFlowchartSvg root colorMap flowChartMaxW flowChartMaxH
