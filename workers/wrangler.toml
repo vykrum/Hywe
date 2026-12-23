@@ -4,3 +4,7 @@ compatibility_date = "2025-01-01"
 
 [ai]
 binding = "AI"
+
+[[kv_namespaces]]
+binding = "TRANSLATE_CACHE"
+id = "5a0e331592324f6687c88230dbfda5c8"

@@ -18,6 +18,31 @@ const ALLOWED_ORIGINS = new Set([
 // Per-isolate memory cache for static UI catalogs (helps even on *.workers.dev where caches.default is a no-op)
 const memoryUiCache = new Map();
 
+// Simple per-IP rate limiter for uncached LLM requests (bypassed for localhost and cache hits)
+const ipRateMap = new Map();
+const RATE_WINDOW_MS = 60 * 1000;
+const MAX_UNCACHED_REQ_PER_MIN = 60;
+
+function isRateLimited(request, origin) {
+    if (origin && (origin.startsWith("http://localhost:") || origin.startsWith("https://localhost:"))) {
+        return false;
+    }
+    const ip = request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "unknown";
+    const now = Date.now();
+    if (ipRateMap.size > 5000) {
+        for (const [k, v] of ipRateMap.entries()) {
+            if (now > v.resetAt) ipRateMap.delete(k);
+        }
+    }
+    let rec = ipRateMap.get(ip);
+    if (!rec || now > rec.resetAt) {
+        rec = { count: 0, resetAt: now + RATE_WINDOW_MS };
+        ipRateMap.set(ip, rec);
+    }
+    rec.count += 1;
+    return rec.count > MAX_UNCACHED_REQ_PER_MIN;
+}
+
 function isAllowedOrigin(origin) {
     if (!origin) return false;
     if (ALLOWED_ORIGINS.has(origin)) return true;
@@ -312,6 +337,17 @@ export default {
                 return new Response(cachedText, { status: 200, headers });
             }
         }
+        if (cacheKey && env.TRANSLATE_CACHE) {
+            const kvCached = await env.TRANSLATE_CACHE.get(cacheKey);
+            if (kvCached) {
+                memoryUiCache.set(cacheKey, kvCached);
+                return new Response(kvCached, { status: 200, headers });
+            }
+        }
+
+        if (isRateLimited(request, origin)) {
+            return new Response(JSON.stringify({ ok: false, error: "Rate limit exceeded. Please wait a moment." }), { status: 429, headers });
+        }
 
         const result = await translateWithFallback(env, entries, sourceLang, targetLang);
         if (!result || !result.translations) {
@@ -331,6 +367,9 @@ export default {
                 memoryUiCache.delete(firstKey);
             }
             memoryUiCache.set(cacheKey, payload);
+        }
+        if (cacheKey && env.TRANSLATE_CACHE) {
+            ctx.waitUntil(env.TRANSLATE_CACHE.put(cacheKey, payload, { expirationTtl: 2592000 }));
         }
         if (cacheKeyUrl) {
             const toCache = new Response(payload, {
