@@ -89,10 +89,10 @@ function restoreBatch(entries, rawObj, tokenMap) {
 
 async function translateBatchViaGemini(apiKey, entries, sourceLang, targetLang) {
     const { maskedItems, tokenMap } = prepareBatch(entries);
-    const models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
-    let lastErr = "";
+    const models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"];
+    const errs = [];
     for (const model of models) {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
         const res = await fetch(url, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -107,28 +107,30 @@ async function translateBatchViaGemini(apiKey, entries, sourceLang, targetLang) 
         });
         if (!res.ok) {
             const errBody = await res.text().catch(() => "");
-            lastErr = `Gemini ${model} HTTP ${res.status}: ${errBody.slice(0, 140)}`;
+            errs.push(`${model}:${res.status}:${errBody.slice(0, 80)}`);
             if (res.status === 404) continue;
-            throw new Error(lastErr);
+            throw new Error(errs.join(" | "));
         }
         const data = await res.json();
         const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
         const parsed = JSON.parse(rawText.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
-        return restoreBatch(entries, parsed, tokenMap);
+        const restored = restoreBatch(entries, parsed, tokenMap);
+        if (restored) return restored;
+        errs.push(`${model}:empty`);
     }
-    throw new Error(lastErr || "Gemini models returned 404");
+    throw new Error(errs.join(" | ") || "Gemini failed");
 }
 
 async function translateBatchViaGroq(apiKey, entries, sourceLang, targetLang) {
     const { maskedItems, tokenMap } = prepareBatch(entries);
-    const models = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "meta-llama/llama-4-scout-17b-16e-instruct"];
-    let lastErr = "";
+    const models = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"];
+    const errs = [];
     for (const model of models) {
         const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
-                "Authorization": `Bearer ${apiKey}`
+                "Authorization": `Bearer ${apiKey.trim()}`
             },
             body: JSON.stringify({
                 model,
@@ -142,16 +144,18 @@ async function translateBatchViaGroq(apiKey, entries, sourceLang, targetLang) {
         });
         if (!res.ok) {
             const errBody = await res.text().catch(() => "");
-            lastErr = `Groq ${model} HTTP ${res.status}: ${errBody.slice(0, 140)}`;
+            errs.push(`${model}:${res.status}:${errBody.slice(0, 80)}`);
             if (res.status === 404) continue;
-            throw new Error(lastErr);
+            throw new Error(errs.join(" | "));
         }
         const data = await res.json();
         const rawText = data?.choices?.[0]?.message?.content || "";
         const parsed = JSON.parse(rawText.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
-        return restoreBatch(entries, parsed, tokenMap);
+        const restored = restoreBatch(entries, parsed, tokenMap);
+        if (restored) return restored;
+        errs.push(`${model}:empty`);
     }
-    throw new Error(lastErr || "Groq models returned 404");
+    throw new Error(errs.join(" | ") || "Groq failed");
 }
 
 async function translateSingleWorkersAi(ai, text, sourceLang, targetLang) {
@@ -249,27 +253,6 @@ export default {
 
         if (request.method === "OPTIONS") {
             return new Response(null, { status: 204, headers });
-        }
-
-        if (request.method === "GET") {
-            const diag = { gemini: [], groq: [] };
-            if (env.GEMINI_API_KEY) {
-                try {
-                    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(env.GEMINI_API_KEY)}`);
-                    const d = await r.json();
-                    diag.gemini = r.ok ? (d.models || []).map(m => m.name).slice(0, 20) : [`HTTP ${r.status}`];
-                } catch (e) { diag.gemini = [String(e)]; }
-            }
-            if (env.GROQ_API_KEY) {
-                try {
-                    const r = await fetch("https://api.groq.com/openai/v1/models", {
-                        headers: { "Authorization": `Bearer ${env.GROQ_API_KEY}` }
-                    });
-                    const d = await r.json();
-                    diag.groq = r.ok ? (d.data || []).map(m => m.id).slice(0, 20) : [`HTTP ${r.status}`];
-                } catch (e) { diag.groq = [String(e)]; }
-            }
-            return new Response(JSON.stringify(diag), { status: 200, headers });
         }
 
         if (request.method !== "POST") {
