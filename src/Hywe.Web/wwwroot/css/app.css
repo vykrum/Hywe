@@ -970,6 +970,42 @@ input[type=number] {
     transform: rotate(180deg);
 }
 
+[dir="rtl"] .waggle-exchange {
+    left: auto;
+    right: 0;
+}
+
+[dir="rtl"] .waggle-exchange.collapsed {
+    transform: translateX(calc(100% - 16px));
+}
+
+[dir="rtl"] .waggle-exchange-content {
+    border: 1px solid var(--color-border);
+    border-right: none;
+    border-radius: var(--radius-md) 0 0 var(--radius-md);
+}
+
+[dir="rtl"] .waggle-exchange-handle {
+    border: 1px solid var(--color-border);
+    border-right: none;
+    border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+[dir="rtl"] .waggle-exchange-handle::after {
+    left: -12px;
+    right: 0;
+}
+
+[dir="rtl"] .waggle-exchange-handle span {
+    letter-spacing: 0;
+    transform: none;
+}
+
+[dir="rtl"] #tree-mode-toolbar {
+    right: auto !important;
+    left: 14px !important;
+}
+
 /* Floating Code/Node Toggle Button (top right of Tree Panel) */
 .tree-floating-toggle-btn {
     position: absolute;
