@@ -775,7 +775,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                 let jsSync = Cmd.ofEffect (fun _ ->
                     js.InvokeVoidAsync("eval", sprintf "window.__hyweMapWidthFmt = %s; const lbl = document.getElementById('hymap-distance-label'); if (lbl && lbl.dataset.widthMeters) lbl.innerText = window.__hyweMapWidthFmt.replace('{0}', lbl.dataset.widthMeters);" (System.Text.Json.JsonSerializer.Serialize(fmt))).AsTask() |> ignore)
                 let backToEnCmd =
-                    if model.Language <> "en" && (not (String.IsNullOrWhiteSpace model.SrcOfTrth) || not (String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription) || not (String.IsNullOrWhiteSpace model.ReportOptions.ProjectTitle)) then
+                    if model.Language <> "en" && (not (String.IsNullOrWhiteSpace model.SrcOfTrth) || not (String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription) || not (String.IsNullOrWhiteSpace model.ReportOptions.ProjectTitle) || not (String.IsNullOrWhiteSpace model.TeachMetadata.Author) || not (String.IsNullOrWhiteSpace model.ReportOptions.Author)) then
                         Cmd.ofMsg TranslateActiveTree
                     else Cmd.none
                 { model with Language = "en"; ShowLangDropdown = false; IsTranslatingUi = false; Translations = Map.empty; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; jsSync; backToEnCmd ]
@@ -799,7 +799,10 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                     @ (if model.PendingConfirm.IsSome || model.ShowLangModal then [ "confirm" ] else [])
                     @ (if model.TutorialStep.IsSome then [ "tutorial" ] else [])
                     @ (if model.ShowGallery then [ "gallery" ] else [])
-                let treeCmd = if not (String.IsNullOrWhiteSpace model.SrcOfTrth) then Cmd.ofMsg TranslateActiveTree else Cmd.none
+                let treeCmd =
+                    if not (String.IsNullOrWhiteSpace model.SrcOfTrth) || not (String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription) || not (String.IsNullOrWhiteSpace model.TeachMetadata.Author) then
+                        Cmd.ofMsg TranslateActiveTree
+                    else Cmd.none
                 let tutCmd = TutorialState.translateActiveStepCmd js { model with Language = norm }
                 let priorityCmd =
                     Cmd.OfAsync.perform (fun () -> I18n.loadGroupsAsync js norm initialGroups) () (fun map -> PriorityLanguageLoaded (norm, map))
@@ -1413,31 +1416,44 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         let currentTitle =
             if not (String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription) then model.TeachMetadata.ExplorationDescription
             else model.ReportOptions.ProjectTitle
-        if String.IsNullOrWhiteSpace model.SrcOfTrth && String.IsNullOrWhiteSpace currentTitle then
+        let currentAuthor =
+            if not (String.IsNullOrWhiteSpace model.TeachMetadata.Author) then model.TeachMetadata.Author
+            else model.ReportOptions.Author
+        if String.IsNullOrWhiteSpace model.SrcOfTrth && String.IsNullOrWhiteSpace currentTitle && String.IsNullOrWhiteSpace currentAuthor then
             model, Cmd.none
         else
             let lang = model.Language
             let src = model.SrcOfTrth
             let cmd =
                 Cmd.OfAsync.perform (fun () -> async {
-                    let! trDef, trTitle = I18n.translateHyweDefinitionAsync js lang src currentTitle
-                    return trDef, trTitle
+                    let! trDef, trTitle, trAuthor = I18n.translateHyweDefinitionAsync js lang src currentTitle currentAuthor
+                    return trDef, trTitle, trAuthor
                 }) () ActiveTreeTranslated
             model, cmd
 
-    | ActiveTreeTranslated (newSrc, newTitle) ->
+    | ActiveTreeTranslated (newSrc, newTitle, newAuthor) ->
         let currentTitle =
             if not (String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription) then model.TeachMetadata.ExplorationDescription
             else model.ReportOptions.ProjectTitle
+        let currentAuthor =
+            if not (String.IsNullOrWhiteSpace model.TeachMetadata.Author) then model.TeachMetadata.Author
+            else model.ReportOptions.Author
         let nextTitle =
             if not (String.IsNullOrWhiteSpace newTitle) && newTitle <> currentTitle then newTitle
             else currentTitle
+        let nextAuthor =
+            if not (String.IsNullOrWhiteSpace newAuthor) && newAuthor <> currentAuthor then newAuthor
+            else currentAuthor
         let mWithTitle =
-            if nextTitle <> currentTitle then
-                try js.InvokeVoidAsync("localStorage.setItem", "hywe_title", nextTitle).AsTask() |> ignore with _ -> ()
+            if nextTitle <> currentTitle || nextAuthor <> currentAuthor then
+                if nextTitle <> currentTitle then
+                    try js.InvokeVoidAsync("localStorage.setItem", "hywe_title", nextTitle).AsTask() |> ignore with _ -> ()
+                if nextAuthor <> currentAuthor then
+                    let key = if model.LoadedCommunityAuthor.IsSome then "hywe_community_author" else "hywe_author"
+                    try js.InvokeVoidAsync("localStorage.setItem", key, nextAuthor).AsTask() |> ignore with _ -> ()
                 { model with
-                    TeachMetadata = { model.TeachMetadata with ExplorationDescription = nextTitle }
-                    ReportOptions = { model.ReportOptions with ProjectTitle = nextTitle } }
+                    TeachMetadata = { model.TeachMetadata with ExplorationDescription = nextTitle; Author = nextAuthor }
+                    ReportOptions = { model.ReportOptions with ProjectTitle = nextTitle; Author = nextAuthor } }
             else model
         if String.IsNullOrWhiteSpace newSrc || newSrc = mWithTitle.SrcOfTrth then
             mWithTitle, Cmd.none
@@ -1471,8 +1487,8 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
             if String.IsNullOrWhiteSpace def || targetLang = "en" then
                 return (name, def, author)
             else
-                let! trDef, trName = I18n.translateHyweDefinitionAsync js targetLang def name
-                return (trName, trDef, author)
+                let! trDef, trName, trAuthor = I18n.translateHyweDefinitionAsync js targetLang def name author
+                return (trName, trDef, trAuthor)
         }
         let successHandler (loadedName, loadedDef, loadedAuthor) =
             match loadedDef with

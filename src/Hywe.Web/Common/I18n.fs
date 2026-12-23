@@ -974,12 +974,12 @@ module I18n =
                     return items
         }
 
-    /// Translates only room labels inside (id/area/Label) tuples and the weave title, preserving .hyw syntax intact.
-    let translateHyweDefinitionAsync (js: IJSRuntime) (code: string) (def: string) (title: string) : Async<string * string> =
+    /// Translates only room labels inside (id/area/Label) tuples, the weave title, and the author name, preserving .hyw syntax intact.
+    let translateHyweDefinitionAsync (js: IJSRuntime) (code: string) (def: string) (title: string) (author: string) : Async<string * string * string> =
         async {
             let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
-            if String.IsNullOrWhiteSpace def && String.IsNullOrWhiteSpace title then
-                return def, title
+            if String.IsNullOrWhiteSpace def && String.IsNullOrWhiteSpace title && String.IsNullOrWhiteSpace author then
+                return def, title, author
             else
                 let tupleRx = System.Text.RegularExpressions.Regex(@"\(([0-9]+(?:\.[0-9]+)*)/(\d+)/([^/()]+)((?:/[^/()]+)?)\)")
                 let splitCamel (s: string) =
@@ -1002,8 +1002,9 @@ module I18n =
                     |> List.map (fun (i, lbl) -> $"l{i}", lbl)
                     |> Map.ofList
                 let inputMap =
-                    if String.IsNullOrWhiteSpace title then labels
-                    else labels |> Map.add "title" title
+                    labels
+                    |> (fun m -> if String.IsNullOrWhiteSpace title then m else Map.add "title" title m)
+                    |> (fun m -> if String.IsNullOrWhiteSpace author then m else Map.add "author" author m)
                 let! translated = translateDynamicMapAsync js norm inputMap
                 let lookup =
                     origByKey
@@ -1024,5 +1025,7 @@ module I18n =
                         $"({idPart}/{areaPart}/{newLbl}{tailPart})")
                 let newTitle =
                     translated |> Map.tryFind "title" |> Option.filter (fun s -> not (String.IsNullOrWhiteSpace s)) |> Option.defaultValue title
-                return newDef, newTitle
+                let newAuthor =
+                    translated |> Map.tryFind "author" |> Option.filter (fun s -> not (String.IsNullOrWhiteSpace s)) |> Option.defaultValue author
+                return newDef, newTitle, newAuthor
         }
