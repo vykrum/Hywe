@@ -12,17 +12,18 @@ let viewConfirmOverlay (model: Model) (dispatch: Message -> unit) =
         let title, msg, confirmMsg, onConfirm =
             match action with
             | ConfirmAction.ResetWorkspace ->
-                "Reset Layout?", ["Current layout will be replaced."], "Reset", HardReset
+                (I18n.t I18n.K.Confirm.ResetLayoutTitle), [I18n.t I18n.K.Confirm.ReplaceWarning], (I18n.t I18n.K.Confirm.ResetBtn), HardReset
             | ConfirmAction.LoadPreset (name, label) ->
-                (sprintf "Load %s preset?" label), ["Current layout will be replaced."], "Load", SelectPreset name
+                (I18n.fmt I18n.K.Confirm.LoadPresetFmt [| label |]), [I18n.t I18n.K.Confirm.ReplaceWarning], (I18n.t I18n.K.Confirm.LoadBtn), SelectPreset name
             | ConfirmAction.LoadGallery (name, rowId, author) ->
-                (sprintf "Load %s?" name), ["Current layout will be replaced."], "Load", LoadGalleryDefinition (name, rowId, author)
+                let dispName = model.GalleryTranslatedTitles |> Map.tryFind rowId |> Option.defaultValue name
+                (I18n.fmt I18n.K.Confirm.LoadGalleryFmt [| dispName |]), [I18n.t I18n.K.Confirm.ReplaceWarning], (I18n.t I18n.K.Confirm.LoadBtn), LoadGalleryDefinition (name, rowId, author)
             | ConfirmAction.SwitchTo tab ->
-                "Switch View", ["Switch to this view?"], "Switch", SetActivePanel (match tab with Boundary -> BoundaryPanel | _ -> LayoutPanel)
+                (I18n.t I18n.K.Confirm.SwitchViewTitle), [I18n.t I18n.K.Confirm.SwitchViewMsg], (I18n.t I18n.K.Confirm.SwitchBtn), SetActivePanel (match tab with Boundary -> BoundaryPanel | _ -> LayoutPanel)
             | ConfirmAction.ResetBoundaryAction ->
-                "Reset Boundary?", [ "Boundary will be reset to default rectangle."; "All cutouts will be cleared." ], "Reset", PolygonEditorMsg ResetBoundary
+                (I18n.t I18n.K.Confirm.ResetBoundaryTitle), [ I18n.t I18n.K.Confirm.ResetBoundaryMsg1; I18n.t I18n.K.Confirm.ResetBoundaryMsg2 ], (I18n.t I18n.K.Confirm.ResetBtn), PolygonEditorMsg ResetBoundary
             | ConfirmAction.ReplaceWithGeneratedSyntax syntax ->
-                "Replace Layout?", [ "The generated layout differs significantly from your current design."; "Replace current layout?" ], "Replace", ApplyGeneratedSyntax syntax
+                (I18n.t I18n.K.Confirm.ReplaceLayoutTitle), [ I18n.t I18n.K.Confirm.ReplaceLayoutMsg1; I18n.t I18n.K.Confirm.ReplaceLayoutMsg2 ], (I18n.t I18n.K.Confirm.ReplaceBtn), ApplyGeneratedSyntax syntax
 
         div {
             attr.style "position: fixed; inset: 0; background: rgba(255,255,255,0.7); backdrop-filter: blur(4px); z-index: 10000; display: flex; align-items: center; justify-content: center; animation: fadeIn 0.3s ease;"

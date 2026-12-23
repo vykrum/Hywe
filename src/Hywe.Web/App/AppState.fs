@@ -176,7 +176,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
     | NoOp -> model, Cmd.none
 
     | SetTutorialLevel _ | SetTutorialStep _ | TutorialNext | TutorialBack
-    | DismissTutorial | ToggleTutorialAutoPlay | TutorialAutoAdvance _ ->
+    | DismissTutorial | ToggleTutorialAutoPlay | TutorialAutoAdvance _ | TutorialTranslated ->
         TutorialState.tryHandle js message model |> Option.defaultValue (model, Cmd.none)
 
     | SetSqnIndex i ->
@@ -737,9 +737,10 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                 { model with Language = "en"; IsTranslatingUi = false; Translations = Map.empty; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; jsSync ]
             else
                 let treeCmd = if not (String.IsNullOrWhiteSpace model.SrcOfTrth) then Cmd.ofMsg TranslateActiveTree else Cmd.none
+                let tutCmd = TutorialState.translateActiveStepCmd js { model with Language = norm }
                 let cmd =
                     Cmd.OfAsync.perform (fun () -> I18n.loadLocaleAsync js norm) () (fun map -> LanguageLoaded (norm, map))
-                { model with Language = norm; IsTranslatingUi = true; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; cmd; treeCmd ]
+                { model with Language = norm; IsTranslatingUi = true; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; cmd; treeCmd; tutCmd ]
 
     | LanguageLoaded (lang, map) ->
         if lang <> "en" && map.IsEmpty then
