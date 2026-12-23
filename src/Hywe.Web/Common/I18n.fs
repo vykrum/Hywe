@@ -590,6 +590,10 @@ module I18n =
 
     let currentLang () = activeLang
 
+    let getCached (code: string) : Map<string, string> =
+        let norm = if String.IsNullOrWhiteSpace code then "en" else code.Trim().ToLowerInvariant()
+        cache |> Map.tryFind norm |> Option.defaultValue Map.empty
+
     let getLocaleInfo (code: string) =
         supportedLocales
         |> List.tryFind (fun l -> String.Equals(l.Code, code, StringComparison.OrdinalIgnoreCase))

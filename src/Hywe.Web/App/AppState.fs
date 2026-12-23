@@ -770,6 +770,8 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                     else Cmd.none
                 { model with Language = "en"; IsTranslatingUi = false; Translations = Map.empty; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; jsSync; backToEnCmd ]
             else
+                let cachedMap = I18n.getCached norm
+                I18n.setActive norm cachedMap
                 let panelGroups =
                     match model.ActivePanel with
                     | TreePanel -> [ "priority" ]
@@ -791,10 +793,12 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                 let tutCmd = TutorialState.translateActiveStepCmd js { model with Language = norm }
                 let priorityCmd =
                     Cmd.OfAsync.perform (fun () -> I18n.loadGroupsAsync js norm initialGroups) () (fun map -> PriorityLanguageLoaded (norm, map))
-                { model with Language = norm; IsTranslatingUi = true; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; priorityCmd; treeCmd; tutCmd ]
+                { model with Language = norm; IsTranslatingUi = true; Translations = cachedMap; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; priorityCmd; treeCmd; tutCmd ]
 
     | PriorityLanguageLoaded (lang, map) ->
-        if lang <> "en" && map.IsEmpty then
+        if model.Language <> lang then
+            model, Cmd.none
+        elif lang <> "en" && map.IsEmpty then
             I18n.setActive "en" Map.empty
             { model with Language = "en"; IsTranslatingUi = false; Translations = Map.empty; ShowLangUnsupportedModal = true }, Cmd.none
         else
@@ -823,7 +827,9 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
             model, Cmd.none
 
     | LanguageLoaded (lang, map) ->
-        if lang <> "en" && map.IsEmpty then
+        if model.Language <> lang then
+            model, Cmd.none
+        elif lang <> "en" && map.IsEmpty then
             I18n.setActive "en" Map.empty
             { model with Language = "en"; IsTranslatingUi = false; Translations = Map.empty; ShowLangUnsupportedModal = true }, Cmd.none
         else
