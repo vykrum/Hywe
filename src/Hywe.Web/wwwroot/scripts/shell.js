@@ -1026,42 +1026,73 @@ async function translatePromptAndSyntaxToEnglish(prompt, currentSyntax, sourceLa
     if (!srcLang || srcLang === 'en') {
         return { prompt, currentSyntax, translated: false };
     }
-    try {
-        const avail = await Translator.availability({ sourceLanguage: srcLang, targetLanguage: 'en' });
-        if (!avail || avail === 'unavailable') {
-            return { prompt, currentSyntax, translated: false };
+
+    const tupleRx = /\(([0-9]+(?:\.[0-9]+)*)\/(\d+)\/([^/()]+)((?:\/[^/()]+)?)\)/g;
+    const collectNonAsciiLabels = (syn) => {
+        const labelSet = new Set();
+        if (!syn || !syn.trim()) return labelSet;
+        for (const m of syn.matchAll(tupleRx)) {
+            const lbl = (m[3] || "").trim();
+            if (lbl && hasNonAscii(lbl)) labelSet.add(lbl);
         }
-        const tr = await Translator.create({ sourceLanguage: srcLang, targetLanguage: 'en' });
+        return labelSet;
+    };
+    const applyLabelMap = (syn, labelMap) => {
+        if (!syn || !syn.trim()) return syn || "";
+        return syn.replace(tupleRx, (_, id, area, lbl, tail) => {
+            const cleanLbl = (lbl || "").trim();
+            return `(${id}/${area}/${labelMap[cleanLbl] || cleanLbl}${tail || ""})`;
+        });
+    };
+
+    // 1. Cloudflare Worker translation proxy first (faster & works on all browsers)
+    try {
+        const i18nMod = await import('/scripts/i18n.js?v=15');
+        const labelList = Array.from(collectNonAsciiLabels(currentSyntax));
+        const items = {};
+        if (prompt) items["__prompt__"] = prompt;
+        labelList.forEach((lbl, idx) => { items[`l${idx}`] = lbl; });
+        const workerOut = await i18nMod.translateMapViaWorker(srcLang, 'en', items);
+        if (workerOut) {
+            const enPrompt = workerOut["__prompt__"] ? workerOut["__prompt__"].trim() : prompt;
+            const labelMap = {};
+            labelList.forEach((lbl, idx) => {
+                const tLbl = (workerOut[`l${idx}`] || "").replace(/\//g, " ").replace(/[()]/g, "").trim();
+                if (tLbl) labelMap[lbl] = tLbl;
+            });
+            const enSyntax = applyLabelMap(currentSyntax, labelMap);
+            return { prompt: enPrompt || prompt, currentSyntax: enSyntax, translated: true };
+        }
+    } catch (e) {
+        console.warn("Worker input translation to English failed:", e);
+    }
+
+    // 2. Fallback to on-device Translator API
+    if (typeof Translator !== 'undefined' && typeof Translator.availability === 'function') {
         try {
-            const enPrompt = prompt ? (await tr.translate(prompt)).trim() : "";
-            let enSyntax = currentSyntax || "";
-            if (enSyntax.trim()) {
-                const tupleRx = /\(([0-9]+(?:\.[0-9]+)*)\/(\d+)\/([^/()]+)((?:\/[^/()]+)?)\)/g;
-                const labelSet = new Set();
-                for (const m of enSyntax.matchAll(tupleRx)) {
-                    const lbl = (m[3] || "").trim();
-                    if (lbl && hasNonAscii(lbl)) labelSet.add(lbl);
-                }
-                if (labelSet.size > 0) {
+            const avail = await Translator.availability({ sourceLanguage: srcLang, targetLanguage: 'en' });
+            if (avail && avail !== 'unavailable') {
+                const tr = await Translator.create({ sourceLanguage: srcLang, targetLanguage: 'en' });
+                try {
+                    const enPrompt = prompt ? (await tr.translate(prompt)).trim() : "";
+                    const labelSet = collectNonAsciiLabels(currentSyntax);
                     const labelMap = {};
                     for (const lbl of labelSet) {
                         const tLbl = (await tr.translate(lbl)).replace(/\//g, " ").replace(/[()]/g, "").trim();
                         if (tLbl) labelMap[lbl] = tLbl;
                     }
-                    enSyntax = enSyntax.replace(tupleRx, (_, id, area, lbl, tail) => {
-                        const cleanLbl = (lbl || "").trim();
-                        return `(${id}/${area}/${labelMap[cleanLbl] || cleanLbl}${tail || ""})`;
-                    });
+                    const enSyntax = applyLabelMap(currentSyntax, labelMap);
+                    return { prompt: enPrompt || prompt, currentSyntax: enSyntax, translated: true };
+                } finally {
+                    if (typeof tr.destroy === 'function') tr.destroy();
                 }
             }
-            return { prompt: enPrompt || prompt, currentSyntax: enSyntax, translated: true };
-        } finally {
-            if (typeof tr.destroy === 'function') tr.destroy();
+        } catch (e) {
+            console.warn("On-device input translation to English failed:", e);
         }
-    } catch (e) {
-        console.warn("Input translation to English failed:", e);
-        return { prompt, currentSyntax, translated: false };
     }
+
+    return { prompt, currentSyntax, translated: false };
 }
 
 window.generateFromHynteract = async (apiUri, prompt, dotNetRef = null, currentSyntax = "", language = "en") => {
