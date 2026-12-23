@@ -92,6 +92,14 @@ type MyApp() =
                         return cAuthor
                     with _ -> return ""
                 }) () (fun cAuthor -> CommunityAuthorCachedLoaded cAuthor)
+                Cmd.OfAsync.perform (fun () -> async {
+                    try
+                        let! lang = this.JSRuntime.InvokeAsync<string>("eval", "localStorage.getItem('hywe_lang') || ((navigator.languages && navigator.languages[0]) || navigator.language || 'en').split('-')[0].toLowerCase()").AsTask() |> Async.AwaitTask
+                        return lang
+                    with _ -> return "en"
+                }) () (fun lang ->
+                    if System.String.IsNullOrWhiteSpace lang || lang.Trim().ToLowerInvariant() = "en" then NoOp
+                    else InitStartupLanguage lang)
                 Cmd.OfAsync.perform (fun () -> async { updateMetadata this.JSRuntime; return () }) () (fun _ -> NoOp)
             ])
             (fun msg model -> update this.JSRuntime msg model)

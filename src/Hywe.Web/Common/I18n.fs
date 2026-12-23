@@ -627,6 +627,23 @@ module I18n =
     let containsAsciiLetter (s: string) =
         not (String.IsNullOrEmpty s) && s |> Seq.exists (fun c -> (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))
 
+    /// Checks whether a node label should be translated/normalized into the target language.
+    let needsLabelTranslation (targetLang: string) (s: string) =
+        if String.IsNullOrWhiteSpace s then false
+        else
+            let norm = if String.IsNullOrWhiteSpace targetLang then "en" else targetLang.Split('-').[0].ToLowerInvariant()
+            match norm with
+            | "en" -> containsNonAscii s
+            | "hi" | "mr" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0900 && int c <= 0x097F)))
+            | "bn" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0980 && int c <= 0x09FF)))
+            | "pa" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0A00 && int c <= 0x0A7F)))
+            | "gu" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0A80 && int c <= 0x0AFF)))
+            | "ta" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0B80 && int c <= 0x0BFF)))
+            | "te" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0C00 && int c <= 0x0C7F)))
+            | "kn" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0C80 && int c <= 0x0CFF)))
+            | "ml" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0D00 && int c <= 0x0D7F)))
+            | _ -> containsAsciiLetter s || containsNonAscii s
+
     let private escapeJson (s: string) =
         let sb = System.Text.StringBuilder(s.Length + 8)
         for c in s do
@@ -665,7 +682,7 @@ module I18n =
                 | None ->
                     try
                         let masterJson, masterHash = masterJsonAndHash ()
-                        let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=15").AsTask() |> Async.AwaitTask
+                        let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=16").AsTask() |> Async.AwaitTask
                         let! json =
                             async {
                                 try
@@ -713,7 +730,7 @@ module I18n =
     let validateLanguageAsync (js: IJSRuntime) (loc: LocaleInfo) : Async<Result<LocaleInfo, string>> =
         async {
             try
-                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=15").AsTask() |> Async.AwaitTask
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=16").AsTask() |> Async.AwaitTask
                 try
                     let! res = modRef.InvokeAsync<System.Text.Json.JsonElement>("validateLanguageCode", loc.Code).AsTask() |> Async.AwaitTask
                     if res.GetProperty("ok").GetBoolean() then
@@ -735,7 +752,7 @@ module I18n =
     let getLanguagePromptsAsync (js: IJSRuntime) : Async<LocaleInfo list> =
         async {
             try
-                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=15").AsTask() |> Async.AwaitTask
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=16").AsTask() |> Async.AwaitTask
                 try
                     let! arr = modRef.InvokeAsync<System.Text.Json.JsonElement>("getAvailableLanguagePrompts").AsTask() |> Async.AwaitTask
                     return
@@ -756,7 +773,7 @@ module I18n =
     let isTranslationSupportedAsync (js: IJSRuntime) : Async<bool> =
         async {
             try
-                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=15").AsTask() |> Async.AwaitTask
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=16").AsTask() |> Async.AwaitTask
                 try
                     return! modRef.InvokeAsync<bool>("isTranslationSupported").AsTask() |> Async.AwaitTask
                 finally
@@ -765,15 +782,15 @@ module I18n =
                 return false
         }
 
-    /// Translates dynamic runtime text via browser Translator or configured Cloudflare Worker (never Hynteract).
+    /// Translates dynamic runtime text via Cloudflare Worker or browser Translator (never Hynteract).
     let translateDynamicMapAsync (js: IJSRuntime) (code: string) (items: Map<string, string>) : Async<Map<string, string>> =
         async {
             let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
-            if norm = "en" || items.IsEmpty then
+            if items.IsEmpty then
                 return items
             else
                 try
-                    let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=15").AsTask() |> Async.AwaitTask
+                    let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=16").AsTask() |> Async.AwaitTask
                     let! json =
                         async {
                             try
@@ -798,7 +815,7 @@ module I18n =
     let translateHyweDefinitionAsync (js: IJSRuntime) (code: string) (def: string) (title: string) : Async<string * string> =
         async {
             let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
-            if norm = "en" || String.IsNullOrWhiteSpace def then
+            if String.IsNullOrWhiteSpace def || (norm = "en" && not (containsNonAscii def) && not (containsNonAscii title)) then
                 return def, title
             else
                 let tupleRx = System.Text.RegularExpressions.Regex(@"\(([0-9]+(?:\.[0-9]+)*)/(\d+)/([^/()]+)((?:/[^/()]+)?)\)")

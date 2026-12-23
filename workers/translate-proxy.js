@@ -242,7 +242,8 @@ async function translateWithFallback(env, entries, sourceLang, targetLang) {
     }
 
     if (env.AI) {
-        const out = await translateBatchWorkersAi(env.AI, entries, sourceLang, targetLang);
+        const aiSrc = sourceLang === "auto" ? "en" : sourceLang;
+        const out = await translateBatchWorkersAi(env.AI, entries, aiSrc, targetLang);
         return { provider: "workers-ai", translations: out, errors };
     }
 

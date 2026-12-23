@@ -349,7 +349,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         }, Cmd.none
 
     | TreeMsg (SubMsg.CommitNodeName (nodeId, rawName)) ->
-        if model.Language = "en" || String.IsNullOrWhiteSpace rawName || not (I18n.containsAsciiLetter rawName) then
+        if String.IsNullOrWhiteSpace rawName || not (I18n.needsLabelTranslation model.Language rawName) then
             model, Cmd.none
         else
             let lang = model.Language
@@ -710,22 +710,36 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         let nextCustom = if existsInPrimary || existsInCustom then model.CustomLocales else model.CustomLocales @ [ loc ]
         { model with ShowLangModal = false; CustomLangInput = ""; CustomLangError = None; CustomLocales = nextCustom }, Cmd.ofMsg (SetLanguage loc.Code)
 
+    | InitStartupLanguage lang ->
+        let norm = if String.IsNullOrWhiteSpace lang then "en" else lang.Trim().ToLowerInvariant()
+        if norm = "en" then model, Cmd.none
+        else
+            match I18n.resolveLanguageInput norm with
+            | Some loc when loc.Code <> "en" ->
+                let existsInPrimary = I18n.primaryLocales |> List.exists (fun l -> l.Code = loc.Code)
+                let existsInCustom = model.CustomLocales |> List.exists (fun l -> l.Code = loc.Code)
+                let nextCustom = if existsInPrimary || existsInCustom then model.CustomLocales else model.CustomLocales @ [ loc ]
+                { model with CustomLocales = nextCustom }, Cmd.ofMsg (SetLanguage loc.Code)
+            | _ -> model, Cmd.none
+
     | SetLanguage lang ->
         if lang = "__other__" || lang = "__more__" then
             model, Cmd.ofMsg OpenLangModal
         else
             let norm = if String.IsNullOrWhiteSpace lang then "en" else lang.ToLowerInvariant()
+            let savePrefCmd = Cmd.ofEffect (fun _ ->
+                try js.InvokeVoidAsync("localStorage.setItem", "hywe_lang", norm).AsTask() |> ignore with _ -> ())
             if norm = "en" then
                 I18n.setActive "en" Map.empty
                 let fmt = I18n.t I18n.K.Boundary.MapWidthFmt
                 let jsSync = Cmd.ofEffect (fun _ ->
                     js.InvokeVoidAsync("eval", sprintf "window.__hyweMapWidthFmt = %s; const lbl = document.getElementById('hymap-distance-label'); if (lbl && lbl.dataset.widthMeters) lbl.innerText = window.__hyweMapWidthFmt.replace('{0}', lbl.dataset.widthMeters);" (System.Text.Json.JsonSerializer.Serialize(fmt))).AsTask() |> ignore)
-                { model with Language = "en"; IsTranslatingUi = false; Translations = Map.empty; GalleryTranslatedTitles = Map.empty }, jsSync
+                { model with Language = "en"; IsTranslatingUi = false; Translations = Map.empty; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; jsSync ]
             else
                 let treeCmd = if not (String.IsNullOrWhiteSpace model.SrcOfTrth) then Cmd.ofMsg TranslateActiveTree else Cmd.none
                 let cmd =
                     Cmd.OfAsync.perform (fun () -> I18n.loadLocaleAsync js norm) () (fun map -> LanguageLoaded (norm, map))
-                { model with Language = norm; IsTranslatingUi = true; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ cmd; treeCmd ]
+                { model with Language = norm; IsTranslatingUi = true; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; cmd; treeCmd ]
 
     | LanguageLoaded (lang, map) ->
         if lang <> "en" && map.IsEmpty then
