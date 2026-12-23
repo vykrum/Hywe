@@ -95,6 +95,31 @@ let exitTutorial (js: IJSRuntime) (model: Model) : Model * Cmd<Message> =
         | [] ->
             { model with PreTutorialSnapshot = None; TutorialStep = None; ActivePanel = TreePanel }, Cmd.none
 
+let translateActiveStepCmd (js: IJSRuntime) (model: Model) : Cmd<Message> =
+    if model.Language = "en" then Cmd.none
+    else
+        match model.TutorialStep with
+        | None -> Cmd.none
+        | Some step ->
+            let lang = model.Language
+            let level = model.TutorialLevel
+            match Tutorial.tryGetTranslatedStep lang level step with
+            | Some _ -> Cmd.none
+            | None ->
+                let def = Tutorial.getStepDef level step
+                let items =
+                    [ "t", def.Title
+                      "b", def.Body
+                      if not (String.IsNullOrWhiteSpace def.Annotation) then "a", def.Annotation ]
+                    |> Map.ofList
+                Cmd.OfAsync.perform (fun () -> async {
+                    let! tr = Hywe.Web.I18n.translateDynamicMapAsync js lang items
+                    let tt = tr |> Map.tryFind "t" |> Option.defaultValue def.Title
+                    let tb = tr |> Map.tryFind "b" |> Option.defaultValue def.Body
+                    let ta = tr |> Map.tryFind "a" |> Option.defaultValue def.Annotation
+                    Tutorial.setTranslatedStep lang level step tt tb ta
+                }) () (fun () -> TutorialTranslated)
+
 /// <summary>
 /// Handles tutorial-specific Elmish messages, returning <c>Some</c> when handled.
 /// </summary>
@@ -105,14 +130,14 @@ let tryHandle (js: IJSRuntime) (message: Message) (model: Model) : (Model * Cmd<
             match model.PreTutorialSnapshot with
             | Some snap -> Some snap
             | None -> Some (createSnapshot model)
-        let m = updateTutorialStep model lvl 0
-        Some ({ m with PreTutorialSnapshot = preSnap; TutorialAutoPlay = false }, Cmd.none)
+        let m = { updateTutorialStep model lvl 0 with PreTutorialSnapshot = preSnap; TutorialAutoPlay = false }
+        Some (m, translateActiveStepCmd js m)
 
     | SetTutorialStep stepIdx ->
         let total = Tutorial.getTotalSteps model.TutorialLevel
         let validStep = Math.Clamp(stepIdx, 0, total - 1)
         let m = { updateTutorialStep model model.TutorialLevel validStep with TutorialAutoPlay = false }
-        Some (m, Cmd.none)
+        Some (m, translateActiveStepCmd js m)
 
     | TutorialNext ->
         match model.TutorialStep with
@@ -124,12 +149,12 @@ let tryHandle (js: IJSRuntime) (message: Message) (model: Model) : (Model * Cmd<
                 match Tutorial.TutorialLevel.nextLevel model.TutorialLevel with
                 | Some nxt ->
                     let m = { updateTutorialStep model nxt 0 with TutorialAutoPlay = false }
-                    Some (m, Cmd.none)
+                    Some (m, translateActiveStepCmd js m)
                 | None ->
                     Some (exitTutorial js model)
             else
                 let m = { updateTutorialStep model model.TutorialLevel nextStep with TutorialAutoPlay = false }
-                Some (m, Cmd.none)
+                Some (m, translateActiveStepCmd js m)
 
     | TutorialBack ->
         match model.TutorialStep with
@@ -137,7 +162,7 @@ let tryHandle (js: IJSRuntime) (message: Message) (model: Model) : (Model * Cmd<
         | Some step ->
             let prevStep = step - 1
             let m = { updateTutorialStep model model.TutorialLevel prevStep with TutorialAutoPlay = false }
-            Some (m, Cmd.none)
+            Some (m, translateActiveStepCmd js m)
 
     | DismissTutorial ->
         Some (exitTutorial js model)
@@ -152,7 +177,7 @@ let tryHandle (js: IJSRuntime) (message: Message) (model: Model) : (Model * Cmd<
                 let panel = stepDefOpt |> Option.bind (fun d -> d.TargetPanel) |> Option.defaultValue model.ActivePanel
                 { model with TutorialAutoPlay = true; ActivePanel = panel }
         match newAutoPlay, model.TutorialStep with
-        | true, Some step -> Some (m, scheduleAutoAdvanceForStep model.TutorialLevel step)
+        | true, Some step -> Some (m, Cmd.batch [ scheduleAutoAdvanceForStep model.TutorialLevel step; translateActiveStepCmd js m ])
         | _ -> Some (m, Cmd.none)
 
     | TutorialAutoAdvance expectedStep ->
@@ -164,7 +189,10 @@ let tryHandle (js: IJSRuntime) (message: Message) (model: Model) : (Model * Cmd<
                 Some (exitTutorial js model)
             else
                 let m = updateTutorialStep model model.TutorialLevel nextStep
-                Some (m, scheduleAutoAdvanceForStep model.TutorialLevel nextStep)
+                Some (m, Cmd.batch [ scheduleAutoAdvanceForStep model.TutorialLevel nextStep; translateActiveStepCmd js m ])
         | _ -> Some (model, Cmd.none)
+
+    | TutorialTranslated ->
+        Some (model, Cmd.none)
 
     | _ -> None

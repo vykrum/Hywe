@@ -586,6 +586,7 @@ type Message =
     | DismissTutorial
     | ToggleTutorialAutoPlay
     | TutorialAutoAdvance of step: int
+    | TutorialTranslated
     | NoOp
 
 /// <summary> Synchronizes the site polygon editor model state into a pure <see cref="PolygonExportData"/> cache. </summary>

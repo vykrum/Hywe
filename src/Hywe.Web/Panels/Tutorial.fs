@@ -31,10 +31,10 @@ module TutorialLevel =
     /// Returns the short tab label for a tutorial level.
     /// </summary>
     let shortName = function
-        | Basic     -> "Basic"
-        | Hierarchy -> "Hierarchy"
-        | Levels    -> "Levels"
-        | Nests     -> "Nests"
+        | Basic     -> I18n.t I18n.K.Tutorial.Basic
+        | Hierarchy -> I18n.t I18n.K.Tutorial.Hierarchy
+        | Levels    -> I18n.t I18n.K.Tutorial.Levels
+        | Nests     -> I18n.t I18n.K.Tutorial.Nests
 
     /// <summary>
     /// Returns the next sequential tutorial level, or None if at the final level.
@@ -460,10 +460,25 @@ let private iconCheck = """<svg width="12" height="12" viewBox="0 0 24 24" fill=
 /// <param name="tutorialStep">Active 0-indexed step index.</param>
 /// <param name="autoPlay">Whether auto-advancing steps is enabled.</param>
 /// <param name="dispatch">Elmish dispatch delegate.</param>
+let mutable private translatedSteps : Map<string * TutorialLevel * int, string * string * string> = Map.empty
+
+let tryGetTranslatedStep (lang: string) (level: TutorialLevel) (step: int) =
+    translatedSteps |> Map.tryFind (lang, level, step)
+
+let setTranslatedStep (lang: string) (level: TutorialLevel) (step: int) (t: string) (b: string) (a: string) =
+    translatedSteps <- translatedSteps |> Map.add (lang, level, step) (t, b, a)
+
 let viewTutorialBanner (level: TutorialLevel) (tutorialStep: int) (autoPlay: bool) (dispatch: Message -> unit) : Node =
     let totalSteps = getTotalSteps level
     let step       = Math.Clamp(tutorialStep, 0, totalSteps - 1)
-    let def        = getStepDef level step
+    let rawDef     = getStepDef level step
+    let activeLang = I18n.currentLang()
+    let def =
+        if activeLang <> "en" then
+            match tryGetTranslatedStep activeLang level step with
+            | Some (trTitle, trBody, trAnn) -> { rawDef with Title = trTitle; Body = trBody; Annotation = trAnn }
+            | None -> rawDef
+        else rawDef
     let isFirst    = step = 0
     let isLast     = step = totalSteps - 1
 
@@ -491,13 +506,13 @@ let viewTutorialBanner (level: TutorialLevel) (tutorialStep: int) (autoPlay: boo
                 for i in 0 .. totalSteps - 1 do
                     button {
                         attr.``class`` (if i = step then "tutorial-dot active" else "tutorial-dot")
-                        attr.title $"Jump to Step {i + 1}"
+                        attr.title (I18n.fmt I18n.K.Tutorial.JumpStepFmt [| i + 1 |])
                         on.click (fun _ -> dispatch (SetTutorialStep i))
                     }
             }
             div {
                 attr.``class`` "tutorial-step-info"
-                span { attr.``class`` "tutorial-step-label"; text $"Step {step + 1} of {totalSteps}" }
+                span { attr.``class`` "tutorial-step-label"; text (I18n.fmt I18n.K.Tutorial.StepFmt [| step + 1; totalSteps |]) }
             }
         }
 
@@ -576,7 +591,7 @@ let viewTutorialBanner (level: TutorialLevel) (tutorialStep: int) (autoPlay: boo
                             attr.``class`` "hywe-btn"
                             attr.title $"Proceed to {TutorialLevel.name nxt}"
                             on.click (fun _ -> dispatch (SetTutorialLevel nxt))
-                            text $"Next: {TutorialLevel.shortName nxt} "
+                            text (I18n.fmt I18n.K.Tutorial.NextPrefixFmt [| TutorialLevel.shortName nxt |])
                             rawHtml iconNext
                         }
                     | None -> ()
