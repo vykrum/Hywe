@@ -423,11 +423,11 @@ let alternateConfigurations
     let totalItems = configs.Length
     let cols = 4 
     let rows = (totalItems + cols - 1) / cols
-    let cellW, cellH = 200.0, 230.0 
+    let cellW, cellH = 200.0, 240.0 
     let svgPadding = 20.0 
     
-    // 2. SCALE MATH
-    let getBounds (c: BatchConfgrtns) =
+    // 2. SCALE MATH (per-configuration bounding box so every layout centers cleanly above its label)
+    let getBoundsBox (c: BatchConfgrtns) =
         let sqn = 
             match parseSqn c.sqnName with
             | Some s -> s
@@ -447,18 +447,19 @@ let alternateConfigurations
             | None -> [||]
 
         let combined = Array.concat [| allPts; bdrPts; wtmkPts |]
-        if combined.Length = 0 then 1.0, 1.0
+        if combined.Length = 0 then 0.0, 1.0, 0.0, 1.0
         else
             let minX = combined |> Array.map fst |> Array.min
             let maxX = combined |> Array.map fst |> Array.max
             let minY = combined |> Array.map snd |> Array.min
             let maxY = combined |> Array.map snd |> Array.max
-            maxX - minX, maxY - minY
+            minX, maxX, minY, maxY
 
-    let allBounds = configs |> Array.map getBounds
-    let maxW = if allBounds.Length > 0 then allBounds |> Array.map fst |> Array.max else 1.0
-    let maxH = if allBounds.Length > 0 then allBounds |> Array.map snd |> Array.max else 1.0
-    let scale = Math.Min((cellW * 0.85) / maxW, (cellH * 0.70) / maxH)
+    let allBoxes = configs |> Array.map getBoundsBox
+    let maxW = if allBoxes.Length > 0 then allBoxes |> Array.map (fun (x0, x1, _, _) -> x1 - x0) |> Array.max |> max 1.0 else 1.0
+    let maxH = if allBoxes.Length > 0 then allBoxes |> Array.map (fun (_, _, y0, y1) -> y1 - y0) |> Array.max |> max 1.0 else 1.0
+    let shapeZoneH = cellH - 46.0
+    let scale = Math.Min((cellW * 0.84) / maxW, (shapeZoneH * 0.88) / maxH)
 
     // 3. CANVAS & LEGEND MATH
     let totalWidth = (float cols * cellW)
@@ -549,8 +550,9 @@ let alternateConfigurations
                 let rank = rankByOrigIdx |> Map.tryFind origIdx |> Option.defaultValue (pos + 1)
                 let sqn = match parseSqn cfg.sqnName with | Some s -> s | None -> Hexel.VRCCNE
                 let col, row = pos % cols, pos / cols
-                let ox = (float col * cellW) + (cellW / 2.0) - (maxW * scale / 2.0)
-                let oy = (float row * cellH) + (cellH / 2.0) - (maxH * scale / 2.0)
+                let cMinX, cMaxX, cMinY, cMaxY = if origIdx < allBoxes.Length then allBoxes.[origIdx] else 0.0, 1.0, 0.0, 1.0
+                let ox = (float col * cellW) + (cellW / 2.0) - (((cMinX + cMaxX) / 2.0) * scale)
+                let oy = (float row * cellH) + (shapeZoneH / 2.0) + 4.0 - (((cMinY + cMaxY) / 2.0) * scale)
                 let isSelected = selectedIndex = Some origIdx
 
                 let staggerDelay = sprintf "%dms" (pos * 45)
@@ -618,15 +620,15 @@ let alternateConfigurations
                                         .Elt()
                             }
 
-                    // Permanent label below
-                    let labelX = ox + (maxW * scale / 2.0)
-                    let labelY = oy + (maxH * scale) + permLabelOffset
+                    // Permanent label & Rank/Score badge composed cleanly below the shape zone
+                    let cellCenterX = (float col * cellW) + (cellW / 2.0)
+                    let labelY = (float row * cellH) + cellH - 27.0
                     let letter = if origIdx < labelPhrase.Length then string labelPhrase.[origIdx] else ""
-                    svtx().xx(string labelX).yy(string labelY).fs(permFontSize).nm($"{letter} [{cfg.sqnName}]").Elt()
+                    svtx().xx(string cellCenterX).yy(string labelY).fs(permFontSize).nm($"{letter} [{cfg.sqnName}]").Elt()
 
-                    // Clickable Rank / Score badge in top-right of cell (for all 24 configurations)
-                    let badgeX = (float col * cellW) + cellW - 28.0
-                    let badgeY = (float row * cellH) + 14.0
+                    // Clickable Rank / Score badge centered directly below the label
+                    let badgeX = cellCenterX
+                    let badgeY = (float row * cellH) + cellH - 11.0
                     let scoreText = sprintf "#%d · %.1f" rank itemScore.Total
                     let badgeBg, badgeFg =
                         match rank with
@@ -639,7 +641,7 @@ let alternateConfigurations
                         on.click (fun _ -> dispatch (SelectBatchVariation origIdx))
                         elt "title" { text (sprintf "Open %s in Layout (Rank #%d, Score %.1f)" cfg.sqnName rank itemScore.Total) }
                         elt "rect" {
-                            "x" => sprintf "%.1f" (badgeX - 23.0)
+                            "x" => sprintf "%.1f" (badgeX - 24.0)
                             "y" => sprintf "%.1f" (badgeY - 7.5)
                             "width" => "48"
                             "height" => "15"
@@ -647,7 +649,7 @@ let alternateConfigurations
                             "fill" => badgeBg
                         }
                         elt "text" {
-                            "x" => sprintf "%.1f" (badgeX + 1.0)
+                            "x" => sprintf "%.1f" badgeX
                             "y" => sprintf "%.1f" badgeY
                             "text-anchor" => "middle"
                             "dominant-baseline" => "central"
