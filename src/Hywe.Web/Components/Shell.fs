@@ -35,7 +35,7 @@ let siteHeader (model: Model) (dispatch: Message -> unit) =
                 }
             select {
                 attr.key (if model.ShowLangModal then "lang-modal" else $"lang-{model.Language}-{model.CustomLocales.Length}")
-                attr.style "font-size: 9.5px; font-weight: 600; padding: 0 3px; height: 20px; width: auto; min-width: 0; border-radius: 4px; color: #e2e8f0; background: #2c2e2f; border: 1px solid rgba(255,255,255,0.22); cursor: pointer; flex-shrink: 0;"
+                attr.style "font-size: 9.5px; font-weight: 400; padding: 0 3px; height: 20px; width: auto; min-width: 0; border-radius: 4px; color: #e2e8f0; background: #2c2e2f; border: none; outline: none; cursor: pointer; flex-shrink: 0;"
                 attr.title (I18n.t I18n.K.Meta.LangTitle)
                 attr.value model.Language
                 on.pointerdown (fun _ -> dispatch CheckLangSupport)
