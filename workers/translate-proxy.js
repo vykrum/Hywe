@@ -2,8 +2,8 @@
  * Cloudflare Worker: HYWE Multilingual Translation Proxy
  *
  * Translation chain (automatic fallback):
- *   1. Gemini API (env.GEMINI_API_KEY) — highest accuracy for architectural & Indic scripts
- *   2. Groq API (env.GROQ_API_KEY)     — fast LLM fallback
+ *   1. Groq API (env.GROQ_API_KEY)     — fast (~1s) architectural & Indic LLM
+ *   2. Gemini API (env.GEMINI_API_KEY) — secondary LLM fallback
  *   3. Workers AI (env.AI)             — zero-key built-in fallback (@cf/meta/m2m100-1.2b)
  *
  * Static UI catalog requests (with masterHash) are edge-cached for 30 days via caches.default.
@@ -216,17 +216,6 @@ async function translateWithFallback(env, entries, sourceLang, targetLang) {
         return merged;
     };
 
-    if (env.GEMINI_API_KEY) {
-        try {
-            const out = await runChunkedLlm((c) => translateBatchViaGemini(env.GEMINI_API_KEY, c, sourceLang, targetLang, (env.GEMINI_MODEL || "").trim()));
-            if (out && Object.keys(out).length > 0) return { provider: "gemini", translations: out, errors };
-            errors.push("gemini: empty output");
-        } catch (e) {
-            errors.push(`gemini: ${e?.message || e}`);
-            console.warn("Gemini translation failed, trying fallback:", e?.message || e);
-        }
-    }
-
     if (env.GROQ_API_KEY) {
         try {
             const out = await runChunkedLlm((c) => translateBatchViaGroq(env.GROQ_API_KEY, c, sourceLang, targetLang, (env.GROQ_MODEL || "").trim()));
@@ -235,6 +224,17 @@ async function translateWithFallback(env, entries, sourceLang, targetLang) {
         } catch (e) {
             errors.push(`groq: ${e?.message || e}`);
             console.warn("Groq translation failed, trying fallback:", e?.message || e);
+        }
+    }
+
+    if (env.GEMINI_API_KEY) {
+        try {
+            const out = await runChunkedLlm((c) => translateBatchViaGemini(env.GEMINI_API_KEY, c, sourceLang, targetLang, (env.GEMINI_MODEL || "").trim()));
+            if (out && Object.keys(out).length > 0) return { provider: "gemini", translations: out, errors };
+            errors.push("gemini: empty output");
+        } catch (e) {
+            errors.push(`gemini: ${e?.message || e}`);
+            console.warn("Gemini translation failed, trying fallback:", e?.message || e);
         }
     }
 
