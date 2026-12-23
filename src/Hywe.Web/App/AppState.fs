@@ -1266,6 +1266,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         FileManager.purgeLocalBackup js
         FileManager.sync js "" model.ActivePanel
         js.InvokeVoidAsync("localStorage.removeItem", "hywe_title") |> ignore
+        js.InvokeVoidAsync("localStorage.removeItem", "hywe_title_en") |> ignore
         js.InvokeVoidAsync("localStorage.removeItem", "hywe_community_author") |> ignore
         let model = pushUndo model
         let resetSyntax = start
@@ -1532,6 +1533,10 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         let baseUpdated =
             let m0 = { model with LabelTranslations = (if targetLang = "en" then Map.empty else labelMap) }
             if targetLang = "en" then
+                if not (String.IsNullOrWhiteSpace nextTitle) then
+                    try js.InvokeVoidAsync("localStorage.setItem", "hywe_title_en", nextTitle).AsTask() |> ignore with _ -> ()
+                if not (String.IsNullOrWhiteSpace nextAuthor) then
+                    try js.InvokeVoidAsync("localStorage.setItem", "hywe_author_en", nextAuthor).AsTask() |> ignore with _ -> ()
                 { m0 with
                     EnBaselineTitle = if String.IsNullOrWhiteSpace nextTitle then m0.EnBaselineTitle else Some nextTitle
                     EnBaselineAuthor = if String.IsNullOrWhiteSpace nextAuthor then m0.EnBaselineAuthor else Some nextAuthor }
@@ -1601,8 +1606,15 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                 ReportOptions = { model.ReportOptions with ProjectTitle = name; Author = loadedAuthorStr }
             }
         js.InvokeVoidAsync("localStorage.setItem", "hywe_title", name) |> ignore
+        if not (I18n.containsNonAscii name) then
+            js.InvokeVoidAsync("localStorage.setItem", "hywe_title_en", name) |> ignore
+        else
+            js.InvokeVoidAsync("localStorage.removeItem", "hywe_title_en") |> ignore
         match loadedAuthorOpt with
-        | Some a -> js.InvokeVoidAsync("localStorage.setItem", "hywe_community_author", a) |> ignore
+        | Some a ->
+            js.InvokeVoidAsync("localStorage.setItem", "hywe_community_author", a) |> ignore
+            if not (I18n.containsNonAscii a) then
+                js.InvokeVoidAsync("localStorage.setItem", "hywe_author_en", a) |> ignore
         | None -> js.InvokeVoidAsync("localStorage.removeItem", "hywe_community_author") |> ignore
 
         pushUndo newModel, Cmd.batch [
@@ -1626,8 +1638,13 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
     | SetAuthor newAuthor ->
         let authorOpt = match newAuthor with NonEmptyString a -> Some a | _ -> None
         match authorOpt with
-        | Some a -> js.InvokeVoidAsync("localStorage.setItem", "hywe_author", a) |> ignore
-        | None -> js.InvokeVoidAsync("localStorage.removeItem", "hywe_author") |> ignore
+        | Some a ->
+            js.InvokeVoidAsync("localStorage.setItem", "hywe_author", a) |> ignore
+            if model.Language = "en" then js.InvokeVoidAsync("localStorage.setItem", "hywe_author_en", a) |> ignore
+            else js.InvokeVoidAsync("localStorage.removeItem", "hywe_author_en") |> ignore
+        | None ->
+            js.InvokeVoidAsync("localStorage.removeItem", "hywe_author") |> ignore
+            js.InvokeVoidAsync("localStorage.removeItem", "hywe_author_en") |> ignore
         
         let authorStr = defaultArg authorOpt ""
         let newModel = 
@@ -1660,8 +1677,13 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
     | SetExplorationTitle newTitle ->
         let titleOpt = match newTitle with NonEmptyString t -> Some t | _ -> None
         match titleOpt with
-        | Some t -> js.InvokeVoidAsync("localStorage.setItem", "hywe_title", t) |> ignore
-        | None -> js.InvokeVoidAsync("localStorage.removeItem", "hywe_title") |> ignore
+        | Some t ->
+            js.InvokeVoidAsync("localStorage.setItem", "hywe_title", t) |> ignore
+            if model.Language = "en" then js.InvokeVoidAsync("localStorage.setItem", "hywe_title_en", t) |> ignore
+            else js.InvokeVoidAsync("localStorage.removeItem", "hywe_title_en") |> ignore
+        | None ->
+            js.InvokeVoidAsync("localStorage.removeItem", "hywe_title") |> ignore
+            js.InvokeVoidAsync("localStorage.removeItem", "hywe_title_en") |> ignore
 
         let userAuthor = 
             match model.CachedAuthor with
@@ -1706,10 +1728,16 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         match cachedAuthor with
         | BlankString -> model, Cmd.none
         | ValidString author ->
-            let newModel = 
-                { model with 
+            let newModel =
+                { model with
                     LoadedCommunityAuthor = Some author
+                    EnBaselineAuthor = if not (I18n.containsNonAscii author) then Some author else model.EnBaselineAuthor
                     TeachMetadata = { model.TeachMetadata with Author = author }
                     ReportOptions = { model.ReportOptions with Author = author }
                 }
             newModel, Cmd.none
+
+    | EnBaselineCachedLoaded (enTitle, enAuthor) ->
+        { model with
+            EnBaselineTitle = if String.IsNullOrWhiteSpace enTitle then model.EnBaselineTitle else Some enTitle
+            EnBaselineAuthor = if String.IsNullOrWhiteSpace enAuthor then model.EnBaselineAuthor else Some enAuthor }, Cmd.none

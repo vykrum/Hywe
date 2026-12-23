@@ -594,6 +594,7 @@ type Message =
     | AuthorCachedLoaded of string
     | TitleCachedLoaded of string
     | CommunityAuthorCachedLoaded of string
+    | EnBaselineCachedLoaded of enTitle: string * enAuthor: string
     | SetTutorialLevel of TutorialLevel
     | SetTutorialStep of int
     | TutorialNext
