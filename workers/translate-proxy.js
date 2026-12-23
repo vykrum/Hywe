@@ -1,11 +1,12 @@
 /**
  * Cloudflare Worker: HYWE Multilingual Translation Proxy
  *
- * Uses Cloudflare Workers AI (@cf/meta/m2m100-1.2b) with Edge Cache (caches.default)
- * so the static UI catalog is translated once per language globally and served in ~50ms.
+ * Translation chain (automatic fallback):
+ *   1. Gemini API (env.GEMINI_API_KEY) — highest accuracy for architectural & Indic scripts
+ *   2. Groq API (env.GROQ_API_KEY)     — fast LLM fallback
+ *   3. Workers AI (env.AI)             — zero-key built-in fallback (@cf/meta/m2m100-1.2b)
  *
- * Bindings required in Cloudflare:
- *   - AI (Workers AI binding, configured in wrangler.toml or Dashboard -> Settings -> Bindings)
+ * Static UI catalog requests (with masterHash) are edge-cached for 30 days via caches.default.
  */
 
 const ALLOWED_ORIGINS = new Set([
@@ -46,11 +47,97 @@ function restoreTokens(text, tokens) {
     return String(text).replace(/__T(\d+)__/g, (_, i) => tokens[Number(i)] ?? "");
 }
 
-async function translateSingle(ai, text, sourceLang, targetLang) {
+function buildLlmSystemPrompt(sourceLang, targetLang) {
+    return (
+        `You are a precise localization translator for HYWE, an architectural spatial-design CAD web app. ` +
+        `Translate the JSON object values from "${sourceLang}" to BCP-47 language "${targetLang}".\n` +
+        `Rules:\n` +
+        `1. Return ONLY a valid JSON object with the exact same keys as the input.\n` +
+        `2. Keep every __T0__, __T1__, ... placeholder token completely unchanged.\n` +
+        `3. Use concise, natural architectural/CAD terminology in "${targetLang}" (e.g., Boundary = site boundary, Nest = nested sub-level, Elevate = raise level, Flow = spatial circulation).` +
+        (targetLang !== "en"
+            ? `\n4. For key "drawer.waggleExchange", if "Waggle Exchange" does not translate naturally, translate "Data Exchange" instead.\n5. Never leave English/Latin words untranslated in non-Latin scripts (except __T...__ tokens).`
+            : "")
+    );
+}
+
+function prepareBatch(entries) {
+    const maskedItems = {};
+    const tokenMap = {};
+    for (const [k, v] of entries) {
+        const { masked, tokens } = protectTokens(v);
+        maskedItems[k] = masked;
+        tokenMap[k] = tokens;
+    }
+    return { maskedItems, tokenMap };
+}
+
+function restoreBatch(entries, rawObj, tokenMap) {
+    if (!rawObj || typeof rawObj !== "object" || Array.isArray(rawObj)) return null;
+    const out = {};
+    let count = 0;
+    for (const [k, orig] of entries) {
+        if (typeof rawObj[k] === "string" && rawObj[k].trim()) {
+            out[k] = restoreTokens(rawObj[k], tokenMap[k] || []);
+            count++;
+        } else {
+            out[k] = orig;
+        }
+    }
+    return count > 0 ? out : null;
+}
+
+async function translateBatchViaGemini(apiKey, entries, sourceLang, targetLang) {
+    const { maskedItems, tokenMap } = prepareBatch(entries);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            systemInstruction: { parts: [{ text: buildLlmSystemPrompt(sourceLang, targetLang) }] },
+            contents: [{ role: "user", parts: [{ text: JSON.stringify(maskedItems) }] }],
+            generationConfig: {
+                temperature: 0.1,
+                responseMimeType: "application/json"
+            }
+        })
+    });
+    if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
+    const data = await res.json();
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    const parsed = JSON.parse(rawText.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
+    return restoreBatch(entries, parsed, tokenMap);
+}
+
+async function translateBatchViaGroq(apiKey, entries, sourceLang, targetLang) {
+    const { maskedItems, tokenMap } = prepareBatch(entries);
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+            model: "llama-3.3-70b-versatile",
+            temperature: 0.1,
+            response_format: { type: "json_object" },
+            messages: [
+                { role: "system", content: buildLlmSystemPrompt(sourceLang, targetLang) },
+                { role: "user", content: JSON.stringify(maskedItems) }
+            ]
+        })
+    });
+    if (!res.ok) throw new Error(`Groq HTTP ${res.status}`);
+    const data = await res.json();
+    const rawText = data?.choices?.[0]?.message?.content || "";
+    const parsed = JSON.parse(rawText.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
+    return restoreBatch(entries, parsed, tokenMap);
+}
+
+async function translateSingleWorkersAi(ai, text, sourceLang, targetLang) {
     const str = String(text ?? "");
     if (!str.trim()) return str;
     const { masked, tokens } = protectTokens(str);
-    // If the string is only protected tokens, skip model call
     if (!/[A-Za-z\u0080-\uFFFF]/.test(masked.replace(/__T\d+__/g, ""))) {
         return str;
     }
@@ -67,24 +154,63 @@ async function translateSingle(ai, text, sourceLang, targetLang) {
     }
 }
 
-async function translateBatch(ai, entries, sourceLang, targetLang, concurrency = 16) {
+async function translateBatchWorkersAi(ai, entries, sourceLang, targetLang, concurrency = 16) {
     const out = {};
     for (let i = 0; i < entries.length; i += concurrency) {
         const slice = entries.slice(i, i + concurrency);
         const results = await Promise.all(
-            slice.map(async ([k, v]) => [k, await translateSingle(ai, v, sourceLang, targetLang)])
+            slice.map(async ([k, v]) => [k, await translateSingleWorkersAi(ai, v, sourceLang, targetLang)])
         );
-        for (const [k, tv] of results) {
-            out[k] = tv;
-        }
+        for (const [k, tv] of results) out[k] = tv;
     }
     if (out["drawer.waggleExchange"]) {
         const tr = out["drawer.waggleExchange"].trim();
         if (tr.toLowerCase() === "waggle exchange" || /^waggle\b/i.test(tr)) {
-            out["drawer.waggleExchange"] = await translateSingle(ai, "Data Exchange", sourceLang, targetLang);
+            out["drawer.waggleExchange"] = await translateSingleWorkersAi(ai, "Data Exchange", sourceLang, targetLang);
         }
     }
     return out;
+}
+
+async function translateWithFallback(env, entries, sourceLang, targetLang) {
+    const chunkSize = 80;
+    const runChunkedLlm = async (fn) => {
+        const chunks = [];
+        for (let i = 0; i < entries.length; i += chunkSize) {
+            chunks.push(entries.slice(i, i + chunkSize));
+        }
+        const results = await Promise.all(chunks.map(fn));
+        const merged = {};
+        for (const part of results) {
+            if (!part) return null;
+            Object.assign(merged, part);
+        }
+        return merged;
+    };
+
+    if (env.GEMINI_API_KEY) {
+        try {
+            const out = await runChunkedLlm((c) => translateBatchViaGemini(env.GEMINI_API_KEY, c, sourceLang, targetLang));
+            if (out && Object.keys(out).length > 0) return out;
+        } catch (e) {
+            console.warn("Gemini translation failed, trying fallback:", e?.message || e);
+        }
+    }
+
+    if (env.GROQ_API_KEY) {
+        try {
+            const out = await runChunkedLlm((c) => translateBatchViaGroq(env.GROQ_API_KEY, c, sourceLang, targetLang));
+            if (out && Object.keys(out).length > 0) return out;
+        } catch (e) {
+            console.warn("Groq translation failed, trying fallback:", e?.message || e);
+        }
+    }
+
+    if (env.AI) {
+        return await translateBatchWorkersAi(env.AI, entries, sourceLang, targetLang);
+    }
+
+    return null;
 }
 
 export default {
@@ -107,8 +233,8 @@ export default {
             return new Response(JSON.stringify({ ok: false, error: "Origin not allowed" }), { status: 403, headers });
         }
 
-        if (!env || !env.AI) {
-            return new Response(JSON.stringify({ ok: false, error: "Workers AI binding (AI) is not configured." }), { status: 500, headers });
+        if (!env || (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !env.AI)) {
+            return new Response(JSON.stringify({ ok: false, error: "No translation backend configured." }), { status: 500, headers });
         }
 
         let body;
@@ -145,7 +271,11 @@ export default {
             }
         }
 
-        const translations = await translateBatch(env.AI, entries, sourceLang, targetLang);
+        const translations = await translateWithFallback(env, entries, sourceLang, targetLang);
+        if (!translations) {
+            return new Response(JSON.stringify({ ok: false, error: "Translation failed across all backends." }), { status: 502, headers });
+        }
+
         const payload = JSON.stringify({ ok: true, translations });
 
         if (cacheKeyUrl) {
