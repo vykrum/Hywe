@@ -66,6 +66,22 @@ let labelPosition
 /// <param name="svgId"> Optional id to assign to the SVG element </param>
 /// <returns> Polygon Vertices </returns>
 
+let private computeDensityFontPx (basePx: float) (centers: (float * float)[]) (idx: int) : float =
+    let n = centers.Length
+    if n <= 1 then basePx
+    else
+        let roomFactor = if n <= 6 then 1.0 else Math.Clamp(sqrt (8.0 / float n), 0.62, 1.0)
+        let cx, cy = centers.[idx]
+        let mutable minDist = Double.MaxValue
+        for j = 0 to n - 1 do
+            if j <> idx then
+                let dx = fst centers.[j] - cx
+                let dy = snd centers.[j] - cy
+                let d = sqrt (dx * dx + dy * dy)
+                if d < minDist then minDist <- d
+        let localCap = if minDist = Double.MaxValue then basePx else max 6.5 (minDist * 0.24)
+        max 6.5 (min (basePx * roomFactor) localCap)
+
 let svgCoxels
     (cxl : Cxl[])
     (bdr : (int*int)[][])
@@ -163,9 +179,10 @@ let svgCoxels
 
             // Responsive scale factor to guarantee consistent readable text size on screen
             let svgScale = float wdt / max 200.0 clientW
-            let labelFontSize = sprintf "%.1fpx" (max 10.0 (13.0 * svgScale))
-            let dotRadius = sprintf "%.1f" (max 3.5 (4.5 * svgScale))
-            let textYOffset = max 7.0 (9.0 * svgScale)
+            let baseFontPx = max 10.0 (13.0 * svgScale)
+            let roomDensity = if cxl.Length <= 6 then 1.0 else Math.Clamp(sqrt (8.0 / float cxl.Length), 0.62, 1.0)
+            let dotRadius = sprintf "%.1f" (max 2.5 (4.5 * svgScale * roomDensity))
+            let baseYOffset = max 7.0 (9.0 * svgScale)
             
             // Labels
             let lPs = Array.map(fun a -> 
@@ -248,6 +265,7 @@ let svgCoxels
                         .Elt()
 
                 let prp = Array.map2 (fun (crd, col) lblItem -> crd, col, lblItem) (Array.zip crd2 clr) lbl
+                let centers = lbl |> Array.map snd
 
                 for i, (loops, color, (fullName, (lx, ly))) in prp |> Array.indexed do
                     let xxyy = loops |> Array.tryHead |> Option.defaultValue [||]
@@ -256,16 +274,28 @@ let svgCoxels
                         | [||] -> -10.0, -10.0
                         | _ -> (lx, ly)
 
-                    let truncated = truncateName fullName
+                    let lines = wrapLabelLines 12 fullName
+                    let fontPx = computeDensityFontPx baseFontPx centers i
+                    let roomYOffset = max 4.5 (baseYOffset * (fontPx / baseFontPx))
+                    let lineStep = fontPx * 1.15
+                    let topY = (y - roomYOffset) - (float (lines.Length - 1) * lineStep)
 
-                    hzTx()
-                        .x($"{x}")
-                        .y(sprintf "%.1f" (y - textYOffset))
-                        .fw(if i = 0 then "700" else "400")
-                        .fl(if i = 0 then "#333333" else "#666666")
-                        .fs(labelFontSize)
-                        .nm(truncated)
-                        .Elt()
+                    elt "text" {
+                        "x" => $"{x}"
+                        "y" => sprintf "%.1f" topY
+                        "font-weight" => (if i = 0 then "700" else "400")
+                        "fill" => (if i = 0 then "#333333" else "#666666")
+                        "font-size" => sprintf "%.1fpx" fontPx
+                        "font-family" => "Outfit, system-ui, sans-serif"
+                        "text-anchor" => "middle"
+                        "style" => "pointer-events: none;"
+                        for li, ln in lines |> List.indexed do
+                            elt "tspan" {
+                                "x" => $"{x}"
+                                "dy" => (if li = 0 then "0" else "1.15em")
+                                text ln
+                            }
+                    }
 
                     crCl()
                         .cx($"{x}")
@@ -324,9 +354,11 @@ let generateSvgFromBatchConfig (cfg: BatchConfgrtns) (scl: float) =
     | None -> ()
 
     let svgScale = float wdt / 800.0
-    let labelFontSize = sprintf "%.1fpx" (max 10.0 (13.0 * svgScale))
-    let dotRadius = sprintf "%.1f" (max 3.5 (4.5 * svgScale))
-    let textYOffset = max 7.0 (9.0 * svgScale)
+    let baseFontPx = max 10.0 (13.0 * svgScale)
+    let roomDensity = if cfg.shapes.Length <= 6 then 1.0 else Math.Clamp(sqrt (8.0 / float cfg.shapes.Length), 0.62, 1.0)
+    let dotRadius = sprintf "%.1f" (max 2.5 (4.5 * svgScale * roomDensity))
+    let baseYOffset = max 7.0 (9.0 * svgScale)
+    let centers = cfg.shapes |> Array.map (fun s -> s.lx * scl + padd, s.ly * scl + padd)
 
     // Shapes
     for i, s in cfg.shapes |> Array.indexed do
@@ -341,11 +373,20 @@ let generateSvgFromBatchConfig (cfg: BatchConfgrtns) (scl: float) =
             // Labels
             let tx = s.lx * scl + padd
             let ty = s.ly * scl + padd
-            let truncated = escapeXml (truncateName s.name)
+            let lines = wrapLabelLines 12 s.name
+            let fontPx = computeDensityFontPx baseFontPx centers i
+            let roomYOffset = max 4.5 (baseYOffset * (fontPx / baseFontPx))
+            let lineStep = fontPx * 1.15
+            let topY = (ty - roomYOffset) - (float (lines.Length - 1) * lineStep)
             let fw = if i = 0 then "700" else "400"
             let fl = if i = 0 then "#333333" else "#666666"
-            
-            append $"""    <text x="{tx}" y="{ty - textYOffset}" font-weight="{fw}" fill="{fl}" font-size="{labelFontSize}" font-family="Outfit, system-ui, sans-serif" text-anchor="middle" style="text-transform: lowercase; pointer-events: none;">{truncated}</text>
+            let tspans =
+                lines
+                |> List.mapi (fun li ln ->
+                    let dy = if li = 0 then "0" else "1.15em"
+                    $"""<tspan x="{tx}" dy="{dy}">{escapeXml ln}</tspan>""")
+                |> String.concat ""
+            append $"""    <text x="{tx}" y="{topY:F1}" font-weight="{fw}" fill="{fl}" font-size="{fontPx:F1}px" font-family="Outfit, system-ui, sans-serif" text-anchor="middle" style="pointer-events: none;">{tspans}</text>
 """
             append $"""    <circle cx="{tx}" cy="{ty}" r="{dotRadius}" fill="{s.color}" />
 """
@@ -423,11 +464,11 @@ let alternateConfigurations
     let totalItems = configs.Length
     let cols = 4 
     let rows = (totalItems + cols - 1) / cols
-    let cellW, cellH = 200.0, 230.0 
+    let cellW, cellH = 200.0, 240.0 
     let svgPadding = 20.0 
     
-    // 2. SCALE MATH
-    let getBounds (c: BatchConfgrtns) =
+    // 2. SCALE MATH (per-configuration bounding box so every layout centers cleanly above its label)
+    let getBoundsBox (c: BatchConfgrtns) =
         let sqn = 
             match parseSqn c.sqnName with
             | Some s -> s
@@ -447,18 +488,19 @@ let alternateConfigurations
             | None -> [||]
 
         let combined = Array.concat [| allPts; bdrPts; wtmkPts |]
-        if combined.Length = 0 then 1.0, 1.0
+        if combined.Length = 0 then 0.0, 1.0, 0.0, 1.0
         else
             let minX = combined |> Array.map fst |> Array.min
             let maxX = combined |> Array.map fst |> Array.max
             let minY = combined |> Array.map snd |> Array.min
             let maxY = combined |> Array.map snd |> Array.max
-            maxX - minX, maxY - minY
+            minX, maxX, minY, maxY
 
-    let allBounds = configs |> Array.map getBounds
-    let maxW = if allBounds.Length > 0 then allBounds |> Array.map fst |> Array.max else 1.0
-    let maxH = if allBounds.Length > 0 then allBounds |> Array.map snd |> Array.max else 1.0
-    let scale = Math.Min((cellW * 0.85) / maxW, (cellH * 0.70) / maxH)
+    let allBoxes = configs |> Array.map getBoundsBox
+    let maxW = if allBoxes.Length > 0 then allBoxes |> Array.map (fun (x0, x1, _, _) -> x1 - x0) |> Array.max |> max 1.0 else 1.0
+    let maxH = if allBoxes.Length > 0 then allBoxes |> Array.map (fun (_, _, y0, y1) -> y1 - y0) |> Array.max |> max 1.0 else 1.0
+    let shapeZoneH = cellH - 48.0
+    let scale = Math.Min(((cellW - 24.0) * 0.88) / maxW, ((shapeZoneH - 12.0) * 0.88) / maxH)
 
     // 3. CANVAS & LEGEND MATH
     let totalWidth = (float cols * cellW)
@@ -549,8 +591,9 @@ let alternateConfigurations
                 let rank = rankByOrigIdx |> Map.tryFind origIdx |> Option.defaultValue (pos + 1)
                 let sqn = match parseSqn cfg.sqnName with | Some s -> s | None -> Hexel.VRCCNE
                 let col, row = pos % cols, pos / cols
-                let ox = (float col * cellW) + (cellW / 2.0) - (maxW * scale / 2.0)
-                let oy = (float row * cellH) + (cellH / 2.0) - (maxH * scale / 2.0)
+                let cMinX, cMaxX, cMinY, cMaxY = if origIdx < allBoxes.Length then allBoxes.[origIdx] else 0.0, 1.0, 0.0, 1.0
+                let ox = (float col * cellW) + (cellW / 2.0) - (((cMinX + cMaxX) / 2.0) * scale)
+                let oy = (float row * cellH) + 6.0 + (shapeZoneH / 2.0) - (((cMinY + cMaxY) / 2.0) * scale)
                 let isSelected = selectedIndex = Some origIdx
 
                 let staggerDelay = sprintf "%dms" (pos * 45)
@@ -558,6 +601,18 @@ let alternateConfigurations
                 elt "g" {
                     attr.``class`` (if isTutorial then "batch-card-cascade" else "")
                     attr.style (if isTutorial then $"animation-delay: {staggerDelay}; transform-box: fill-box; transform-origin: center;" else "")
+
+                    // Subtle card frame per variation
+                    elt "rect" {
+                        "x" => sprintf "%.1f" (float col * cellW + 6.0)
+                        "y" => sprintf "%.1f" (float row * cellH + 6.0)
+                        "width" => sprintf "%.1f" (cellW - 12.0)
+                        "height" => sprintf "%.1f" (cellH - 12.0)
+                        "rx" => "8"
+                        "fill" => (if isSelected then "#f8fafc" else "#fcfcfd")
+                        "stroke" => (if isSelected then "#94a3b8" elif rank = 1 then "#fde68a" else "#eef0f3")
+                        "stroke-width" => (if isSelected then "1.3" else "0.9")
+                    }
 
                     // 1. BOUNDARY
                     for poly in cfg.cxOuIl do
@@ -599,16 +654,26 @@ let alternateConfigurations
                                 if isSelected then
                                     let tx = ox + (s.lx * scale)
                                     let ty = oy + (s.ly * scale)
-                                    let truncated = escapeXml (truncateName s.name)
+                                    let lines = wrapLabelLines 10 s.name
+                                    let cellFontPx = max 9.0 (12.0 * gridScale)
+                                    let topY = (ty - cellTextYOffset) - (float (lines.Length - 1) * cellFontPx * 1.15)
 
-                                    hzTx()
-                                        .x($"{tx}")
-                                        .y(sprintf "%.1f" (ty - cellTextYOffset))
-                                        .fw(if j = 0 then "700" else "400")
-                                        .fl(if j = 0 then "#333333" else "#666666")
-                                        .fs(cellFontSize)
-                                        .nm(truncated)
-                                        .Elt()
+                                    elt "text" {
+                                        "x" => $"{tx}"
+                                        "y" => sprintf "%.1f" topY
+                                        "font-weight" => (if j = 0 then "700" else "400")
+                                        "fill" => (if j = 0 then "#333333" else "#666666")
+                                        "font-size" => cellFontSize
+                                        "font-family" => "Outfit, system-ui, sans-serif"
+                                        "text-anchor" => "middle"
+                                        "style" => "pointer-events: none;"
+                                        for li, ln in lines |> List.indexed do
+                                            elt "tspan" {
+                                                "x" => $"{tx}"
+                                                "dy" => (if li = 0 then "0" else "1.15em")
+                                                text ln
+                                            }
+                                    }
 
                                     crCl()
                                         .cx($"{tx}")
@@ -618,15 +683,26 @@ let alternateConfigurations
                                         .Elt()
                             }
 
-                    // Permanent label below
-                    let labelX = ox + (maxW * scale / 2.0)
-                    let labelY = oy + (maxH * scale) + permLabelOffset
+                    // Permanent label & Rank/Score badge composed cleanly below the shape zone
+                    let cellCenterX = (float col * cellW) + (cellW / 2.0)
+                    let labelY = (float row * cellH) + cellH - 31.0
                     let letter = if origIdx < labelPhrase.Length then string labelPhrase.[origIdx] else ""
-                    svtx().xx(string labelX).yy(string labelY).fs(permFontSize).nm($"{letter} [{cfg.sqnName}]").Elt()
+                    elt "text" {
+                        "x" => sprintf "%.1f" cellCenterX
+                        "y" => sprintf "%.1f" labelY
+                        "text-anchor" => "middle"
+                        "dominant-baseline" => "central"
+                        "font-family" => "Outfit, system-ui, sans-serif"
+                        "font-size" => "8.5"
+                        "font-weight" => "500"
+                        "letter-spacing" => "0.3px"
+                        "fill" => "#64748b"
+                        text $"{letter} [{cfg.sqnName}]"
+                    }
 
-                    // Clickable Rank / Score badge in top-right of cell (for all 24 configurations)
-                    let badgeX = (float col * cellW) + cellW - 28.0
-                    let badgeY = (float row * cellH) + 14.0
+                    // Clickable Rank / Score badge centered directly below the label
+                    let badgeX = cellCenterX
+                    let badgeY = (float row * cellH) + cellH - 16.0
                     let scoreText = sprintf "#%d · %.1f" rank itemScore.Total
                     let badgeBg, badgeFg =
                         match rank with
@@ -639,7 +715,7 @@ let alternateConfigurations
                         on.click (fun _ -> dispatch (SelectBatchVariation origIdx))
                         elt "title" { text (sprintf "Open %s in Layout (Rank #%d, Score %.1f)" cfg.sqnName rank itemScore.Total) }
                         elt "rect" {
-                            "x" => sprintf "%.1f" (badgeX - 23.0)
+                            "x" => sprintf "%.1f" (badgeX - 24.0)
                             "y" => sprintf "%.1f" (badgeY - 7.5)
                             "width" => "48"
                             "height" => "15"
@@ -647,7 +723,7 @@ let alternateConfigurations
                             "fill" => badgeBg
                         }
                         elt "text" {
-                            "x" => sprintf "%.1f" (badgeX + 1.0)
+                            "x" => sprintf "%.1f" badgeX
                             "y" => sprintf "%.1f" badgeY
                             "text-anchor" => "middle"
                             "dominant-baseline" => "central"
