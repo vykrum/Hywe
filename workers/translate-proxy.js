@@ -15,6 +15,9 @@ const ALLOWED_ORIGINS = new Set([
     "https://vykrum.github.io"
 ]);
 
+// Per-isolate memory cache for static UI catalogs (helps even on *.workers.dev where caches.default is a no-op)
+const memoryUiCache = new Map();
+
 function isAllowedOrigin(origin) {
     if (!origin) return false;
     if (ALLOWED_ORIGINS.has(origin)) return true;
@@ -125,7 +128,7 @@ async function translateBatchViaGemini(apiKey, entries, sourceLang, targetLang, 
 
 async function translateBatchViaGroq(apiKey, entries, sourceLang, targetLang, preferredModel = "") {
     const { maskedItems, tokenMap } = prepareBatch(entries);
-    const models = [...new Set([preferredModel, "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"].filter(Boolean))];
+    const models = [...new Set([preferredModel, "openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"].filter(Boolean))];
     const errs = [];
     for (const model of models) {
         const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
@@ -291,8 +294,12 @@ export default {
             return new Response(JSON.stringify({ ok: true, translations: {} }), { status: 200, headers });
         }
 
-        // Edge-cache static UI catalog requests globally by (sourceLang, targetLang, masterHash)
+        // Cache static UI catalog requests by (sourceLang, targetLang, masterHash)
         const cache = caches.default;
+        const cacheKey = masterHash ? `${sourceLang}:${targetLang}:${masterHash}` : null;
+        if (cacheKey && memoryUiCache.has(cacheKey)) {
+            return new Response(memoryUiCache.get(cacheKey), { status: 200, headers });
+        }
         const cacheKeyUrl = masterHash
             ? `https://hywe-translate-cache.internal/ui/${sourceLang}/${targetLang}/${masterHash}`
             : null;
@@ -300,6 +307,7 @@ export default {
             const cached = await cache.match(new Request(cacheKeyUrl));
             if (cached) {
                 const cachedText = await cached.text();
+                if (cacheKey) memoryUiCache.set(cacheKey, cachedText);
                 return new Response(cachedText, { status: 200, headers });
             }
         }
@@ -316,6 +324,13 @@ export default {
             ...(result.errors.length > 0 ? { fallbackErrors: result.errors } : {})
         });
 
+        if (cacheKey) {
+            if (memoryUiCache.size >= 40) {
+                const firstKey = memoryUiCache.keys().next().value;
+                memoryUiCache.delete(firstKey);
+            }
+            memoryUiCache.set(cacheKey, payload);
+        }
         if (cacheKeyUrl) {
             const toCache = new Response(payload, {
                 status: 200,

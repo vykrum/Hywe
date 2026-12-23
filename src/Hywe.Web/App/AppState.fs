@@ -722,9 +722,10 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                     js.InvokeVoidAsync("eval", sprintf "window.__hyweMapWidthFmt = %s; const lbl = document.getElementById('hymap-distance-label'); if (lbl && lbl.dataset.widthMeters) lbl.innerText = window.__hyweMapWidthFmt.replace('{0}', lbl.dataset.widthMeters);" (System.Text.Json.JsonSerializer.Serialize(fmt))).AsTask() |> ignore)
                 { model with Language = "en"; IsTranslatingUi = false; Translations = Map.empty; GalleryTranslatedTitles = Map.empty }, jsSync
             else
+                let treeCmd = if not (String.IsNullOrWhiteSpace model.SrcOfTrth) then Cmd.ofMsg TranslateActiveTree else Cmd.none
                 let cmd =
                     Cmd.OfAsync.perform (fun () -> I18n.loadLocaleAsync js norm) () (fun map -> LanguageLoaded (norm, map))
-                { model with Language = norm; IsTranslatingUi = true; GalleryTranslatedTitles = Map.empty }, cmd
+                { model with Language = norm; IsTranslatingUi = true; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ cmd; treeCmd ]
 
     | LanguageLoaded (lang, map) ->
         if lang <> "en" && map.IsEmpty then
@@ -736,8 +737,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
             let jsSync = Cmd.ofEffect (fun _ ->
                 js.InvokeVoidAsync("eval", sprintf "window.__hyweMapWidthFmt = %s; const lbl = document.getElementById('hymap-distance-label'); if (lbl && lbl.dataset.widthMeters) lbl.innerText = window.__hyweMapWidthFmt.replace('{0}', lbl.dataset.widthMeters);" (System.Text.Json.JsonSerializer.Serialize(fmt))).AsTask() |> ignore)
             let extraCmd = if model.ShowGallery && lang <> "en" then Cmd.ofMsg TranslateGalleryPage else Cmd.none
-            let treeCmd = if lang <> "en" then Cmd.ofMsg TranslateActiveTree else Cmd.none
-            { model with Language = lang; IsTranslatingUi = false; Translations = map }, Cmd.batch [ jsSync; extraCmd; treeCmd ]
+            { model with Language = lang; IsTranslatingUi = false; Translations = map }, Cmd.batch [ jsSync; extraCmd ]
 
     | SetDescribePrompt prompt ->
         { model with DescribePrompt = prompt; DescribeError = None }, Cmd.none
@@ -1273,7 +1273,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
             model, cmd
 
     | ActiveTreeTranslated newSrc ->
-        if String.IsNullOrWhiteSpace newSrc || newSrc = model.SrcOfTrth then
+        if model.Language = "en" || String.IsNullOrWhiteSpace newSrc || newSrc = model.SrcOfTrth then
             model, Cmd.none
         else
             try
