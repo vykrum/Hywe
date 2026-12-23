@@ -409,8 +409,14 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         | "en", false, false -> model, Cmd.none
         | "en", false, true ->
             model, translateLabel "auto" "en" (Option.map (fun tr -> TreeMsg (SubMsg.UpdateName (nodeId, tr))) >> Option.defaultValue NoOp)
-        | lang, false, _ ->
+        | lang, false, true ->
             model, translateLabel lang "en" (Option.map (fun enName -> NodeNameCommittedToEn (nodeId, enName, cleanOrig)) >> Option.defaultValue NoOp)
+        | lang, false, false ->
+            let toMsg = function
+                | Some locName when not (String.Equals(locName, cleanOrig, StringComparison.OrdinalIgnoreCase)) ->
+                    NodeLabelLocalized (cleanOrig, locName)
+                | _ -> NoOp
+            model, translateLabel "en" lang toMsg
 
     | TreeMsg subMsg ->
         let modelToUse, nextCount =
@@ -724,7 +730,12 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         let grpCmd = if nextModel.EditorMode = Describe then ensureGroupsCmd nextModel.Language [ "describe" ] else Cmd.none
         nextModel, Cmd.batch [ nextCmd; grpCmd ]
 
-    | FileImported _ | SelectPreset _ | ReportGenerated _ | UpdateReportOptions _ 
+    | FileImported _ | SelectPreset _ as msg ->
+        let nextModel, nextCmd = handlePageHelperUpdate js msg model
+        let trCmd = if nextModel.Language <> "en" then Cmd.ofMsg TranslateActiveTree else Cmd.none
+        nextModel, Cmd.batch [ nextCmd; trCmd ]
+
+    | ReportGenerated _ | UpdateReportOptions _ 
     | DownloadCoordCsv | DownloadMetricsCsv | DownloadAdjCsv | DownloadBatchCoordCsv 
     | DownloadBatchMetricsCsv | DownloadBatchAdjCsv | ToggleCoords
     | ExportPdfRequested | ToggleBoundary | ToggleViewLock | Download3DPng 
@@ -1282,7 +1293,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
             TeachMetadata = { model.TeachMetadata with ExplorationDescription = "" }
             ReportOptions = { model.ReportOptions with ProjectTitle = "" }
             UserDescription = ""
-        }, Cmd.none
+        }, (if model.Language <> "en" then Cmd.ofMsg TranslateActiveTree else Cmd.none)
 
     | Undo ->
         performUndo js model
