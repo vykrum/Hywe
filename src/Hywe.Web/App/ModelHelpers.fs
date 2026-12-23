@@ -110,14 +110,15 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
             }
 
             div {
-                attr.style "margin-left: auto; margin-top: 6px; pointer-events: auto; display: flex; align-items: center; gap: 4px;"
+                attr.style "margin-inline-start: auto; margin-top: 6px; pointer-events: auto; display: flex; align-items: center; gap: 4px;"
                 if model.InstallPromptAvailable then
                     button {
                         attr.``class`` "hywe-btn"
                         attr.title "Install as an App"
-                        attr.style "display: flex; align-items: center; justify-content: center; padding: 2px 4px; height: 18px; border: 1px solid rgba(0,0,0,0.1); background: transparent; box-shadow: none; opacity: 0.65; transition: opacity 0.2s ease;"
+                        attr.style "display: flex; align-items: center; justify-content: center; gap: 4px; padding: 2px 6px; height: 18px; border: 1px solid rgba(0,0,0,0.1); background: transparent; box-shadow: none; opacity: 0.7; transition: opacity 0.2s ease;"
                         on.click (fun _ -> dispatch InstallRequested)
                         
+                        span { attr.style "font-size: 9px; font-weight: 600; color: #666; letter-spacing: 0.3px;"; text (I18n.t I18n.K.Common.Install) }
                         rawHtml """<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#666" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>"""
                     }
             }
