@@ -485,7 +485,6 @@ let view model dispatch (js: IJSRuntime) canUndo canRedo (weaveButton: Node) =
     div {
         attr.key "boundary-view-root"
         controlAndInstructions model dispatch js canUndo canRedo
-        weaveButton
 
         // Map and SVG Container
         let containerAspectRatio =
@@ -572,6 +571,8 @@ let view model dispatch (js: IJSRuntime) canUndo canRedo (weaveButton: Node) =
                     rawHtml iconSvg
                 }
         }
+
+        weaveButton
 
         // Instructions Modal / Card (rendered cleanly at boundary view root level)
         instructionsModal model dispatch js
