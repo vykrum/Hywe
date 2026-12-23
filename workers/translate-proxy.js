@@ -361,17 +361,26 @@ export default {
             ...(result.errors.length > 0 ? { fallbackErrors: result.errors } : {})
         });
 
-        if (cacheKey) {
+        let changedCount = 0;
+        for (const [k, orig] of entries) {
+            const tv = result.translations[k];
+            if (typeof tv === "string" && tv.trim() && tv.trim() !== String(orig).trim()) {
+                changedCount++;
+            }
+        }
+        const shouldCache = Boolean(cacheKey && changedCount >= Math.max(1, Math.floor(entries.length * 0.2)));
+
+        if (shouldCache) {
             if (memoryUiCache.size >= 40) {
                 const firstKey = memoryUiCache.keys().next().value;
                 memoryUiCache.delete(firstKey);
             }
             memoryUiCache.set(cacheKey, payload);
         }
-        if (cacheKey && env.TRANSLATE_CACHE) {
+        if (shouldCache && env.TRANSLATE_CACHE) {
             ctx.waitUntil(env.TRANSLATE_CACHE.put(cacheKey, payload, { expirationTtl: 2592000 }));
         }
-        if (cacheKeyUrl) {
+        if (shouldCache && cacheKeyUrl) {
             const toCache = new Response(payload, {
                 status: 200,
                 headers: {

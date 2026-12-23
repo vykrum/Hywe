@@ -198,18 +198,31 @@ export function isTranslationSupported() {
 
 export async function translateMasterUiCatalog(targetLang, masterJson, masterHash) {
     if (!targetLang || targetLang === 'en') return "";
-    const storageKey = `hywe_i18n_${targetLang}_${masterHash}_v4`;
+    const storageKey = `hywe_i18n_${targetLang}_${masterHash}_v5`;
+    let masterObj = {};
+    try { masterObj = JSON.parse(masterJson); } catch (_) { return ""; }
+    const entries = Object.entries(masterObj);
+
+    const hasEnoughTranslations = (obj) => {
+        if (!obj || typeof obj !== 'object') return false;
+        let changed = 0;
+        for (const [k, orig] of entries) {
+            const tv = obj[k];
+            if (typeof tv === 'string' && tv.trim() && tv.trim() !== String(orig).trim()) {
+                changed++;
+            }
+        }
+        return changed >= Math.max(1, Math.floor(entries.length * 0.2));
+    };
+
     try {
         const cached = localStorage.getItem(storageKey);
         if (cached) {
             const parsed = JSON.parse(cached);
-            if (parsed && Object.keys(parsed).length > 0) return cached;
+            if (hasEnoughTranslations(parsed)) return cached;
+            localStorage.removeItem(storageKey);
         }
     } catch (_) { }
-
-    let masterObj = {};
-    try { masterObj = JSON.parse(masterJson); } catch (_) { return ""; }
-    const entries = Object.entries(masterObj);
 
     const saveCache = (jsonText) => {
         try {
@@ -225,13 +238,13 @@ export async function translateMasterUiCatalog(targetLang, masterJson, masterHas
 
     // 1. Cloudflare Worker translation proxy (edge-cached, works across all browsers)
     const workerOut = await translateEntriesViaWorker(targetLang, entries, "en", masterHash);
-    if (workerOut && Object.keys(workerOut).length > 0) {
+    if (hasEnoughTranslations(workerOut)) {
         return saveCache(JSON.stringify(workerOut));
     }
 
     // 2. Fallback to Browser built-in Translator API if Worker is unavailable
     const browserOut = await translateEntriesViaBrowserTranslator(targetLang, entries);
-    if (browserOut && Object.keys(browserOut).length > 0) {
+    if (hasEnoughTranslations(browserOut)) {
         return saveCache(JSON.stringify(browserOut));
     }
 

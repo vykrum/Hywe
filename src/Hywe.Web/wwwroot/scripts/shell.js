@@ -1047,7 +1047,7 @@ async function translatePromptAndSyntaxToEnglish(prompt, currentSyntax, sourceLa
 
     // 1. Cloudflare Worker translation proxy first (faster & works on all browsers)
     try {
-        const i18nMod = await import('/scripts/i18n.js?v=15');
+        const i18nMod = await import('/scripts/i18n.js?v=17');
         const labelList = Array.from(collectNonAsciiLabels(currentSyntax));
         const items = {};
         if (prompt) items["__prompt__"] = prompt;
