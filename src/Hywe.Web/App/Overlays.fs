@@ -150,7 +150,7 @@ let viewGalleryModal (model: Model) (dispatch: Message -> unit) =
                                     attr.style "margin-bottom: 12px; width: 100%; padding: 8px 12px; border-radius: 4px; border: 1px solid #ddd;"
                                     "onclick:stopPropagation" => true
                                     "onpointerdown:stopPropagation" => true
-                                    attr.placeholder "Search by exploration, author, typology, flow, featured..."
+                                    attr.placeholder (I18n.t I18n.K.Gallery.SearchPlaceholder)
                                     attr.value model.GalleryFilter
                                     on.input (fun e -> dispatch (UpdateGalleryFilter (unbox<string> e.Value)))
                                 }
@@ -217,11 +217,17 @@ let viewGalleryModal (model: Model) (dispatch: Message -> unit) =
                                                                                 | false ->
                                                                                     match span.TotalDays < 30.0 with
                                                                                     | true -> I18n.fmt I18n.K.Gallery.DayAgoFmt [| int span.TotalDays |]
-                                                                                    | false -> sprintf " • %s" (dt.ToString("MMM d"))
+                                                                                    | false ->
+                                                                                        let rawDate = dt.ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture)
+                                                                                        let trDate = model.GalleryTranslatedTitles |> Map.tryFind ("date:" + rawDate) |> Option.defaultValue rawDate
+                                                                                        sprintf " • %s" trDate
                                                                     | false, _ -> ""
                                                             span {
                                                                 attr.style "color: #6c757d; white-space: nowrap; margin-right: 2px;"
-                                                                let authorName = match String.IsNullOrWhiteSpace entry.Author with true -> I18n.t I18n.K.Gallery.Anonymous | false -> entry.Author
+                                                                let authorName =
+                                                                    match String.IsNullOrWhiteSpace entry.Author with
+                                                                    | true -> I18n.t I18n.K.Gallery.Anonymous
+                                                                    | false -> model.GalleryTranslatedTitles |> Map.tryFind ("author:" + entry.Author.Trim()) |> Option.defaultValue entry.Author
                                                                 text ((I18n.fmt I18n.K.Gallery.ByFmt [| authorName |]) + dateSuffix)
                                                             }
                                                             match entry.IsFeatured with

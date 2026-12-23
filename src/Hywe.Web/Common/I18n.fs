@@ -275,6 +275,7 @@ module I18n =
             let MinAgoFmt = "gallery.minAgoFmt"
             let HourAgoFmt = "gallery.hourAgoFmt"
             let DayAgoFmt = "gallery.dayAgoFmt"
+            let SearchPlaceholder = "gallery.searchPlaceholder"
 
     /// Canonical English master catalog (single source of truth for keys & placeholders).
     let masterStrings : Map<string, string> = Map [
@@ -504,6 +505,7 @@ module I18n =
         K.Gallery.MinAgoFmt, " • {0}m ago"
         K.Gallery.HourAgoFmt, " • {0}h ago"
         K.Gallery.DayAgoFmt, " • {0}d ago"
+        K.Gallery.SearchPlaceholder, "Search by exploration, author, typology, flow, featured..."
     ]
 
     let mutable private activeLang = "en"

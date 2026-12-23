@@ -1249,7 +1249,27 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                         && not (model.GalleryTranslatedTitles.ContainsKey ("tag:" + v)))
                     |> List.distinct
                     |> List.map (fun v -> "tag:" + v, v)
-                let pageItems = (titleItems @ customTagItems) |> Map.ofList
+                let authorItems =
+                    pageEntries
+                    |> List.choose (fun e ->
+                        if String.IsNullOrWhiteSpace e.Author then None
+                        else Some (e.Author.Trim()))
+                    |> List.distinct
+                    |> List.filter (fun a -> not (model.GalleryTranslatedTitles.ContainsKey ("author:" + a)))
+                    |> List.map (fun a -> "author:" + a, a)
+                let dateItems =
+                    pageEntries
+                    |> List.choose (fun e ->
+                        match DateTime.TryParse e.CreatedAt with
+                        | true, dt ->
+                            let span = DateTime.UtcNow - dt.ToUniversalTime()
+                            if span.TotalDays >= 30.0 then Some (dt.ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture))
+                            else None
+                        | false, _ -> None)
+                    |> List.distinct
+                    |> List.filter (fun d -> not (model.GalleryTranslatedTitles.ContainsKey ("date:" + d)))
+                    |> List.map (fun d -> "date:" + d, d)
+                let pageItems = (titleItems @ customTagItems @ authorItems @ dateItems) |> Map.ofList
                 if pageItems.IsEmpty then model, Cmd.none
                 else
                     let lang = model.Language
