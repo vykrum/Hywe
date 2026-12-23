@@ -133,77 +133,159 @@ function restoreBatch(entries, rawObj, tokenMap) {
     return count > 0 ? out : null;
 }
 
+const MODEL_DISCOVERY_TTL_MS = 6 * 60 * 60 * 1000;
+let discoveredGemini = { ts: 0, models: [] };
+let discoveredGroq = { ts: 0, models: [] };
+
+function isModelRetiredError(status, errBody) {
+    return status === 404 || (status === 400 && /decommission|deprecated|not.?found|invalid.?model/i.test(errBody));
+}
+
+async function discoverGeminiModels(apiKey) {
+    const now = Date.now();
+    if (discoveredGemini.models.length > 0 && now - discoveredGemini.ts < MODEL_DISCOVERY_TTL_MS) {
+        return discoveredGemini.models;
+    }
+    try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey.trim())}`, {
+            signal: AbortSignal.timeout(6000)
+        });
+        if (!res.ok) return [];
+        const data = await res.json();
+        const list = (data?.models || [])
+            .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
+            .map(m => String(m.name || "").replace(/^models\//, ""))
+            .filter(name => /flash/i.test(name) && !/image|tts|audio|live|thinking/i.test(name))
+            .slice(0, 4);
+        if (list.length > 0) discoveredGemini = { ts: now, models: list };
+        return list;
+    } catch (_) {
+        return [];
+    }
+}
+
+async function discoverGroqModels(apiKey) {
+    const now = Date.now();
+    if (discoveredGroq.models.length > 0 && now - discoveredGroq.ts < MODEL_DISCOVERY_TTL_MS) {
+        return discoveredGroq.models;
+    }
+    try {
+        const res = await fetch("https://api.groq.com/openai/v1/models", {
+            headers: { "Authorization": `Bearer ${apiKey.trim()}` },
+            signal: AbortSignal.timeout(6000)
+        });
+        if (!res.ok) return [];
+        const data = await res.json();
+        const score = (id) => {
+            if (/gpt-oss-20b/i.test(id)) return 100;
+            if (/llama-3\.3-70b/i.test(id)) return 90;
+            if (/llama-3\.1-8b/i.test(id)) return 80;
+            if (/qwen/i.test(id)) return 70;
+            if (/llama/i.test(id)) return 60;
+            return 10;
+        };
+        const list = (data?.data || [])
+            .filter(m => m && m.id && m.active !== false && !/(whisper|tts|guard|safeguard|playai|orpheus|embed|vision)/i.test(m.id))
+            .map(m => m.id)
+            .sort((a, b) => score(b) - score(a))
+            .slice(0, 5);
+        if (list.length > 0) discoveredGroq = { ts: now, models: list };
+        return list;
+    } catch (_) {
+        return [];
+    }
+}
+
 async function translateBatchViaGemini(apiKey, entries, sourceLang, targetLang, preferredModel = "") {
     const { maskedItems, tokenMap } = prepareBatch(entries);
-    const models = [...new Set([preferredModel, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"].filter(Boolean))];
-    const errs = [];
-    for (const model of models) {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
-        const res = await fetch(url, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            signal: AbortSignal.timeout(12000),
-            body: JSON.stringify({
-                systemInstruction: { parts: [{ text: buildLlmSystemPrompt(sourceLang, targetLang) }] },
-                contents: [{ role: "user", parts: [{ text: JSON.stringify(maskedItems) }] }],
-                generationConfig: {
-                    temperature: 0.1,
-                    responseMimeType: "application/json",
-                    ...(model.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {})
-                }
-            })
-        });
-        if (!res.ok) {
-            const errBody = await res.text().catch(() => "");
-            errs.push(`${model}:${res.status}:${errBody.slice(0, 80)}`);
-            if (res.status === 404) continue;
-            throw new Error(errs.join(" | "));
+    const tryModels = async (models, errs) => {
+        for (const model of models) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+            const res = await fetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                signal: AbortSignal.timeout(12000),
+                body: JSON.stringify({
+                    systemInstruction: { parts: [{ text: buildLlmSystemPrompt(sourceLang, targetLang) }] },
+                    contents: [{ role: "user", parts: [{ text: JSON.stringify(maskedItems) }] }],
+                    generationConfig: {
+                        temperature: 0.1,
+                        responseMimeType: "application/json",
+                        ...(model.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {})
+                    }
+                })
+            });
+            if (!res.ok) {
+                const errBody = await res.text().catch(() => "");
+                errs.push(`${model}:${res.status}:${errBody.slice(0, 80)}`);
+                if (isModelRetiredError(res.status, errBody)) continue;
+                throw new Error(errs.join(" | "));
+            }
+            const data = await res.json();
+            const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+            const parsed = JSON.parse(rawText.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
+            const restored = restoreBatch(entries, parsed, tokenMap);
+            if (restored) return restored;
+            errs.push(`${model}:empty`);
         }
-        const data = await res.json();
-        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-        const parsed = JSON.parse(rawText.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
-        const restored = restoreBatch(entries, parsed, tokenMap);
-        if (restored) return restored;
-        errs.push(`${model}:empty`);
-    }
+        return null;
+    };
+
+    const errs = [];
+    const initial = [...new Set([preferredModel, "gemini-flash-latest"].filter(Boolean))];
+    const firstHit = await tryModels(initial, errs);
+    if (firstHit) return firstHit;
+
+    const live = (await discoverGeminiModels(apiKey)).filter(m => !initial.includes(m));
+    const secondHit = live.length > 0 ? await tryModels(live, errs) : null;
+    if (secondHit) return secondHit;
+
     throw new Error(errs.join(" | ") || "Gemini failed");
 }
 
 async function translateBatchViaGroq(apiKey, entries, sourceLang, targetLang, preferredModel = "") {
     const { maskedItems, tokenMap } = prepareBatch(entries);
-    const models = [...new Set([preferredModel, "openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"].filter(Boolean))];
-    const errs = [];
-    for (const model of models) {
-        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": `Bearer ${apiKey.trim()}`
-            },
-            signal: AbortSignal.timeout(12000),
-            body: JSON.stringify({
-                model,
-                temperature: 0.1,
-                response_format: { type: "json_object" },
-                messages: [
-                    { role: "system", content: buildLlmSystemPrompt(sourceLang, targetLang) },
-                    { role: "user", content: JSON.stringify(maskedItems) }
-                ]
-            })
-        });
-        if (!res.ok) {
-            const errBody = await res.text().catch(() => "");
-            errs.push(`${model}:${res.status}:${errBody.slice(0, 80)}`);
-            if (res.status === 404) continue;
-            throw new Error(errs.join(" | "));
+    const tryModels = async (models, errs) => {
+        for (const model of models) {
+            const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${apiKey.trim()}`
+                },
+                signal: AbortSignal.timeout(12000),
+                body: JSON.stringify({
+                    model,
+                    temperature: 0.1,
+                    response_format: { type: "json_object" },
+                    messages: [
+                        { role: "system", content: buildLlmSystemPrompt(sourceLang, targetLang) },
+                        { role: "user", content: JSON.stringify(maskedItems) }
+                    ]
+                })
+            });
+            if (!res.ok) {
+                const errBody = await res.text().catch(() => "");
+                errs.push(`${model}:${res.status}:${errBody.slice(0, 80)}`);
+                if (isModelRetiredError(res.status, errBody)) continue;
+                throw new Error(errs.join(" | "));
+            }
+            const data = await res.json();
+            const rawText = data?.choices?.[0]?.message?.content || "";
+            const parsed = JSON.parse(rawText.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
+            const restored = restoreBatch(entries, parsed, tokenMap);
+            if (restored) return restored;
+            errs.push(`${model}:empty`);
         }
-        const data = await res.json();
-        const rawText = data?.choices?.[0]?.message?.content || "";
-        const parsed = JSON.parse(rawText.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
-        const restored = restoreBatch(entries, parsed, tokenMap);
-        if (restored) return restored;
-        errs.push(`${model}:empty`);
-    }
+        return null;
+    };
+
+    const errs = [];
+    const live = await discoverGroqModels(apiKey);
+    const models = [...new Set([preferredModel, ...live, "openai/gpt-oss-20b"].filter(Boolean))];
+    const hit = await tryModels(models, errs);
+    if (hit) return hit;
+
     throw new Error(errs.join(" | ") || "Groq failed");
 }
 
