@@ -174,6 +174,7 @@ async function translateBatchWorkersAi(ai, entries, sourceLang, targetLang, conc
 
 async function translateWithFallback(env, entries, sourceLang, targetLang) {
     const chunkSize = 80;
+    const errors = [];
     const runChunkedLlm = async (fn) => {
         const chunks = [];
         for (let i = 0; i < entries.length; i += chunkSize) {
@@ -191,8 +192,10 @@ async function translateWithFallback(env, entries, sourceLang, targetLang) {
     if (env.GEMINI_API_KEY) {
         try {
             const out = await runChunkedLlm((c) => translateBatchViaGemini(env.GEMINI_API_KEY, c, sourceLang, targetLang));
-            if (out && Object.keys(out).length > 0) return out;
+            if (out && Object.keys(out).length > 0) return { provider: "gemini", translations: out, errors };
+            errors.push("gemini: empty output");
         } catch (e) {
+            errors.push(`gemini: ${e?.message || e}`);
             console.warn("Gemini translation failed, trying fallback:", e?.message || e);
         }
     }
@@ -200,14 +203,17 @@ async function translateWithFallback(env, entries, sourceLang, targetLang) {
     if (env.GROQ_API_KEY) {
         try {
             const out = await runChunkedLlm((c) => translateBatchViaGroq(env.GROQ_API_KEY, c, sourceLang, targetLang));
-            if (out && Object.keys(out).length > 0) return out;
+            if (out && Object.keys(out).length > 0) return { provider: "groq", translations: out, errors };
+            errors.push("groq: empty output");
         } catch (e) {
+            errors.push(`groq: ${e?.message || e}`);
             console.warn("Groq translation failed, trying fallback:", e?.message || e);
         }
     }
 
     if (env.AI) {
-        return await translateBatchWorkersAi(env.AI, entries, sourceLang, targetLang);
+        const out = await translateBatchWorkersAi(env.AI, entries, sourceLang, targetLang);
+        return { provider: "workers-ai", translations: out, errors };
     }
 
     return null;
@@ -271,12 +277,17 @@ export default {
             }
         }
 
-        const translations = await translateWithFallback(env, entries, sourceLang, targetLang);
-        if (!translations) {
+        const result = await translateWithFallback(env, entries, sourceLang, targetLang);
+        if (!result || !result.translations) {
             return new Response(JSON.stringify({ ok: false, error: "Translation failed across all backends." }), { status: 502, headers });
         }
 
-        const payload = JSON.stringify({ ok: true, translations });
+        const payload = JSON.stringify({
+            ok: true,
+            provider: result.provider,
+            translations: result.translations,
+            ...(result.errors.length > 0 ? { fallbackErrors: result.errors } : {})
+        });
 
         if (cacheKeyUrl) {
             const toCache = new Response(payload, {
