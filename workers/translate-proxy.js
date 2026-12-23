@@ -89,13 +89,14 @@ function restoreBatch(entries, rawObj, tokenMap) {
 
 async function translateBatchViaGemini(apiKey, entries, sourceLang, targetLang, preferredModel = "") {
     const { maskedItems, tokenMap } = prepareBatch(entries);
-    const models = [...new Set([preferredModel, "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"].filter(Boolean))];
+    const models = [...new Set([preferredModel, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"].filter(Boolean))];
     const errs = [];
     for (const model of models) {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
         const res = await fetch(url, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(12000),
             body: JSON.stringify({
                 systemInstruction: { parts: [{ text: buildLlmSystemPrompt(sourceLang, targetLang) }] },
                 contents: [{ role: "user", parts: [{ text: JSON.stringify(maskedItems) }] }],
@@ -132,6 +133,7 @@ async function translateBatchViaGroq(apiKey, entries, sourceLang, targetLang, pr
                 "Content-Type": "application/json",
                 "Authorization": `Bearer ${apiKey.trim()}`
             },
+            signal: AbortSignal.timeout(12000),
             body: JSON.stringify({
                 model,
                 temperature: 0.1,
