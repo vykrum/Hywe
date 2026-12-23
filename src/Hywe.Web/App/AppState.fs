@@ -147,7 +147,7 @@ let initModel =
         HasAppendedModSuffix = false
         TutorialLevel = Basic
         TutorialStep = None
-        TutorialAutoPlay = true
+        TutorialAutoPlay = false
         PreTutorialSnapshot = None
     }
 
