@@ -458,8 +458,8 @@ let alternateConfigurations
     let allBoxes = configs |> Array.map getBoundsBox
     let maxW = if allBoxes.Length > 0 then allBoxes |> Array.map (fun (x0, x1, _, _) -> x1 - x0) |> Array.max |> max 1.0 else 1.0
     let maxH = if allBoxes.Length > 0 then allBoxes |> Array.map (fun (_, _, y0, y1) -> y1 - y0) |> Array.max |> max 1.0 else 1.0
-    let shapeZoneH = cellH - 46.0
-    let scale = Math.Min((cellW * 0.84) / maxW, (shapeZoneH * 0.88) / maxH)
+    let shapeZoneH = cellH - 48.0
+    let scale = Math.Min(((cellW - 24.0) * 0.88) / maxW, ((shapeZoneH - 12.0) * 0.88) / maxH)
 
     // 3. CANVAS & LEGEND MATH
     let totalWidth = (float cols * cellW)
@@ -552,7 +552,7 @@ let alternateConfigurations
                 let col, row = pos % cols, pos / cols
                 let cMinX, cMaxX, cMinY, cMaxY = if origIdx < allBoxes.Length then allBoxes.[origIdx] else 0.0, 1.0, 0.0, 1.0
                 let ox = (float col * cellW) + (cellW / 2.0) - (((cMinX + cMaxX) / 2.0) * scale)
-                let oy = (float row * cellH) + (shapeZoneH / 2.0) + 4.0 - (((cMinY + cMaxY) / 2.0) * scale)
+                let oy = (float row * cellH) + 6.0 + (shapeZoneH / 2.0) - (((cMinY + cMaxY) / 2.0) * scale)
                 let isSelected = selectedIndex = Some origIdx
 
                 let staggerDelay = sprintf "%dms" (pos * 45)
@@ -560,6 +560,18 @@ let alternateConfigurations
                 elt "g" {
                     attr.``class`` (if isTutorial then "batch-card-cascade" else "")
                     attr.style (if isTutorial then $"animation-delay: {staggerDelay}; transform-box: fill-box; transform-origin: center;" else "")
+
+                    // Subtle card frame per variation
+                    elt "rect" {
+                        "x" => sprintf "%.1f" (float col * cellW + 6.0)
+                        "y" => sprintf "%.1f" (float row * cellH + 6.0)
+                        "width" => sprintf "%.1f" (cellW - 12.0)
+                        "height" => sprintf "%.1f" (cellH - 12.0)
+                        "rx" => "8"
+                        "fill" => (if isSelected then "#f8fafc" else "#fcfcfd")
+                        "stroke" => (if isSelected then "#94a3b8" elif rank = 1 then "#fde68a" else "#eef0f3")
+                        "stroke-width" => (if isSelected then "1.3" else "0.9")
+                    }
 
                     // 1. BOUNDARY
                     for poly in cfg.cxOuIl do
@@ -622,13 +634,24 @@ let alternateConfigurations
 
                     // Permanent label & Rank/Score badge composed cleanly below the shape zone
                     let cellCenterX = (float col * cellW) + (cellW / 2.0)
-                    let labelY = (float row * cellH) + cellH - 27.0
+                    let labelY = (float row * cellH) + cellH - 31.0
                     let letter = if origIdx < labelPhrase.Length then string labelPhrase.[origIdx] else ""
-                    svtx().xx(string cellCenterX).yy(string labelY).fs(permFontSize).nm($"{letter} [{cfg.sqnName}]").Elt()
+                    elt "text" {
+                        "x" => sprintf "%.1f" cellCenterX
+                        "y" => sprintf "%.1f" labelY
+                        "text-anchor" => "middle"
+                        "dominant-baseline" => "central"
+                        "font-family" => "Outfit, system-ui, sans-serif"
+                        "font-size" => "8.5"
+                        "font-weight" => "500"
+                        "letter-spacing" => "0.3px"
+                        "fill" => "#64748b"
+                        text $"{letter} [{cfg.sqnName}]"
+                    }
 
                     // Clickable Rank / Score badge centered directly below the label
                     let badgeX = cellCenterX
-                    let badgeY = (float row * cellH) + cellH - 11.0
+                    let badgeY = (float row * cellH) + cellH - 16.0
                     let scoreText = sprintf "#%d · %.1f" rank itemScore.Total
                     let badgeBg, badgeFg =
                         match rank with
