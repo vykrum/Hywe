@@ -489,6 +489,7 @@ type Message =
     | ApplyCustomLang
     | CustomLangValidated of Result<Hywe.Web.LocaleInfo, string>
     | LangPromptsLoaded of Hywe.Web.LocaleInfo list
+    | PriorityLanguageLoaded of lang: string * Map<string, string>
     | LanguageLoaded of lang: string * Map<string, string>
     | LoadLocaleGroups of string list
     | LocaleGroupsLoaded of lang: string * Map<string, string>

@@ -704,18 +704,71 @@ module I18n =
             | _ -> sb.Append(c) |> ignore
         sb.ToString()
 
-    let private groupPrefixes : Map<string, string list> = Map [
-        "core",     [ "meta."; "footer."; "tab."; "hyweave."; "drawer."; "common."; "confirm." ]
-        "tree",     [ "levels."; "prop."; "action."; "node."; "describe." ]
-        "boundary", [ "boundary." ]
-        "analyze",  [ "analyze." ]
-        "threeD",   [ "threeD." ]
-        "batch",    [ "batch." ]
-        "report",   [ "report." ]
-        "teach",    [ "teach." ]
-        "tutorial", [ "tutorial." ]
-        "gallery",  [ "gallery." ]
+    let private priorityKeys = set [
+        K.Meta.WeaveName
+        K.Meta.WovenBy
+        K.Drawer.WaggleExchange
+        K.Levels.Label
     ]
+
+    let private galleryCommonKeys = set [
+        K.Common.Featured
+        K.Common.LoadArrow
+        K.Common.GalleryLoading
+        K.Common.GallerySyncing
+        K.Common.GalleryNoMatch
+    ]
+
+    let private chromeCommonKeys = set [
+        K.Common.Boundary
+        K.Common.Hierarchy
+        K.Common.Install
+        K.Common.Dismiss
+    ]
+
+    let private analyzeCommonKeys = set [
+        K.Common.None
+        K.Common.Close
+    ]
+
+    let private groupPrefixes : Map<string, string list> = Map [
+        "priority",  []
+        "chrome",    [ "meta."; "footer."; "tab."; "hyweave." ]
+        "waggle",    [ "drawer." ]
+        "describe",  [ "describe." ]
+        "nodeProps", [ "node."; "prop."; "action." ]
+        "confirm",   [ "confirm." ]
+        "boundary",  [ "boundary." ]
+        "analyze",   [ "analyze." ]
+        "threeD",    [ "threeD." ]
+        "batch",     [ "batch." ]
+        "report",    [ "report." ]
+        "teach",     [ "teach." ]
+        "tutorial",  [ "tutorial." ]
+        "gallery",   [ "gallery." ]
+    ]
+
+    let private keyInGroup (group: string) (k: string) : bool =
+        match group with
+        | "priority" -> priorityKeys.Contains k
+        | "chrome" ->
+            not (priorityKeys.Contains k) &&
+            (chromeCommonKeys.Contains k || (groupPrefixes |> Map.find "chrome" |> List.exists k.StartsWith))
+        | "waggle" -> k.StartsWith "drawer." && k <> "drawer.waggleExchange"
+        | "describe" -> k.StartsWith "describe." || k = K.Common.GeneratingSyntax
+        | "confirm" -> k.StartsWith "confirm." || k = K.Common.Cancel
+        | "analyze" -> k.StartsWith "analyze." || analyzeCommonKeys.Contains k
+        | "threeD" -> k.StartsWith "threeD." || k = K.Common.BaseUnavailable
+        | "report" -> k.StartsWith "report." || k = K.Common.All
+        | "gallery" -> k.StartsWith "gallery." || galleryCommonKeys.Contains k
+        | _ ->
+            groupPrefixes
+            |> Map.tryFind group
+            |> Option.defaultValue []
+            |> List.exists k.StartsWith
+
+    let allGroupNames : string list =
+        groupPrefixes |> Map.keys |> Seq.toList
 
     let areGroupsLoaded (code: string) (groups: string list) : bool =
         let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
@@ -725,15 +778,12 @@ module I18n =
             groups |> List.forall loaded.Contains
 
     let private jsonAndHashForGroups (groups: string list) =
-        let prefixes =
-            groups
-            |> List.collect (fun g -> groupPrefixes |> Map.tryFind g |> Option.defaultValue [])
         let sb = System.Text.StringBuilder(4096)
         sb.Append('{') |> ignore
         let mutable first = true
         let mutable h = 2166136261u
         for KeyValue (k, v) in masterStrings do
-            if prefixes |> List.exists k.StartsWith then
+            if groups |> List.exists (fun g -> keyInGroup g k) then
                 if not first then sb.Append(',') |> ignore
                 first <- false
                 sb.Append('"').Append(escapeJson k).Append("\":\"").Append(escapeJson v).Append('"') |> ignore
@@ -788,8 +838,10 @@ module I18n =
                                 if parsed.IsEmpty then
                                     return existingMap
                                 else
-                                    let merged = parsed |> Map.fold (fun acc k v -> Map.add k v acc) existingMap
-                                    let nextLoaded = missingGroups |> List.fold (fun s g -> Set.add g s) existingGroups
+                                    let latestMap = cache |> Map.tryFind norm |> Option.defaultValue Map.empty
+                                    let latestGroups = loadedGroups |> Map.tryFind norm |> Option.defaultValue Set.empty
+                                    let merged = parsed |> Map.fold (fun acc k v -> Map.add k v acc) latestMap
+                                    let nextLoaded = missingGroups |> List.fold (fun s g -> Set.add g s) latestGroups
                                     cache <- cache |> Map.add norm merged
                                     loadedGroups <- loadedGroups |> Map.add norm nextLoaded
                                     if activeLang = norm then

@@ -170,6 +170,12 @@ let updateMetadata (js: IJSRuntime) =
 /// Coordinates bidirectional synchronization across AST text syntax, hierarchical node trees,
 /// polygon boundary editing, layout caching, multi-container batch synthesis, and undo/redo stacks.
 /// </summary>
+let private ensureGroupsCmd (lang: string) (groups: string list) =
+    if lang <> "en" && not (I18n.areGroupsLoaded lang groups) then
+        Cmd.ofMsg (LoadLocaleGroups groups)
+    else
+        Cmd.none
+
 let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Message> =
 
     match message with
@@ -452,6 +458,8 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                 }, Cmd.batch [ Cmd.map TreeMsg treeCmd; Cmd.ofMsg (GenerateNextBatchItem 0) ]
             | _ ->
                 modelWithTree, Cmd.map TreeMsg treeCmd
+        | SubMsg.SelectNode (Some _) ->
+            modelWithTree, Cmd.batch [ Cmd.map TreeMsg treeCmd; ensureGroupsCmd modelWithTree.Language [ "nodeProps" ] ]
         | _ ->
             modelWithTree, Cmd.map TreeMsg treeCmd
 
@@ -571,7 +579,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
 
         | RequestResetBoundary ->
             Haptics.trigger js HapticPattern.Warning
-            { model with PendingConfirm = Some ConfirmAction.ResetBoundaryAction }, Cmd.none
+            { model with PendingConfirm = Some ConfirmAction.ResetBoundaryAction }, ensureGroupsCmd model.Language [ "confirm" ]
 
         | DeleteSelectedVertex ->
             Haptics.trigger js HapticPattern.Delete
@@ -662,22 +670,27 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         let nextModel, nextCmd = handlePageHelperUpdate js (SetActivePanel panel) model
         let groups =
             match panel with
-            | TreePanel -> [ "tree" ]
+            | TreePanel -> []
             | BoundaryPanel -> [ "boundary" ]
             | AnalyzePanel -> [ "analyze" ]
             | ViewPanel | LayoutPanel -> [ "threeD" ]
             | BatchPanel -> [ "batch" ]
             | TeachPanel -> [ "teach" ]
             | ReportPanel -> [ "report"; "analyze" ]
-        if nextModel.Language <> "en" && not (I18n.areGroupsLoaded nextModel.Language groups) then
-            nextModel, Cmd.batch [ nextCmd; Cmd.ofMsg (LoadLocaleGroups groups) ]
+        if not groups.IsEmpty then
+            nextModel, Cmd.batch [ nextCmd; ensureGroupsCmd nextModel.Language groups ]
         else
             nextModel, nextCmd
+
+    | ToggleEditorMode | SetEditorMode _ as msg ->
+        let nextModel, nextCmd = handlePageHelperUpdate js msg model
+        let grpCmd = if nextModel.EditorMode = Describe then ensureGroupsCmd nextModel.Language [ "describe" ] else Cmd.none
+        nextModel, Cmd.batch [ nextCmd; grpCmd ]
 
     | FileImported _ | SelectPreset _ | ReportGenerated _ | UpdateReportOptions _ 
     | DownloadCoordCsv | DownloadMetricsCsv | DownloadAdjCsv | DownloadBatchCoordCsv 
     | DownloadBatchMetricsCsv | DownloadBatchAdjCsv | ToggleCoords
-    | ToggleEditorMode | SetEditorMode _ | ExportPdfRequested | ToggleBoundary | ToggleViewLock | Download3DPng 
+    | ExportPdfRequested | ToggleBoundary | ToggleViewLock | Download3DPng 
     | Download3DSvg | DownloadBatchSvg | DownloadBatchPng | DownloadTreeSvg | DownloadTreePng 
     | DownloadLayoutSvg | DownloadLayoutPng | DownloadMapImage | DownloadTerrainGrid | GenerateReport as msg ->
         handlePageHelperUpdate js msg model
@@ -687,7 +700,8 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
 
     | OpenLangModal ->
         let cmd = Cmd.OfAsync.perform (fun () -> I18n.getLanguagePromptsAsync js) () LangPromptsLoaded
-        { model with ShowLangModal = true; CustomLangInput = ""; CustomLangError = None }, cmd
+        let grpCmd = ensureGroupsCmd model.Language [ "confirm" ]
+        { model with ShowLangModal = true; CustomLangInput = ""; CustomLangError = None }, Cmd.batch [ cmd; grpCmd ]
 
     | CheckLangSupport ->
         let cmd = Cmd.OfAsync.perform (fun () -> I18n.isTranslationSupportedAsync js) () LangSupportChecked
@@ -758,22 +772,39 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
             else
                 let panelGroups =
                     match model.ActivePanel with
-                    | TreePanel -> [ "core"; "tree" ]
-                    | BoundaryPanel -> [ "core"; "boundary" ]
-                    | AnalyzePanel -> [ "core"; "analyze" ]
-                    | ViewPanel | LayoutPanel -> [ "core"; "threeD" ]
-                    | BatchPanel -> [ "core"; "batch" ]
-                    | TeachPanel -> [ "core"; "teach" ]
-                    | ReportPanel -> [ "core"; "report"; "analyze" ]
+                    | TreePanel -> [ "priority" ]
+                    | BoundaryPanel -> [ "priority"; "boundary" ]
+                    | AnalyzePanel -> [ "priority"; "analyze" ]
+                    | ViewPanel | LayoutPanel -> [ "priority"; "threeD" ]
+                    | BatchPanel -> [ "priority"; "batch" ]
+                    | TeachPanel -> [ "priority"; "teach" ]
+                    | ReportPanel -> [ "priority"; "report"; "analyze" ]
                 let initialGroups =
                     panelGroups
+                    @ (if model.EditorMode = Describe then [ "describe" ] else [])
+                    @ (if not model.IsWorkspaceCollapsed then [ "waggle" ] else [])
+                    @ (if model.Tree.SelectedNodeId.IsSome then [ "nodeProps" ] else [])
+                    @ (if model.PendingConfirm.IsSome || model.ShowLangModal then [ "confirm" ] else [])
                     @ (if model.TutorialStep.IsSome then [ "tutorial" ] else [])
                     @ (if model.ShowGallery then [ "gallery" ] else [])
                 let treeCmd = if not (String.IsNullOrWhiteSpace model.SrcOfTrth) then Cmd.ofMsg TranslateActiveTree else Cmd.none
                 let tutCmd = TutorialState.translateActiveStepCmd js { model with Language = norm }
-                let cmd =
-                    Cmd.OfAsync.perform (fun () -> I18n.loadGroupsAsync js norm initialGroups) () (fun map -> LanguageLoaded (norm, map))
-                { model with Language = norm; IsTranslatingUi = true; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; cmd; treeCmd; tutCmd ]
+                let priorityCmd =
+                    Cmd.OfAsync.perform (fun () -> I18n.loadGroupsAsync js norm initialGroups) () (fun map -> PriorityLanguageLoaded (norm, map))
+                { model with Language = norm; IsTranslatingUi = true; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; priorityCmd; treeCmd; tutCmd ]
+
+    | PriorityLanguageLoaded (lang, map) ->
+        if lang <> "en" && map.IsEmpty then
+            I18n.setActive "en" Map.empty
+            { model with Language = "en"; IsTranslatingUi = false; Translations = Map.empty; ShowLangUnsupportedModal = true }, Cmd.none
+        else
+            I18n.setActive lang map
+            let step2Cmd =
+                if model.Language <> lang || I18n.areGroupsLoaded lang [ "chrome" ] then
+                    Cmd.ofMsg (LanguageLoaded (lang, map))
+                else
+                    Cmd.OfAsync.perform (fun () -> I18n.loadGroupsAsync js lang [ "chrome" ]) () (fun fullMap -> LanguageLoaded (lang, fullMap))
+            { model with Language = lang; IsTranslatingUi = false; Translations = map }, step2Cmd
 
     | LoadLocaleGroups groups ->
         if model.Language = "en" || I18n.areGroupsLoaded model.Language groups then
@@ -801,7 +832,13 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
             let jsSync = Cmd.ofEffect (fun _ ->
                 js.InvokeVoidAsync("eval", sprintf "window.__hyweMapWidthFmt = %s; const lbl = document.getElementById('hymap-distance-label'); if (lbl && lbl.dataset.widthMeters) lbl.innerText = window.__hyweMapWidthFmt.replace('{0}', lbl.dataset.widthMeters);" (System.Text.Json.JsonSerializer.Serialize(fmt))).AsTask() |> ignore)
             let extraCmd = if model.ShowGallery && lang <> "en" then Cmd.ofMsg TranslateGalleryPage else Cmd.none
-            { model with Language = lang; IsTranslatingUi = false; Translations = map }, Cmd.batch [ jsSync; extraCmd ]
+            let bgCmd =
+                if lang <> "en" && model.Language = lang then
+                    let remaining = I18n.allGroupNames |> List.filter (fun g -> not (I18n.areGroupsLoaded lang [ g ]))
+                    if remaining.IsEmpty then Cmd.none
+                    else Cmd.ofMsg (LoadLocaleGroups remaining)
+                else Cmd.none
+            { model with Language = lang; IsTranslatingUi = false; Translations = map }, Cmd.batch [ jsSync; extraCmd; bgCmd ]
 
     | SetDescribePrompt prompt ->
         { model with DescribePrompt = prompt; DescribeError = None }, Cmd.none
@@ -933,7 +970,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                             DescribeDownloadProgress = None
                             DescribeError = None
                             PendingConfirm = Some (ConfirmAction.ReplaceWithGeneratedSyntax processed)
-                        }, Cmd.none
+                        }, ensureGroupsCmd model.Language [ "confirm" ]
                     else
                         { model with
                             IsGeneratingSyntax = false
@@ -1188,7 +1225,9 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         { model with IsStandalone = isS }, Cmd.none
 
     | ToggleWorkspaceCollapse ->
-        { model with IsWorkspaceCollapsed = not model.IsWorkspaceCollapsed }, Cmd.none
+        let nextCollapsed = not model.IsWorkspaceCollapsed
+        let grpCmd = if not nextCollapsed then ensureGroupsCmd model.Language [ "waggle" ] else Cmd.none
+        { model with IsWorkspaceCollapsed = nextCollapsed }, grpCmd
 
     | ToggleTreeCollapse ->
         { model with IsTreeCollapsed = not model.IsTreeCollapsed }, Cmd.none
@@ -1475,7 +1514,9 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
             match action with
             | Some (ConfirmAction.LoadGallery _) -> { model with PendingConfirm = action; ShowGallery = false }
             | _ -> { model with PendingConfirm = action }
-        nextModel, Cmd.none
+        let grpCmd =
+            if action.IsSome then ensureGroupsCmd model.Language [ "confirm" ] else Cmd.none
+        nextModel, grpCmd
 
     | UpdateGalleryFilter filter ->
         { model with GalleryFilter = filter; GalleryOffset = 0 }, Cmd.none

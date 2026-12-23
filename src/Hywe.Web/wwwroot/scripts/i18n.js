@@ -226,11 +226,6 @@ export async function translateMasterUiCatalog(targetLang, masterJson, masterHas
 
     const saveCache = (jsonText) => {
         try {
-            const prefix = `hywe_i18n_${targetLang}_`;
-            for (let i = localStorage.length - 1; i >= 0; i--) {
-                const k = localStorage.key(i);
-                if (k && k.startsWith(prefix) && k !== storageKey) localStorage.removeItem(k);
-            }
             localStorage.setItem(storageKey, jsonText);
         } catch (_) { }
         return jsonText;
