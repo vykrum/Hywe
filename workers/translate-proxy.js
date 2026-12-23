@@ -423,12 +423,12 @@ export default {
 
         // Cache static UI catalog requests by (sourceLang, targetLang, masterHash)
         const cache = caches.default;
-        const cacheKey = masterHash ? `v2:${sourceLang}:${targetLang}:${masterHash}` : null;
+        const cacheKey = masterHash ? `v3:${sourceLang}:${targetLang}:${masterHash}` : null;
         if (cacheKey && memoryUiCache.has(cacheKey)) {
             return new Response(memoryUiCache.get(cacheKey), { status: 200, headers });
         }
         const cacheKeyUrl = masterHash
-            ? `https://hywe-translate-cache.internal/ui/v2/${sourceLang}/${targetLang}/${masterHash}`
+            ? `https://hywe-translate-cache.internal/ui/v3/${sourceLang}/${targetLang}/${masterHash}`
             : null;
         if (cacheKeyUrl) {
             const cached = await cache.match(new Request(cacheKeyUrl));

@@ -1047,7 +1047,7 @@ module I18n =
                         match pairs with
                         | [] -> return existingMap
                         | _ ->
-                            let storageKey = $"hywe_i18n_{norm}_{groupHash}_v6"
+                            let storageKey = $"hywe_i18n_{norm}_{groupHash}_v7"
                             let! cachedJson =
                                 async {
                                     try return! js.InvokeAsync<string>("localStorage.getItem", storageKey).AsTask() |> Async.AwaitTask
