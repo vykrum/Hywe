@@ -1029,6 +1029,32 @@ module I18n =
                 return None
         }
 
+    let private isExemptUntranslated (orig: string) : bool =
+        String.IsNullOrWhiteSpace orig || orig = "3D" || not (containsAsciiLetter orig)
+
+    let private untranslatedPairs (origPairs: (string * string) list) (candidate: Map<string, string>) : Map<string, string> =
+        origPairs
+        |> List.choose (fun (k, orig) ->
+            if isExemptUntranslated orig then None
+            else
+                match candidate |> Map.tryFind k with
+                | Some tv when String.Equals(tv.Trim(), orig.Trim(), StringComparison.OrdinalIgnoreCase) -> Some (k, orig)
+                | None -> Some (k, orig)
+                | _ -> None)
+        |> Map.ofList
+
+    let private repairUntranslatedAsync (norm: string) (origPairs: (string * string) list) (candidate: Map<string, string>) : Async<Map<string, string>> =
+        async {
+            let missing = untranslatedPairs origPairs candidate
+            match missing.IsEmpty with
+            | true -> return candidate
+            | false ->
+                let! patched = postWorkerAsync "en" norm "" missing
+                match patched with
+                | Some p when not p.IsEmpty -> return p |> Map.fold (fun acc k v -> Map.add k v acc) candidate
+                | _ -> return candidate
+        }
+
     /// Translates only the requested UI groups on demand (cached in memory, localStorage, and Worker KV).
     let loadGroupsAsync (js: IJSRuntime) (code: string) (groups: string list) : Async<Map<string, string>> =
         async {
@@ -1057,14 +1083,18 @@ module I18n =
                             let! parsed =
                                 async {
                                     if hasEnoughTranslations pairs cachedParsed then
-                                        return cachedParsed
+                                        let! repaired = repairUntranslatedAsync norm pairs cachedParsed
+                                        if repaired <> cachedParsed then
+                                            try js.InvokeVoidAsync("localStorage.setItem", storageKey, serializeStringMap repaired).AsTask() |> ignore with _ -> ()
+                                        return repaired
                                     else
                                         let itemsMap = pairs |> Map.ofList
                                         let! workerRes = postWorkerAsync "en" norm groupHash itemsMap
                                         match workerRes with
                                         | Some w when hasEnoughTranslations pairs w ->
-                                            try js.InvokeVoidAsync("localStorage.setItem", storageKey, serializeStringMap w).AsTask() |> ignore with _ -> ()
-                                            return w
+                                            let! repaired = repairUntranslatedAsync norm pairs w
+                                            try js.InvokeVoidAsync("localStorage.setItem", storageKey, serializeStringMap repaired).AsTask() |> ignore with _ -> ()
+                                            return repaired
                                         | _ ->
                                             let! browserRes = tryBrowserTranslatorAsync js norm itemsMap
                                             match browserRes with
