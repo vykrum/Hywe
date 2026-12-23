@@ -27,7 +27,7 @@ let siteHeader (model: Model) (dispatch: Message -> unit) =
             }
         }
         div {
-            attr.style "margin-left: auto; align-self: center; margin-right: 10px; display: flex; align-items: center; gap: 5px; flex-shrink: 0;"
+            attr.style "position: absolute; right: 10px; top: 50%; transform: translateY(-50%); z-index: 1001; display: flex; align-items: center; gap: 5px;"
             if model.IsTranslatingUi then
                 span {
                     attr.style "font-size: 9px; color: #cbd5e1; white-space: nowrap;"
