@@ -5,7 +5,7 @@ open ModelTypes
 open Hywe.Web
 
 /// The top navigation header with branding
-let siteHeader (_dispatch: Message -> unit) =
+let siteHeader (model: Model) (dispatch: Message -> unit) =
     header {
         attr.``class`` "site-header"
         div {
@@ -24,6 +24,33 @@ let siteHeader (_dispatch: Message -> unit) =
                 attr.width "200"
                 attr.height "45"
                 attr.alt "HYWE acronym"
+            }
+        }
+        div {
+            attr.style "margin-left: auto; align-self: center; margin-right: 10px; display: flex; align-items: center; gap: 5px; flex-shrink: 0;"
+            if model.IsTranslatingUi then
+                span {
+                    attr.style "font-size: 9px; color: #cbd5e1; white-space: nowrap;"
+                    text "…"
+                }
+            select {
+                attr.key (if model.ShowLangModal then "lang-modal" else $"lang-{model.Language}-{model.CustomLocales.Length}")
+                attr.style "font-size: 9.5px; font-weight: 600; padding: 0 3px; height: 20px; width: auto; min-width: 0; border-radius: 4px; color: #e2e8f0; background: #2c2e2f; border: 1px solid rgba(255,255,255,0.22); cursor: pointer; flex-shrink: 0;"
+                attr.title (I18n.t I18n.K.Meta.LangTitle)
+                attr.value model.Language
+                on.pointerdown (fun _ -> dispatch CheckLangSupport)
+                on.change (fun e -> dispatch (SetLanguage (unbox<string> e.Value)))
+                for loc in I18n.primaryLocales @ model.CustomLocales do
+                    option {
+                        attr.value loc.Code
+                        attr.title loc.NativeName
+                        text loc.ShortLabel
+                    }
+                option {
+                    attr.value "__other__"
+                    attr.title (I18n.t I18n.K.Meta.LoadMoreLangs)
+                    text "+"
+                }
             }
         }
     }

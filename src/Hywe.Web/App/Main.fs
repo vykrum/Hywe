@@ -97,7 +97,7 @@ type MyApp() =
             (fun msg model -> update this.JSRuntime msg model)
             (fun model dispatch -> 
                 concat {
-                    Shell.siteHeader dispatch
+                    Shell.siteHeader model dispatch
                     div {
                         attr.id "page-content"
                         attr.``class`` "fade-container fade-in"

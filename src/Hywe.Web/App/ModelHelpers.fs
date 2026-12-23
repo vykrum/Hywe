@@ -120,31 +120,6 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
                         
                         rawHtml """<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#666" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>"""
                     }
-
-                select {
-                    attr.key (if model.ShowLangModal then "lang-modal" else $"lang-{model.Language}-{model.CustomLocales.Length}")
-                    attr.style "font-size: 9px; font-weight: 600; padding: 0 2px; height: 18px; width: auto; min-width: 0; border-radius: 4px; color: #555; background: transparent; border: 1px solid rgba(0,0,0,0.12); cursor: pointer; flex-shrink: 0;"
-                    attr.title (I18n.t I18n.K.Meta.LangTitle)
-                    attr.value model.Language
-                    on.pointerdown (fun _ -> dispatch CheckLangSupport)
-                    on.change (fun e -> dispatch (SetLanguage (unbox<string> e.Value)))
-                    for loc in I18n.primaryLocales @ model.CustomLocales do
-                        option {
-                            attr.value loc.Code
-                            attr.title loc.NativeName
-                            text loc.ShortLabel
-                        }
-                    option {
-                        attr.value "__other__"
-                        attr.title (I18n.t I18n.K.Meta.LoadMoreLangs)
-                        text "+"
-                    }
-                }
-                if model.IsTranslatingUi then
-                    span {
-                        attr.style "font-size: 8.5px; color: #64748b; white-space: nowrap;"
-                        text "…"
-                    }
             }
         }
         
