@@ -104,6 +104,24 @@ let truncateLabel (maxLen: int) (name: string) : string =
 let truncateName (name: string) : string =
     truncateLabel 8 name
 
+/// Wraps a room label into multiple lines on word boundaries (without cutting words mid-word).
+let wrapLabelLines (maxChars: int) (name: string) : string list =
+    let trimmed =
+        match Option.ofObj name with
+        | None -> ""
+        | Some n -> n.Trim()
+    if trimmed = "" then [ "" ]
+    else
+        let words = trimmed.Split([| ' '; '\t'; '\r'; '\n' |], System.StringSplitOptions.RemoveEmptyEntries)
+        let lines, current =
+            (([], ""), words)
+            ||> Array.fold (fun (acc, cur) w ->
+                if cur = "" then acc, w
+                elif cur.Length + 1 + w.Length <= maxChars then acc, cur + " " + w
+                else cur :: acc, w)
+        let all = if current = "" then lines else current :: lines
+        List.rev all
+
 type hzTx = Template<
     """<text 
         x="${x}" 

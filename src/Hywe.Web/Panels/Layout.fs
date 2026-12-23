@@ -256,16 +256,27 @@ let svgCoxels
                         | [||] -> -10.0, -10.0
                         | _ -> (lx, ly)
 
-                    let truncated = truncateName fullName
+                    let lines = wrapLabelLines 12 fullName
+                    let fontPx = match Double.TryParse(labelFontSize.Replace("px", "")) with true, v -> v | _ -> 10.0
+                    let lineStep = fontPx * 1.15
+                    let topY = (y - textYOffset) - (float (lines.Length - 1) * lineStep)
 
-                    hzTx()
-                        .x($"{x}")
-                        .y(sprintf "%.1f" (y - textYOffset))
-                        .fw(if i = 0 then "700" else "400")
-                        .fl(if i = 0 then "#333333" else "#666666")
-                        .fs(labelFontSize)
-                        .nm(truncated)
-                        .Elt()
+                    elt "text" {
+                        "x" => $"{x}"
+                        "y" => sprintf "%.1f" topY
+                        "font-weight" => (if i = 0 then "700" else "400")
+                        "fill" => (if i = 0 then "#333333" else "#666666")
+                        "font-size" => labelFontSize
+                        "font-family" => "Outfit, system-ui, sans-serif"
+                        "text-anchor" => "middle"
+                        "style" => "pointer-events: none;"
+                        for li, ln in lines |> List.indexed do
+                            elt "tspan" {
+                                "x" => $"{x}"
+                                "dy" => (if li = 0 then "0" else "1.15em")
+                                text ln
+                            }
+                    }
 
                     crCl()
                         .cx($"{x}")
@@ -341,11 +352,19 @@ let generateSvgFromBatchConfig (cfg: BatchConfgrtns) (scl: float) =
             // Labels
             let tx = s.lx * scl + padd
             let ty = s.ly * scl + padd
-            let truncated = escapeXml (truncateName s.name)
+            let lines = wrapLabelLines 12 s.name
+            let fontPx = match Double.TryParse(labelFontSize.Replace("px", "")) with true, v -> v | _ -> 10.0
+            let lineStep = fontPx * 1.15
+            let topY = (ty - textYOffset) - (float (lines.Length - 1) * lineStep)
             let fw = if i = 0 then "700" else "400"
             let fl = if i = 0 then "#333333" else "#666666"
-            
-            append $"""    <text x="{tx}" y="{ty - textYOffset}" font-weight="{fw}" fill="{fl}" font-size="{labelFontSize}" font-family="Outfit, system-ui, sans-serif" text-anchor="middle" style="pointer-events: none;">{truncated}</text>
+            let tspans =
+                lines
+                |> List.mapi (fun li ln ->
+                    let dy = if li = 0 then "0" else "1.15em"
+                    $"""<tspan x="{tx}" dy="{dy}">{escapeXml ln}</tspan>""")
+                |> String.concat ""
+            append $"""    <text x="{tx}" y="{topY:F1}" font-weight="{fw}" fill="{fl}" font-size="{labelFontSize}" font-family="Outfit, system-ui, sans-serif" text-anchor="middle" style="pointer-events: none;">{tspans}</text>
 """
             append $"""    <circle cx="{tx}" cy="{ty}" r="{dotRadius}" fill="{s.color}" />
 """
@@ -613,16 +632,26 @@ let alternateConfigurations
                                 if isSelected then
                                     let tx = ox + (s.lx * scale)
                                     let ty = oy + (s.ly * scale)
-                                    let truncated = escapeXml (truncateName s.name)
+                                    let lines = wrapLabelLines 10 s.name
+                                    let cellFontPx = max 9.0 (12.0 * gridScale)
+                                    let topY = (ty - cellTextYOffset) - (float (lines.Length - 1) * cellFontPx * 1.15)
 
-                                    hzTx()
-                                        .x($"{tx}")
-                                        .y(sprintf "%.1f" (ty - cellTextYOffset))
-                                        .fw(if j = 0 then "700" else "400")
-                                        .fl(if j = 0 then "#333333" else "#666666")
-                                        .fs(cellFontSize)
-                                        .nm(truncated)
-                                        .Elt()
+                                    elt "text" {
+                                        "x" => $"{tx}"
+                                        "y" => sprintf "%.1f" topY
+                                        "font-weight" => (if j = 0 then "700" else "400")
+                                        "fill" => (if j = 0 then "#333333" else "#666666")
+                                        "font-size" => cellFontSize
+                                        "font-family" => "Outfit, system-ui, sans-serif"
+                                        "text-anchor" => "middle"
+                                        "style" => "pointer-events: none;"
+                                        for li, ln in lines |> List.indexed do
+                                            elt "tspan" {
+                                                "x" => $"{tx}"
+                                                "dy" => (if li = 0 then "0" else "1.15em")
+                                                text ln
+                                            }
+                                    }
 
                                     crCl()
                                         .cx($"{tx}")
