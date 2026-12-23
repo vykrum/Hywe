@@ -735,7 +735,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                 let jsSync = Cmd.ofEffect (fun _ ->
                     js.InvokeVoidAsync("eval", sprintf "window.__hyweMapWidthFmt = %s; const lbl = document.getElementById('hymap-distance-label'); if (lbl && lbl.dataset.widthMeters) lbl.innerText = window.__hyweMapWidthFmt.replace('{0}', lbl.dataset.widthMeters);" (System.Text.Json.JsonSerializer.Serialize(fmt))).AsTask() |> ignore)
                 let backToEnCmd =
-                    if model.Language <> "en" && (not (String.IsNullOrWhiteSpace model.SrcOfTrth) || not (String.IsNullOrWhiteSpace model.ReportOptions.ProjectTitle)) then
+                    if model.Language <> "en" && (not (String.IsNullOrWhiteSpace model.SrcOfTrth) || not (String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription) || not (String.IsNullOrWhiteSpace model.ReportOptions.ProjectTitle)) then
                         Cmd.ofMsg TranslateActiveTree
                     else Cmd.none
                 { model with Language = "en"; IsTranslatingUi = false; Translations = Map.empty; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; jsSync; backToEnCmd ]
@@ -1083,7 +1083,11 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                 // but allow deep links to bypass this check so they can set the panel even on empty projects.
                 match isFromUrl, updatedModel.Derived.cxCxl1 with
                 | false, [||] -> modelWithPanel, Cmd.none 
-                | _ -> updatedModel, Cmd.none
+                | _ ->
+                    let trCmd =
+                        if updatedModel.Language <> "en" || I18n.containsNonAscii cleanContent then Cmd.ofMsg TranslateActiveTree
+                        else Cmd.none
+                    updatedModel, trCmd
             with _ ->
                 modelWithPanel, Cmd.none
 
@@ -1299,26 +1303,34 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         { model with GalleryTranslatedTitles = merged }, Cmd.none
 
     | TranslateActiveTree ->
-        if String.IsNullOrWhiteSpace model.SrcOfTrth && String.IsNullOrWhiteSpace model.ReportOptions.ProjectTitle then
+        let currentTitle =
+            if not (String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription) then model.TeachMetadata.ExplorationDescription
+            else model.ReportOptions.ProjectTitle
+        if String.IsNullOrWhiteSpace model.SrcOfTrth && String.IsNullOrWhiteSpace currentTitle then
             model, Cmd.none
         else
             let lang = model.Language
             let src = model.SrcOfTrth
-            let title = model.ReportOptions.ProjectTitle
             let cmd =
                 Cmd.OfAsync.perform (fun () -> async {
-                    let! trDef, trTitle = I18n.translateHyweDefinitionAsync js lang src title
+                    let! trDef, trTitle = I18n.translateHyweDefinitionAsync js lang src currentTitle
                     return trDef, trTitle
                 }) () ActiveTreeTranslated
             model, cmd
 
     | ActiveTreeTranslated (newSrc, newTitle) ->
-        let nextTitle =
-            if not (String.IsNullOrWhiteSpace newTitle) && newTitle <> model.ReportOptions.ProjectTitle then newTitle
+        let currentTitle =
+            if not (String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription) then model.TeachMetadata.ExplorationDescription
             else model.ReportOptions.ProjectTitle
+        let nextTitle =
+            if not (String.IsNullOrWhiteSpace newTitle) && newTitle <> currentTitle then newTitle
+            else currentTitle
         let mWithTitle =
-            if nextTitle <> model.ReportOptions.ProjectTitle then
-                { model with ReportOptions = { model.ReportOptions with ProjectTitle = nextTitle } }
+            if nextTitle <> currentTitle then
+                try js.InvokeVoidAsync("localStorage.setItem", "hywe_title", nextTitle).AsTask() |> ignore with _ -> ()
+                { model with
+                    TeachMetadata = { model.TeachMetadata with ExplorationDescription = nextTitle }
+                    ReportOptions = { model.ReportOptions with ProjectTitle = nextTitle } }
             else model
         if String.IsNullOrWhiteSpace newSrc || newSrc = mWithTitle.SrcOfTrth then
             mWithTitle, Cmd.none
@@ -1489,7 +1501,10 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                     TeachMetadata = { model.TeachMetadata with ExplorationDescription = title }
                     ReportOptions = { model.ReportOptions with ProjectTitle = title }
                 }
-            newModel, Cmd.none
+            let trCmd =
+                if newModel.Language <> "en" || I18n.containsNonAscii title then Cmd.ofMsg TranslateActiveTree
+                else Cmd.none
+            newModel, trCmd
 
     | CommunityAuthorCachedLoaded cachedAuthor ->
         match cachedAuthor with
