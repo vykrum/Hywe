@@ -19,7 +19,7 @@ let siteHeader (model: Model) (dispatch: Message -> unit) =
         div { attr.``class`` "title"; text "H Y W E" }
         div {
             attr.``class`` "logo-acronym"
-            attr.style "margin-left: -18px;"
+            attr.style "margin-left: -25px;"
             img {
                 attr.src "images/hyweLogoAcronym.png"
                 attr.width "200"
