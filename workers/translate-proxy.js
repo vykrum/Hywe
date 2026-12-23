@@ -137,8 +137,8 @@ const MODEL_DISCOVERY_TTL_MS = 6 * 60 * 60 * 1000;
 let discoveredGemini = { ts: 0, models: [] };
 let discoveredGroq = { ts: 0, models: [] };
 
-function isModelRetiredError(status, errBody) {
-    return status === 404 || (status === 400 && /decommission|deprecated|not.?found|invalid.?model/i.test(errBody));
+function isRetryableModelError(status, errBody) {
+    return status === 404 || status === 429 || (status === 400 && /decommission|deprecated|not.?found|invalid.?model/i.test(errBody));
 }
 
 async function discoverGeminiModels(apiKey) {
@@ -218,7 +218,7 @@ async function translateBatchViaGemini(apiKey, entries, sourceLang, targetLang, 
             if (!res.ok) {
                 const errBody = await res.text().catch(() => "");
                 errs.push(`${model}:${res.status}:${errBody.slice(0, 80)}`);
-                if (isModelRetiredError(res.status, errBody)) continue;
+                if (isRetryableModelError(res.status, errBody)) continue;
                 throw new Error(errs.join(" | "));
             }
             const data = await res.json();
@@ -267,7 +267,7 @@ async function translateBatchViaGroq(apiKey, entries, sourceLang, targetLang, pr
             if (!res.ok) {
                 const errBody = await res.text().catch(() => "");
                 errs.push(`${model}:${res.status}:${errBody.slice(0, 80)}`);
-                if (isModelRetiredError(res.status, errBody)) continue;
+                if (isRetryableModelError(res.status, errBody)) continue;
                 throw new Error(errs.join(" | "));
             }
             const data = await res.json();
