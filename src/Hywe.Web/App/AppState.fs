@@ -124,6 +124,7 @@ let initModel =
         IsStandalone = false
         IsCoordsVisible = false
         Language = "en"
+        IsIndianLocale = false
         ShowAllLanguages = false
         CustomLocales = []
         ShowLangModal = false
@@ -1229,6 +1230,9 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
 
     | SetIsStandalone isS ->
         { model with IsStandalone = isS }, Cmd.none
+
+    | SetIsIndianLocale isIn ->
+        { model with IsIndianLocale = isIn }, Cmd.none
 
     | ToggleWorkspaceCollapse ->
         let nextCollapsed = not model.IsWorkspaceCollapsed

@@ -25,23 +25,36 @@ module I18n =
         { Code = "es"; ShortLabel = "ES"; NativeName = "Español";    SpeechLang = "es-ES"; IsRtl = false }
         { Code = "fr"; ShortLabel = "FR"; NativeName = "Français";   SpeechLang = "fr-FR"; IsRtl = false }
         { Code = "de"; ShortLabel = "DE"; NativeName = "Deutsch";    SpeechLang = "de-DE"; IsRtl = false }
-        { Code = "hi"; ShortLabel = "HI"; NativeName = "हिन्दी";      SpeechLang = "hi-IN"; IsRtl = false }
-        { Code = "kn"; ShortLabel = "KN"; NativeName = "ಕನ್ನಡ";      SpeechLang = "kn-IN"; IsRtl = false }
-        { Code = "ta"; ShortLabel = "TA"; NativeName = "தமிழ்";      SpeechLang = "ta-IN"; IsRtl = false }
-        { Code = "te"; ShortLabel = "TE"; NativeName = "తెలుగు";     SpeechLang = "te-IN"; IsRtl = false }
-        { Code = "ml"; ShortLabel = "ML"; NativeName = "മലയാളം";    SpeechLang = "ml-IN"; IsRtl = false }
-    ]
-
-    let extraLocales : LocaleInfo list = [
         { Code = "pt"; ShortLabel = "PT"; NativeName = "Português";  SpeechLang = "pt-PT"; IsRtl = false }
-        { Code = "it"; ShortLabel = "IT"; NativeName = "Italiano";   SpeechLang = "it-IT"; IsRtl = false }
         { Code = "zh"; ShortLabel = "ZH"; NativeName = "中文";        SpeechLang = "zh-CN"; IsRtl = false }
         { Code = "ja"; ShortLabel = "JA"; NativeName = "日本語";      SpeechLang = "ja-JP"; IsRtl = false }
-        { Code = "ko"; ShortLabel = "KO"; NativeName = "한국어";      SpeechLang = "ko-KR"; IsRtl = false }
         { Code = "ar"; ShortLabel = "AR"; NativeName = "العربية";    SpeechLang = "ar-SA"; IsRtl = true }
     ]
 
-    let supportedLocales : LocaleInfo list = primaryLocales @ extraLocales
+    let indicLocales : LocaleInfo list = [
+        { Code = "hi"; ShortLabel = "HI"; NativeName = "हिन्दी";      SpeechLang = "hi-IN"; IsRtl = false }
+        { Code = "bn"; ShortLabel = "BN"; NativeName = "বাংলা";      SpeechLang = "bn-IN"; IsRtl = false }
+        { Code = "mr"; ShortLabel = "MR"; NativeName = "मराठी";      SpeechLang = "mr-IN"; IsRtl = false }
+        { Code = "te"; ShortLabel = "TE"; NativeName = "తెలుగు";     SpeechLang = "te-IN"; IsRtl = false }
+        { Code = "ta"; ShortLabel = "TA"; NativeName = "தமிழ்";      SpeechLang = "ta-IN"; IsRtl = false }
+        { Code = "gu"; ShortLabel = "GU"; NativeName = "ગુજરાતી";    SpeechLang = "gu-IN"; IsRtl = false }
+        { Code = "kn"; ShortLabel = "KN"; NativeName = "ಕನ್ನಡ";      SpeechLang = "kn-IN"; IsRtl = false }
+        { Code = "ml"; ShortLabel = "ML"; NativeName = "മലയാളം";    SpeechLang = "ml-IN"; IsRtl = false }
+        { Code = "pa"; ShortLabel = "PA"; NativeName = "ਪੰਜਾਬੀ";     SpeechLang = "pa-IN"; IsRtl = false }
+        { Code = "ur"; ShortLabel = "UR"; NativeName = "اردو";       SpeechLang = "ur-PK"; IsRtl = true }
+    ]
+
+    let extraLocales : LocaleInfo list = [
+        { Code = "it"; ShortLabel = "IT"; NativeName = "Italiano";   SpeechLang = "it-IT"; IsRtl = false }
+        { Code = "ko"; ShortLabel = "KO"; NativeName = "한국어";      SpeechLang = "ko-KR"; IsRtl = false }
+    ]
+
+    let supportedLocales : LocaleInfo list = primaryLocales @ indicLocales @ extraLocales
+
+    let dropdownLocales (isIndian: bool) (customLocales: LocaleInfo list) : LocaleInfo list =
+        let baseList = if isIndian then primaryLocales @ indicLocales else primaryLocales
+        let extras = customLocales |> List.filter (fun c -> not (baseList |> List.exists (fun b -> b.Code = c.Code)))
+        baseList @ extras
 
     /// Typed key constants grouped by UI area.
     module K =
@@ -599,7 +612,8 @@ module I18n =
         |> List.tryFind (fun l -> String.Equals(l.Code, code, StringComparison.OrdinalIgnoreCase))
         |> Option.defaultWith (fun () ->
             let norm = if String.IsNullOrWhiteSpace code then "en" else code.Trim().ToLowerInvariant()
-            { Code = norm; ShortLabel = norm.ToUpperInvariant(); NativeName = norm; SpeechLang = norm; IsRtl = false })
+            let baseCode = norm.Split([| '-'; '_' |]).[0]
+            { Code = norm; ShortLabel = norm.ToUpperInvariant(); NativeName = norm; SpeechLang = norm; IsRtl = (baseCode = "ar" || baseCode = "ur" || baseCode = "he" || baseCode = "fa") })
 
     let private languageAliases : Map<string, LocaleInfo> = Map [
         "marathi",    { Code = "mr"; ShortLabel = "MR"; NativeName = "मराठी";     SpeechLang = "mr-IN"; IsRtl = false }
@@ -694,6 +708,10 @@ module I18n =
             | "te" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0C00 && int c <= 0x0C7F)))
             | "kn" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0C80 && int c <= 0x0CFF)))
             | "ml" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0D00 && int c <= 0x0D7F)))
+            | "ar" | "ur" | "fa" ->
+                containsAsciiLetter s || (s |> Seq.exists (fun c ->
+                    let cp = int c
+                    cp > 127 && not ((cp >= 0x0600 && cp <= 0x06FF) || (cp >= 0x0750 && cp <= 0x077F) || (cp >= 0x08A0 && cp <= 0x08FF) || (cp >= 0xFB50 && cp <= 0xFDFF) || (cp >= 0xFE70 && cp <= 0xFEFF))))
             | _ -> containsAsciiLetter s || containsNonAscii s
 
     let private escapeJson (s: string) =

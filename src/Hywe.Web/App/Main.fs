@@ -100,6 +100,12 @@ type MyApp() =
                 }) () (fun lang ->
                     if System.String.IsNullOrWhiteSpace lang || lang.Trim().ToLowerInvariant() = "en" then NoOp
                     else InitStartupLanguage lang)
+                Cmd.OfAsync.perform (fun () -> async {
+                    try
+                        let! isIn = this.JSRuntime.InvokeAsync<bool>("eval", "(() => { try { const ls = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || '']).map(s => String(s).toLowerCase()); const inLang = ls.some(l => l.endsWith('-in') || /^(hi|kn|ta|te|ml|mr|bn|gu|pa)(-|$)/.test(l)); const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').toLowerCase(); return inLang || tz === 'asia/kolkata' || tz === 'asia/calcutta'; } catch (_) { return false; } })()").AsTask() |> Async.AwaitTask
+                        return isIn
+                    with _ -> return false
+                }) () SetIsIndianLocale
                 Cmd.OfAsync.perform (fun () -> async { updateMetadata this.JSRuntime; return () }) () (fun _ -> NoOp)
             ])
             (fun msg model -> update this.JSRuntime msg model)
@@ -109,6 +115,7 @@ type MyApp() =
                     div {
                         attr.id "page-content"
                         attr.``class`` "fade-container fade-in"
+                        attr.dir (if (I18n.getLocaleInfo model.Language).IsRtl then "rtl" else "ltr")
 
                         div {
                             attr.id "main"

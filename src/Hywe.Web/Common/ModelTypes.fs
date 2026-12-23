@@ -359,6 +359,7 @@ type Model =
         IsStandalone: bool
         IsCoordsVisible: bool
         Language: string
+        IsIndianLocale: bool
         ShowAllLanguages: bool
         CustomLocales: Hywe.Web.LocaleInfo list
         ShowLangModal: bool
@@ -563,6 +564,7 @@ type Message =
     | InstallRequested
     | SetPrivacyAlert of bool
     | SetIsStandalone of bool
+    | SetIsIndianLocale of bool
     | ToggleCoords
     | ToggleGallery
     | ToggleAboutModal

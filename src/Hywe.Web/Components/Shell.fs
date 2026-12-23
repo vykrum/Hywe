@@ -41,7 +41,7 @@ let siteHeader (model: Model) (dispatch: Message -> unit) =
                 attr.value model.Language
                 on.pointerdown (fun _ -> dispatch CheckLangSupport)
                 on.change (fun e -> dispatch (SetLanguage (unbox<string> e.Value)))
-                for loc in I18n.primaryLocales @ model.CustomLocales do
+                for loc in I18n.dropdownLocales model.IsIndianLocale model.CustomLocales do
                     option {
                         attr.value loc.Code
                         attr.title loc.NativeName
