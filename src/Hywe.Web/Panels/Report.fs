@@ -441,8 +441,8 @@ let private rankBadgeColors (rank: int) =
     | 2 | 3 -> "#e2e8f0", "#334155"
     | _ -> "#f1f5f9", "#64748b"
 
-let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<string, BatchConfgrtns[]>) (sortByRank: bool) : string =
-    let d = DateTime.Now.ToString("dd MMM yyyy")
+let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<string, BatchConfgrtns[]>) (sortByRank: bool) (reportDate: string) : string =
+    let d = if String.IsNullOrWhiteSpace reportDate then DateTime.Now.ToString("dd MMM yyyy") else reportDate
     let baseHtml = sprintf tBase (I18n.fmt I18n.K.Report.ReportTitleFmt [| opts.ProjectTitle |])
     let markers = getOrderedMarkers tree
     let idToLabelMap = getIdToLabelMap tree

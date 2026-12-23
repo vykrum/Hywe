@@ -649,8 +649,24 @@ let update (js: IJSRuntime) (msg: Message) (model: Model) : (Model * Cmd<Message
                   let! currentCache, allBatches = processMarkers allMarkers model.LayoutCache Map.empty
                       
                   printfn "Hywe: Compiling final HTML report..."
-                  let opts = { model.ReportOptions with Captured3DImage = model.Captured3DImage }
-                  let html = Report.generateReportHtml opts model.Tree allBatches model.SortBatchByScore
+                  let rawDate = DateTime.Now.ToString("dd MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)
+                  let! localizedOpts, localizedDate =
+                      async {
+                          if model.Language = "en" then
+                              return { model.ReportOptions with Captured3DImage = model.Captured3DImage }, rawDate
+                          else
+                              let items =
+                                  [ "date", rawDate
+                                    if not (String.IsNullOrWhiteSpace model.ReportOptions.ProjectTitle) then "title", model.ReportOptions.ProjectTitle
+                                    if not (String.IsNullOrWhiteSpace model.ReportOptions.Author) then "author", model.ReportOptions.Author ]
+                                  |> Map.ofList
+                              let! tr = I18n.translateDynamicMapAsync js model.Language items
+                              let trTitle = tr |> Map.tryFind "title" |> Option.defaultValue model.ReportOptions.ProjectTitle
+                              let trAuthor = tr |> Map.tryFind "author" |> Option.defaultValue model.ReportOptions.Author
+                              let trDate = tr |> Map.tryFind "date" |> Option.defaultValue rawDate
+                              return { model.ReportOptions with Captured3DImage = model.Captured3DImage; ProjectTitle = trTitle; Author = trAuthor }, trDate
+                      }
+                  let html = Report.generateReportHtml localizedOpts model.Tree allBatches model.SortBatchByScore localizedDate
                   printfn "Hywe: Report compiled. HTML size: %d bytes" html.Length
                   return html, currentCache
               }) () (fun (html, cache) -> ReportGenerated (html, cache)))
