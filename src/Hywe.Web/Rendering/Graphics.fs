@@ -113,7 +113,7 @@ type hzTx = Template<
         font-size="${fs}"
         font-family="Outfit, system-ui, sans-serif"
         text-anchor="middle"
-        style="text-transform: lowercase; pointer-events: none;"
+        style="pointer-events: none;"
     >${nm}</text>""">
 
 type svtx = Template<

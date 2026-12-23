@@ -345,7 +345,7 @@ let generateSvgFromBatchConfig (cfg: BatchConfgrtns) (scl: float) =
             let fw = if i = 0 then "700" else "400"
             let fl = if i = 0 then "#333333" else "#666666"
             
-            append $"""    <text x="{tx}" y="{ty - textYOffset}" font-weight="{fw}" fill="{fl}" font-size="{labelFontSize}" font-family="Outfit, system-ui, sans-serif" text-anchor="middle" style="text-transform: lowercase; pointer-events: none;">{truncated}</text>
+            append $"""    <text x="{tx}" y="{ty - textYOffset}" font-weight="{fw}" fill="{fl}" font-size="{labelFontSize}" font-family="Outfit, system-ui, sans-serif" text-anchor="middle" style="pointer-events: none;">{truncated}</text>
 """
             append $"""    <circle cx="{tx}" cy="{ty}" r="{dotRadius}" fill="{s.color}" />
 """
