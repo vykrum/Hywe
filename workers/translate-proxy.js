@@ -82,9 +82,10 @@ function buildLlmSystemPrompt(sourceLang, targetLang) {
         `Rules:\n` +
         `1. Return ONLY a valid JSON object with the exact same keys as the input.\n` +
         `2. Keep every __T0__, __T1__, ... placeholder token completely unchanged.\n` +
-        `3. Use concise, natural architectural/CAD terminology in "${targetLang}" (e.g., Boundary = site boundary, Nest = nested sub-level, Elevate = raise level, Flow = spatial circulation).` +
+        `3. Use concise, natural architectural/CAD terminology in "${targetLang}" (e.g., Boundary = site boundary, Nest = nested sub-level, Elevate = raise level, Flow = spatial circulation).\n` +
+        `4. Translate ONLY the literal meaning of each value. Never invent, expand, add commentary, or quote religious, literary, or unrelated text; keep each translation concise and proportional in length to the input.` +
         (targetLang !== "en"
-            ? `\n4. For key "drawer.waggleExchange", if "Waggle Exchange" does not translate naturally, translate "Data Exchange" instead.\n5. Never leave English/Latin words untranslated in non-Latin scripts (except __T...__ tokens).`
+            ? `\n5. For key "drawer.waggleExchange", if "Waggle Exchange" does not translate naturally, translate "Data Exchange" instead.\n6. Never leave English/Latin words untranslated in non-Latin scripts (except __T...__ tokens).`
             : "")
     );
 }
@@ -100,14 +101,31 @@ function prepareBatch(entries) {
     return { maskedItems, tokenMap };
 }
 
+function isSuspiciousHallucination(orig, candidate) {
+    const o = String(orig || "").trim();
+    const c = String(candidate || "").trim();
+    if (!c) return true;
+    const maxLen = o.length <= 40 ? Math.max(80, o.length * 4) : (o.length * 3 + 40);
+    if (c.length > maxLen) return true;
+    if (/(قال تعالى|صلى الله عليه|رضي الله|عن أبي هريرة|رواه البخاري|رواه مسلم|\[\s*[^\]]+:\s*\d+\s*\])/.test(c)) {
+        return true;
+    }
+    return false;
+}
+
 function restoreBatch(entries, rawObj, tokenMap) {
     if (!rawObj || typeof rawObj !== "object" || Array.isArray(rawObj)) return null;
     const out = {};
     let count = 0;
     for (const [k, orig] of entries) {
         if (typeof rawObj[k] === "string" && rawObj[k].trim()) {
-            out[k] = restoreTokens(rawObj[k], tokenMap[k] || []);
-            count++;
+            const restored = restoreTokens(rawObj[k], tokenMap[k] || []);
+            if (isSuspiciousHallucination(orig, restored)) {
+                out[k] = orig;
+            } else {
+                out[k] = restored;
+                count++;
+            }
         } else {
             out[k] = orig;
         }
@@ -203,7 +221,8 @@ async function translateSingleWorkersAi(ai, text, sourceLang, targetLang) {
             target_lang: targetLang
         });
         const raw = (res && typeof res.translated_text === "string") ? res.translated_text : masked;
-        return restoreTokens(raw, tokens);
+        const restored = restoreTokens(raw, tokens);
+        return isSuspiciousHallucination(str, restored) ? str : restored;
     } catch (_) {
         return str;
     }

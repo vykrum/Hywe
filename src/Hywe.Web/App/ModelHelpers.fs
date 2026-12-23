@@ -296,6 +296,9 @@ let viewSessionMetadataBar (model: Model) (dispatch: Message -> unit) =
                 attr.title "Weave name (at least 3 words, required before committing to dataset or generating report)"
                 attr.value model.TeachMetadata.ExplorationDescription
                 on.input (fun e -> dispatch (SetExplorationTitle (unbox<string> e.Value)))
+                on.blur (fun _ ->
+                    if I18n.needsLabelTranslation model.Language model.TeachMetadata.ExplorationDescription then
+                        dispatch TranslateActiveTree)
             }
             if not (System.String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription) && expWords < 3 then
                 span {
@@ -313,6 +316,9 @@ let viewSessionMetadataBar (model: Model) (dispatch: Message -> unit) =
                 attr.title "Woven by (required before committing to dataset or generating report)"
                 attr.value model.TeachMetadata.Author
                 on.input (fun e -> dispatch (SetAuthor (unbox<string> e.Value)))
+                on.blur (fun _ ->
+                    if I18n.needsLabelTranslation model.Language model.TeachMetadata.Author then
+                        dispatch TranslateActiveTree)
             }
         }
     }

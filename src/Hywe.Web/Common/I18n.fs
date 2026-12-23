@@ -108,6 +108,8 @@ module I18n =
             let SortSequence = "batch.sortSequence"
             let SortBestScore = "batch.sortBestScore"
             let Generating = "batch.generating"
+            let Stop = "batch.stop"
+            let Stopping = "batch.stopping"
         module Boundary =
             let Width = "boundary.width"
             let Height = "boundary.height"
@@ -371,6 +373,8 @@ module I18n =
         K.Batch.SortSequence, "Sequence"
         K.Batch.SortBestScore, "Best Score"
         K.Batch.Generating, "Generating Configurations"
+        K.Batch.Stop, "Stop"
+        K.Batch.Stopping, "Stopping..."
         K.Boundary.Width, "Width:"
         K.Boundary.Height, "Height:"
         K.Boundary.Scale, "Scale:"

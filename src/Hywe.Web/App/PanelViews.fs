@@ -466,12 +466,18 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                         }
 
                         if model.IsHyweaving then
+                            let isRtl = (I18n.getLocaleInfo model.Language).IsRtl
                             button {
                                 attr.``class`` "hywe-btn"
-                                attr.style "margin-top: 24px; width: 98px; box-sizing: border-box; color: #E67E22; font-weight: 600; letter-spacing: 0.5px;"
+                                attr.style (sprintf "margin-top: 24px; width: 98px; box-sizing: border-box; color: #E67E22; font-weight: 600; letter-spacing: %s;" (if isRtl then "0" else "0.5px"))
                                 attr.disabled model.IsCancelling
                                 on.click (fun _ -> dispatch CancelBatch)
-                                text (if model.IsCancelling then "S T O P P I N G . . ." else "S T O P")
+                                text (
+                                    if model.Language = "en" then
+                                        if model.IsCancelling then "S T O P P I N G . . ." else "S T O P"
+                                    else
+                                        (if model.IsCancelling then I18n.t I18n.K.Batch.Stopping else I18n.t I18n.K.Batch.Stop).ToUpperInvariant()
+                                )
                             }
                     }
             }
