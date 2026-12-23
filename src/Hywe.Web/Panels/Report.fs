@@ -441,7 +441,7 @@ let private rankBadgeColors (rank: int) =
     | 2 | 3 -> "#e2e8f0", "#334155"
     | _ -> "#f1f5f9", "#64748b"
 
-let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<string, BatchConfgrtns[]>) : string =
+let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<string, BatchConfgrtns[]>) (sortByRank: bool) : string =
     let d = DateTime.Now.ToString("dd MMM yyyy")
     let baseHtml = sprintf tBase (I18n.fmt I18n.K.Report.ReportTitleFmt [| opts.ProjectTitle |])
     let markers = getOrderedMarkers tree
@@ -525,22 +525,29 @@ let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<stri
                 res :: accHtml, currentPage + 1
             | false -> accHtml, currentPage
 
+        let orderedIndices =
+            let limit = Math.Min(23, batchInfo.Length - 1)
+            if limit < 0 then []
+            elif sortByRank then
+                [0 .. limit] |> List.sortBy (fun i -> rankMap |> Map.tryFind i |> Option.map fst |> Option.defaultValue (i + 1))
+            else
+                [0 .. limit]
+
         let html2, page2 = 
             match section.BatchOverview && batchInfo.Length > 0 with
             | true ->
-                let limit = Math.Min(23, batchInfo.Length - 1)
-                let totalPages = int (Math.Ceiling(float (limit + 1) / 8.0))
+                let chunks = orderedIndices |> List.chunkBySize 8
+                let totalPages = chunks.Length
                 
                 let chunkHtmls, nextPg = 
-                    [0 .. totalPages - 1] 
-                    |> List.fold (fun (acc, pg) pageIndex ->
-                        let chunkStart = pageIndex * 8
-                        let chunkEnd = Math.Min(chunkStart + 7, limit)
+                    chunks
+                    |> List.mapi (fun pageIndex chunkIndices -> pageIndex, chunkIndices)
+                    |> List.fold (fun (acc, pg) (pageIndex, chunkIndices) ->
                         let pageStr = match totalPages > 1 with | true -> sprintf " (%d/%d)" (pageIndex+1) totalPages | false -> ""
                         let grid1 = sprintf tBatchGrid1 (renderHeader (sprintf "%s — %s%s" (I18n.t I18n.K.Report.BatchOverview) title pageStr) opts.ProjectTitle)
                         
                         let cells = 
-                            [chunkStart .. chunkEnd] |> List.map (fun i ->
+                            chunkIndices |> List.map (fun i ->
                                 let conf = batchInfo.[i]
                                 let svg = renderFloorPlanSvg conf.shapes conf.wtmkShapes conf.cxOuIl maxW maxH 7.5 200.0
                                 let rankBadge =
@@ -556,7 +563,7 @@ let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<stri
                             ) |> String.concat ""
                             
                         let chunkLegendItems =
-                            [chunkStart .. chunkEnd]
+                            chunkIndices
                             |> Seq.collect (fun i ->
                                 batchInfo.[i].shapes
                                 |> Array.choose (fun s ->
@@ -576,8 +583,7 @@ let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<stri
         let html3, page3 = 
             match section.Variations with
             | true ->
-                let limit = Math.Min(23, batchInfo.Length - 1)
-                [0 .. limit] 
+                orderedIndices
                 |> List.filter (fun i -> section.SelectedVariations.Contains(i))
                 |> List.fold (fun (acc, pg) i ->
                     let conf = batchInfo.[i]
