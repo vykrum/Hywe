@@ -251,6 +251,27 @@ export default {
             return new Response(null, { status: 204, headers });
         }
 
+        if (request.method === "GET") {
+            const diag = { gemini: [], groq: [] };
+            if (env.GEMINI_API_KEY) {
+                try {
+                    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(env.GEMINI_API_KEY)}`);
+                    const d = await r.json();
+                    diag.gemini = r.ok ? (d.models || []).map(m => m.name).slice(0, 20) : [`HTTP ${r.status}`];
+                } catch (e) { diag.gemini = [String(e)]; }
+            }
+            if (env.GROQ_API_KEY) {
+                try {
+                    const r = await fetch("https://api.groq.com/openai/v1/models", {
+                        headers: { "Authorization": `Bearer ${env.GROQ_API_KEY}` }
+                    });
+                    const d = await r.json();
+                    diag.groq = r.ok ? (d.data || []).map(m => m.id).slice(0, 20) : [`HTTP ${r.status}`];
+                } catch (e) { diag.groq = [String(e)]; }
+            }
+            return new Response(JSON.stringify(diag), { status: 200, headers });
+        }
+
         if (request.method !== "POST") {
             return new Response(JSON.stringify({ ok: false, error: "Method not allowed" }), { status: 405, headers });
         }
