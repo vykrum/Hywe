@@ -101,73 +101,60 @@ let controlAndInstructions model dispatch (js: IJSRuntime) canUndo canRedo =
             toggleRow (I18n.t I18n.K.Boundary.Courts) true courtOptions
         }
 
-        // Bottom: 2 columns (Dimensions & Scale | Actions)
+        // Bottom: 1 inline row (Width / Height / Scale | Guide / Reset / Undo / Redo / Lock icon buttons)
         div {
             attr.``class`` "boundary-bottom-row"
 
-            // Col 1: Dimensions & Scale
-            div {
-                attr.``class`` "dimension-fields"
+            let areDimensionsDisabled = not model.UseBoundary || model.UseMapBase
+            let dimInputsClass = classList [ "dimension-inputs", true; "disabled", areDimensionsDisabled ]
+            let scaleRatio = match model.UseMapBase with true -> model.MapScale | false -> 1.0
 
-                let areDimensionsDisabled = not model.UseBoundary || model.UseMapBase
-                let dimInputsClass = classList [ "dimension-inputs", true; "disabled", areDimensionsDisabled ]
-                let scaleRatio = match model.UseMapBase with true -> model.MapScale | false -> 1.0
+            div {
+                attr.``class`` dimInputsClass
+
+                renderNumericInput (I18n.t I18n.K.Boundary.Width) model.DisplayWidth areDimensionsDisabled (UpdateLogicalWidth >> dispatch)
+                renderNumericInput (I18n.t I18n.K.Boundary.Height) model.DisplayHeight areDimensionsDisabled (UpdateLogicalHeight >> dispatch)
 
                 div {
-                    attr.``class`` dimInputsClass
-
-                    renderNumericInput (I18n.t I18n.K.Boundary.Width) model.DisplayWidth areDimensionsDisabled (UpdateLogicalWidth >> dispatch)
-                    renderNumericInput (I18n.t I18n.K.Boundary.Height) model.DisplayHeight areDimensionsDisabled (UpdateLogicalHeight >> dispatch)
-
-                    div {
-                        attr.``class`` "field-group"
-                        span { attr.``class`` "hywe-label"; text (I18n.t I18n.K.Boundary.Scale) }
-                        span { 
-                            attr.``class`` "boundary-scale-text"
-                            text (sprintf "%d : 1" (int scaleRatio))
-                        }
+                    attr.``class`` "field-group"
+                    span { attr.``class`` "hywe-label"; text (I18n.t I18n.K.Boundary.Scale) }
+                    span { 
+                        attr.``class`` "boundary-scale-text"
+                        text (sprintf "%d:1" (int scaleRatio))
                     }
                 }
             }
 
-            // Col 2: Actions
             div {
-                attr.``class`` "action-column"
-                button {
-                    attr.id "hywe-boundary-guide-btn"
-                    attr.``type`` "button"
-                    attr.``class`` (classList [ "hywe-btn u-w-full", true; "active", model.ShowInstructions ])
-                    on.click (fun _ -> dispatch ToggleInstructions)
-                    text (I18n.t I18n.K.Boundary.Guide)
-                }
-                button {
-                    attr.``type`` "button"
-                    attr.``class`` "hywe-btn u-w-full"
-                    attr.disabled (not model.UseBoundary || model.UseMapBase || model.IsLocked)
-                    on.click (fun _ -> dispatch RequestResetBoundary)
-                    text (I18n.t I18n.K.Boundary.Reset)
-                }
-                div {
-                    attr.``class`` "action-trio-row"
-                    let (lockTitle, lockText) =
-                        match model.IsLocked with
-                        | true -> "Unlock boundary editor", (I18n.t I18n.K.Boundary.Locked)
-                        | false -> "Lock boundary editor to prevent accidental changes", (I18n.t I18n.K.Boundary.Lock)
+                attr.``class`` "action-icon-row"
+                let iconBtn idOpt title disabled isActive onClick svgMarkup =
+                    button {
+                        match idOpt with Some idStr -> attr.id idStr | None -> attr.empty()
+                        attr.``type`` "button"
+                        attr.``class`` (classList [ "hywe-btn boundary-icon-btn", true; "active", isActive ])
+                        attr.title title
+                        attr.disabled disabled
+                        on.click (fun _ -> onClick ())
+                        rawHtml svgMarkup
+                    }
 
-                    let trioBtn title disabled isActive onClick content =
-                        button {
-                            attr.``type`` "button"
-                            attr.``class`` (classList [ "hywe-btn", true; "active", isActive ])
-                            attr.title title
-                            attr.disabled disabled
-                            on.click (fun _ -> onClick ())
-                            text content
-                        }
+                let guideSvg = """<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>"""
+                let resetSvg = """<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>"""
+                let undoSvg = """<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>"""
+                let redoSvg = """<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></svg>"""
+                let lockSvg =
+                    if model.IsLocked then
+                        """<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>"""
+                    else
+                        """<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>"""
 
-                    trioBtn "Undo last action (Ctrl+Z)" (not canUndo || model.IsLocked || not model.UseBoundary) false (fun () -> dispatch UndoBoundary) (I18n.t I18n.K.Boundary.Undo)
-                    trioBtn "Redo last action (Ctrl+Y)" (not canRedo || model.IsLocked || not model.UseBoundary) false (fun () -> dispatch RedoBoundary) (I18n.t I18n.K.Boundary.Redo)
-                    trioBtn lockTitle (not model.UseBoundary) model.IsLocked (fun () -> dispatch ToggleLock) lockText
-                }
+                let lockTitle = if model.IsLocked then I18n.t I18n.K.Boundary.Locked else I18n.t I18n.K.Boundary.Lock
+
+                iconBtn (Some "hywe-boundary-guide-btn") (I18n.t I18n.K.Boundary.Guide) false model.ShowInstructions (fun () -> dispatch ToggleInstructions) guideSvg
+                iconBtn None (I18n.t I18n.K.Boundary.Reset) (not model.UseBoundary || model.UseMapBase || model.IsLocked) false (fun () -> dispatch RequestResetBoundary) resetSvg
+                iconBtn None (I18n.t I18n.K.Boundary.Undo) (not canUndo || model.IsLocked || not model.UseBoundary) false (fun () -> dispatch UndoBoundary) undoSvg
+                iconBtn None (I18n.t I18n.K.Boundary.Redo) (not canRedo || model.IsLocked || not model.UseBoundary) false (fun () -> dispatch RedoBoundary) redoSvg
+                iconBtn None lockTitle (not model.UseBoundary) model.IsLocked (fun () -> dispatch ToggleLock) lockSvg
             }
         }
     }

@@ -2391,32 +2391,44 @@ video::-webkit-media-controls-start-playback-button {
 
 .boundary-bottom-row {
     display: flex;
-    flex-flow: row nowrap;
+    flex-flow: row wrap;
     align-items: center;
     justify-content: center;
-    gap: 20px;
+    gap: 8px 14px;
     padding-top: 8px;
     border-top: 1px solid var(--color-border-hover);
 }
 
-.dimension-inputs,
-.dimension-fields,
-.action-column {
+.dimension-inputs {
     display: flex;
-    flex-direction: column;
-    gap: 8px;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
 }
 
-.dimension-fields,
-.action-column {
-    flex-shrink: 0;
+.action-icon-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    padding-left: 14px;
+    border-left: 1px solid var(--color-border-hover);
 }
 
-.toggle-grid .hywe-row, .field-group { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.boundary-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0 !important;
+}
+
+.toggle-grid .hywe-row, .field-group { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
 
 .boundary-toolbar .hywe-label {
-    min-width: 42px;
-    font-size: 0.92rem;
+    min-width: auto;
+    font-size: 0.88rem;
     font-weight: 600;
     color: var(--color-text-muted);
     user-select: none;
@@ -2427,16 +2439,7 @@ video::-webkit-media-controls-start-playback-button {
 
 .boundary-toolbar .hywe-btn { padding: 3px 8px; font-size: 0.70rem; font-weight: 700; white-space: nowrap; }
 
-.action-column {
-    padding-left: 18px;
-    border-left: 1px solid var(--color-border-hover);
-}
-
-.boundary-scale-text { padding-right: 4px; }
-
-.action-column { justify-content: center; }
-.action-trio-row { display: flex; align-items: center; gap: 3px; width: 100%; box-sizing: border-box; }
-.action-trio-row .hywe-btn { flex: 1; padding: 3px 4px; font-size: 0.74rem; }
+.boundary-scale-text { font-size: 0.88rem; font-weight: 600; color: var(--color-text); padding-right: 2px; white-space: nowrap; }
 
 .polygon-editor-svg.editor-locked,
 .polygon-editor-svg.editor-locked :is(.outerVertex, .islandVertex, .entryPoint) {
@@ -2449,26 +2452,27 @@ video::-webkit-media-controls-start-playback-button {
     .boundary-svg-container { margin: 6px auto 14px auto; }
     .boundary-toolbar { gap: 8px; padding: 8px 6px 5px; }
     .toggle-grid { gap: 6px 12px; }
-    .boundary-bottom-row { gap: 12px; padding-top: 6px; }
-    :is(.dimension-fields, .dimension-inputs, .action-column) { gap: 6px; }
-    .boundary-toolbar .hywe-label { font-size: 0.82rem; min-width: 34px; }
+    .boundary-bottom-row { gap: 6px 10px; padding-top: 6px; }
+    .dimension-inputs { gap: 8px; }
+    .boundary-toolbar .hywe-label { font-size: 0.80rem; }
     .boundary-toolbar .hywe-btn { font-size: 0.68rem; padding: 2px 5px; }
-    .action-column { padding-left: 10px; }
-    .boundaryInput, .boundary-scale-text { font-size: 0.85rem; width: 34px; }
-    .action-column .hywe-btn { font-size: 0.70rem; padding: 2px 4px; }
+    .action-icon-row { padding-left: 10px; gap: 3px; }
+    .boundary-icon-btn { width: 22px; height: 22px; }
+    .boundaryInput, .boundary-scale-text { font-size: 0.82rem; width: 34px; }
 }
 
 /* Mobile & Ultra-Compact (<= 440px) */
 @media (max-width: 440px) {
     .boundary-toolbar { gap: 6px; padding: 5px 3px 3px; }
     .toggle-grid { gap: 4px 8px; }
-    .boundary-bottom-row { gap: 8px; padding-top: 5px; }
-    :is(.dimension-inputs, .action-column) { gap: 4px; }
-    .toggle-grid .hywe-row, .field-group, .action-trio-row { gap: 2px; }
-    .boundary-toolbar .hywe-label { font-size: 0.70rem; min-width: 26px; }
+    .boundary-bottom-row { gap: 5px 8px; padding-top: 5px; }
+    .dimension-inputs { gap: 5px; }
+    .toggle-grid .hywe-row, .field-group { gap: 3px; }
+    .boundary-toolbar .hywe-label { font-size: 0.70rem; }
     .boundary-toolbar .hywe-btn { font-size: 0.62rem; padding: 1px 3px; letter-spacing: 0; }
-    .action-column { padding-left: 6px; border-left-color: #e5e5e5; }
-    .boundaryInput, .boundary-scale-text { font-size: 0.72rem; width: 26px; }
+    .action-icon-row { padding-left: 6px; gap: 2px; border-left-color: #e5e5e5; }
+    .boundary-icon-btn { width: 20px; height: 20px; }
+    .boundaryInput, .boundary-scale-text { font-size: 0.72rem; width: 28px; }
 }
 
 
