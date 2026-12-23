@@ -552,6 +552,23 @@ textarea.hywe-input {
     object-fit: contain;
 }
 
+.hywe-header-lang,
+.hywe-header-lang:hover,
+.hywe-header-lang:focus,
+.hywe-header-lang:focus-visible,
+.hywe-header-lang:active {
+    background: var(--color-primary, #363636) !important;
+    color: #e2e8f0 !important;
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+.hywe-header-lang option {
+    background: #363636;
+    color: #e2e8f0;
+}
+
 /* =====================
    INSTRUCTIONS
    ===================== */
