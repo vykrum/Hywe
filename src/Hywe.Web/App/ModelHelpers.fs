@@ -443,7 +443,7 @@ let viewHyweButton (model: Model) (dispatch: Message -> unit) =
                     span { 
                         attr.key "stop-lbl"
                         attr.``class`` "stop-label"
-                        span { attr.style "color: #E67E22; font-weight: bold;white-space: pre"; text (I18n.t I18n.K.Hyweave.Stop) } 
+                        span { attr.style "color: #E67E22; font-weight: bold; letter-spacing: 0.2em; margin-right: 0.35em; text-transform: uppercase;"; text (I18n.t I18n.K.Hyweave.Stop) } 
                         text "h y W E A V E i n g" 
                     }
                 }
@@ -490,7 +490,7 @@ let viewBoundaryWeaveButton (model: Model) (dispatch: Message -> unit) =
                     span { 
                         attr.key "stop-lbl"
                         attr.``class`` "stop-label"
-                        span { attr.style "color: #E67E22; font-weight: bold;white-space: pre"; text (I18n.t I18n.K.Hyweave.Stop) } 
+                        span { attr.style "color: #E67E22; font-weight: bold; letter-spacing: 0.2em; margin-right: 0.35em; text-transform: uppercase;"; text (I18n.t I18n.K.Hyweave.Stop) } 
                         text "h y W E A V E i n g" 
                     }
                 }

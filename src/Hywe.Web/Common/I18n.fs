@@ -307,7 +307,7 @@ module I18n =
         K.Action.Delete, "DELETE"
         K.Action.Elevate, "ELEVATE"
         K.Action.Nest, "NEST"
-        K.Hyweave.Stop, " S T O P "
+        K.Hyweave.Stop, "Stop"
         K.Hyweave.Altered, "input altered"
         K.Hyweave.Regenerate, "to regenerate"
         K.Describe.Placeholder, "Describe your layout (vague or detailed)... e.g., 'Cozy 2-bedroom house with a central courtyard' or 'L0: Living 20 leading to Kitchen 12 and Entry 8'"
