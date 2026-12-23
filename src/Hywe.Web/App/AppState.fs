@@ -368,66 +368,30 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
             { model with LabelTranslations = nextLabels }, Cmd.none
 
     | TreeMsg (SubMsg.CommitNodeName (nodeId, rawName)) ->
-        if String.IsNullOrWhiteSpace rawName then
-            model, Cmd.none
-        else
-            let lang = model.Language
-            let cleanOrig = rawName.Trim()
-            if lang = "en" then
-                if not (I18n.containsNonAscii cleanOrig) then model, Cmd.none
-                else
-                    let cmd =
-                        Cmd.OfAsync.perform (fun () -> async {
-                            let! trMap = I18n.translateDynamicMapFromAsync js "auto" "en" (Map [ "n", cleanOrig ])
-                            match trMap |> Map.tryFind "n" with
-                            | Some tr when not (String.IsNullOrWhiteSpace tr) ->
-                                let safe = tr.Replace("/", " ").Replace("(", "").Replace(")", "").Trim()
-                                if not (String.IsNullOrWhiteSpace safe) then return Some safe else return None
-                            | _ -> return None
-                        }) () (function
-                            | Some trName -> TreeMsg (SubMsg.UpdateName (nodeId, trName))
-                            | None -> NoOp)
-                    model, cmd
-            elif I18n.containsNonAscii cleanOrig then
-                let cmd =
-                    Cmd.OfAsync.perform (fun () -> async {
-                        let! trMap = I18n.translateDynamicMapFromAsync js lang "en" (Map [ "n", cleanOrig ])
-                        match trMap |> Map.tryFind "n" with
-                        | Some tr when not (String.IsNullOrWhiteSpace tr) ->
-                            let safe = tr.Replace("/", " ").Replace("(", "").Replace(")", "").Trim()
-                            if not (String.IsNullOrWhiteSpace safe) then return Some (safe, cleanOrig) else return None
-                        | _ -> return None
-                    }) () (function
-                        | Some (enName, locName) -> Cmd.batch [ Cmd.ofMsg (TreeMsg (SubMsg.UpdateName (nodeId, enName))); Cmd.ofMsg (NodeLabelLocalized (enName, locName)) ] |> ignore; NodeLabelLocalized (enName, locName)
-                        | None -> NoOp)
-                // Simpler: return (enName, locName) and handle both in a single message? Actually UpdateName + NodeLabelLocalized:
-                let cmd2 =
-                    Cmd.OfAsync.perform (fun () -> async {
-                        let! trMap = I18n.translateDynamicMapFromAsync js lang "en" (Map [ "n", cleanOrig ])
-                        match trMap |> Map.tryFind "n" with
-                        | Some tr when not (String.IsNullOrWhiteSpace tr) ->
-                            let safe = tr.Replace("/", " ").Replace("(", "").Replace(")", "").Trim()
-                            if not (String.IsNullOrWhiteSpace safe) then return Some safe else return None
-                        | _ -> return None
-                    }) () (function
-                        | Some enName -> TreeMsg (SubMsg.UpdateName (nodeId, enName))
-                        | None -> NoOp)
-                model, cmd2
-            else
-                let cmd =
-                    Cmd.OfAsync.perform (fun () -> async {
-                        let! trMap = I18n.translateDynamicMapFromAsync js "en" lang (Map [ "n", cleanOrig ])
-                        match trMap |> Map.tryFind "n" with
-                        | Some tr when not (String.IsNullOrWhiteSpace tr) ->
-                            let safe = tr.Replace("/", " ").Replace("(", "").Replace(")", "").Trim()
-                            if not (String.IsNullOrWhiteSpace safe) && not (String.Equals(safe, cleanOrig, StringComparison.OrdinalIgnoreCase)) then
-                                return Some safe
-                            else return None
-                        | _ -> return None
-                    }) () (function
-                        | Some locName -> NodeLabelLocalized (cleanOrig, locName)
-                        | None -> NoOp)
-                model, cmd
+        let cleanOrig = if isNull rawName then "" else rawName.Trim()
+        let sanitize (s: string) = s.Replace("/", " ").Replace("(", "").Replace(")", "").Trim()
+        let translateLabel srcLang dstLang toMsg =
+            Cmd.OfAsync.perform (fun () -> async {
+                let! trMap = I18n.translateDynamicMapFromAsync js srcLang dstLang (Map [ "n", cleanOrig ])
+                return
+                    trMap
+                    |> Map.tryFind "n"
+                    |> Option.map sanitize
+                    |> Option.filter (fun s -> not (String.IsNullOrWhiteSpace s))
+            }) () toMsg
+        match model.Language, String.IsNullOrWhiteSpace cleanOrig, I18n.containsNonAscii cleanOrig with
+        | _, true, _ -> model, Cmd.none
+        | "en", false, false -> model, Cmd.none
+        | "en", false, true ->
+            model, translateLabel "auto" "en" (Option.map (fun tr -> TreeMsg (SubMsg.UpdateName (nodeId, tr))) >> Option.defaultValue NoOp)
+        | lang, false, true ->
+            model, translateLabel lang "en" (Option.map (fun enName -> TreeMsg (SubMsg.UpdateName (nodeId, enName))) >> Option.defaultValue NoOp)
+        | lang, false, false ->
+            let toMsg = function
+                | Some locName when not (String.Equals(locName, cleanOrig, StringComparison.OrdinalIgnoreCase)) ->
+                    NodeLabelLocalized (cleanOrig, locName)
+                | _ -> NoOp
+            model, translateLabel "en" lang toMsg
 
     | TreeMsg subMsg ->
         let modelToUse, nextCount =

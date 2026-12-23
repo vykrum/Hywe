@@ -1,7 +1,10 @@
 namespace Hywe.Web
 
 open System
+open System.Net.Http
+open System.Text
 open System.Text.Json
+open System.Text.RegularExpressions
 open Microsoft.JSInterop
 
 /// <summary>
@@ -733,17 +736,109 @@ module I18n =
                     cp > 127 && not ((cp >= 0x0600 && cp <= 0x06FF) || (cp >= 0x0750 && cp <= 0x077F) || (cp >= 0x08A0 && cp <= 0x08FF) || (cp >= 0xFB50 && cp <= 0xFDFF) || (cp >= 0xFE70 && cp <= 0xFEFF))))
             | _ -> containsAsciiLetter s || containsNonAscii s
 
-    let private escapeJson (s: string) =
-        let sb = System.Text.StringBuilder(s.Length + 8)
-        for c in s do
-            match c with
-            | '"' -> sb.Append("\\\"") |> ignore
-            | '\\' -> sb.Append("\\\\") |> ignore
-            | '\n' -> sb.Append("\\n") |> ignore
-            | '\r' -> sb.Append("\\r") |> ignore
-            | '\t' -> sb.Append("\\t") |> ignore
-            | _ -> sb.Append(c) |> ignore
-        sb.ToString()
+    let private fnv1aHash (pairs: (string * string) list) : string =
+        let step (h: uint32) (c: char) = (h ^^^ uint32 c) * 16777619u
+        pairs
+        |> List.fold (fun h (k, v) ->
+            let h1 = k |> Seq.fold step h
+            v |> Seq.fold step h1) 2166136261u
+        |> sprintf "%08x"
+
+    let private indicBases : Map<string, int> = Map [
+        "hi", 0x0900; "mr", 0x0900
+        "bn", 0x0980
+        "pa", 0x0A00
+        "gu", 0x0A80
+        "ta", 0x0B80
+        "te", 0x0C00
+        "kn", 0x0C80
+        "ml", 0x0D00
+    ]
+
+    let private consMap : (string * int list) list = [
+        "chh", [ 0x1B ]; "ksh", [ 0x15; 0x4D; 0x37 ]; "kh", [ 0x16 ]; "gh", [ 0x18 ]; "ng", [ 0x19 ]
+        "ch", [ 0x1A ]; "jh", [ 0x1D ]; "th", [ 0x25 ]; "dh", [ 0x27 ]; "ph", [ 0x2B ]; "bh", [ 0x2D ]
+        "sh", [ 0x36 ]; "zh", [ 0x33 ]
+        "k", [ 0x15 ]; "q", [ 0x15 ]; "g", [ 0x17 ]; "c", [ 0x1A ]; "j", [ 0x1C ]; "z", [ 0x1C ]
+        "t", [ 0x24 ]; "d", [ 0x26 ]; "n", [ 0x28 ]; "p", [ 0x2A ]; "f", [ 0x2B ]; "b", [ 0x2C ]
+        "m", [ 0x2E ]; "y", [ 0x2F ]; "r", [ 0x30 ]; "l", [ 0x32 ]; "v", [ 0x35 ]; "w", [ 0x35 ]
+        "x", [ 0x15; 0x4D; 0x38 ]; "s", [ 0x38 ]; "h", [ 0x39 ]
+    ]
+
+    let private vowelIndep : (string * int) list = [
+        "aa", 0x06; "ai", 0x10; "au", 0x14; "ee", 0x08; "ii", 0x08; "oo", 0x0A; "uu", 0x0A
+        "a", 0x05; "i", 0x07; "u", 0x09; "e", 0x0F; "o", 0x13
+    ]
+
+    let private vowelMatra : (string * int) list = [
+        "aa", 0x3E; "ai", 0x48; "au", 0x4C; "ee", 0x40; "ii", 0x40; "oo", 0x42; "uu", 0x42
+        "a", 0; "i", 0x3F; "u", 0x41; "e", 0x47; "o", 0x4B
+    ]
+
+    let private tokenRegex = Regex(@"(\{\d+(?::[^}]+)?\}|\bHYWE\b|\bhyWEAVE\b|\bHynteract\b|\b3D\b|\bCSV\b|\bPDF\b)", RegexOptions.Compiled)
+    let private placeholderRegex = Regex(@"__T(\d+)__", RegexOptions.Compiled)
+    let private wordOrTokRegex = Regex(@"(__T\d+__)|([A-Za-z]+)", RegexOptions.Compiled)
+
+    let private protectTokens (text: string) : string * string array =
+        let tokens = ResizeArray<string>()
+        let masked =
+            tokenRegex.Replace(text, fun m ->
+                let idx = tokens.Count
+                tokens.Add(m.Value)
+                $"__T{idx}__")
+        masked, tokens.ToArray()
+
+    let private restoreTokens (text: string) (tokens: string array) : string =
+        placeholderRegex.Replace(text, fun m ->
+            match Int32.TryParse(m.Groups.[1].Value) with
+            | true, i when i >= 0 && i < tokens.Length -> tokens.[i]
+            | _ -> "")
+
+    let private transliterateWordToIndic (word: string) (baseCode: int) : string =
+        let s = word.ToLowerInvariant()
+        let ch off = string (char (baseCode + off))
+        let startsAt (i: int) (k: string) = i + k.Length <= s.Length && s.Substring(i, k.Length) = k
+        let rec loop i acc =
+            if i >= s.Length then acc |> List.rev |> String.concat ""
+            else
+                match consMap |> List.tryFind (fun (k, _) -> startsAt i k) with
+                | Some (ck, codes) ->
+                    let cStr = codes |> List.map ch |> String.concat ""
+                    let afterC = i + ck.Length
+                    match vowelMatra |> List.tryFind (fun (vk, _) -> startsAt afterC vk) with
+                    | Some (vk, 0) -> loop (afterC + vk.Length) (cStr :: acc)
+                    | Some (vk, vCode) -> loop (afterC + vk.Length) ((cStr + ch vCode) :: acc)
+                    | None when afterC < s.Length && s.[afterC] >= 'a' && s.[afterC] <= 'z' ->
+                        loop afterC ((cStr + ch 0x4D) :: acc)
+                    | None -> loop afterC (cStr :: acc)
+                | None ->
+                    match vowelIndep |> List.tryFind (fun (vk, _) -> startsAt i vk) with
+                    | Some (vk, vCode) -> loop (i + vk.Length) (ch vCode :: acc)
+                    | None -> loop (i + 1) (string word.[i] :: acc)
+        loop 0 []
+
+    let private transliterateFallback (orig: string) (translated: string) (targetLang: string) : string =
+        let baseCodeOpt =
+            let norm = if String.IsNullOrWhiteSpace targetLang then "" else targetLang.Split('-').[0].ToLowerInvariant()
+            indicBases |> Map.tryFind norm
+        match baseCodeOpt with
+        | None -> translated
+        | Some baseCode ->
+            let source =
+                match String.IsNullOrWhiteSpace translated with
+                | true -> (if isNull orig then "" else orig.Trim())
+                | false -> translated.Trim()
+            if not (containsAsciiLetter source) then translated
+            else
+                let masked, tokens = protectTokens source
+                let stripped = placeholderRegex.Replace(masked, "")
+                if not (containsAsciiLetter stripped) then source
+                else
+                    let converted =
+                        wordOrTokRegex.Replace(masked, fun m ->
+                            if m.Groups.[1].Success then m.Groups.[1].Value
+                            else transliterateWordToIndic m.Groups.[2].Value baseCode)
+                    restoreTokens converted tokens
 
     let private priorityKeys = set [
         K.Meta.WeaveName
@@ -818,76 +913,163 @@ module I18n =
             let loaded = loadedGroups |> Map.tryFind norm |> Option.defaultValue Set.empty
             groups |> List.forall loaded.Contains
 
-    let private jsonAndHashForGroups (groups: string list) =
-        let sb = System.Text.StringBuilder(4096)
-        sb.Append('{') |> ignore
-        let mutable first = true
-        let mutable h = 2166136261u
-        for KeyValue (k, v) in masterStrings do
-            if groups |> List.exists (fun g -> keyInGroup g k) then
-                if not first then sb.Append(',') |> ignore
-                first <- false
-                sb.Append('"').Append(escapeJson k).Append("\":\"").Append(escapeJson v).Append('"') |> ignore
-                for c in k do h <- (h ^^^ uint32 c) * 16777619u
-                for c in v do h <- (h ^^^ uint32 c) * 16777619u
-        sb.Append('}') |> ignore
-        sb.ToString(), sprintf "%08x" h
+    let private entriesAndHashForGroups (groups: string list) : (string * string) list * string =
+        let pairs =
+            masterStrings
+            |> Map.toList
+            |> List.filter (fun (k, _) -> groups |> List.exists (fun g -> keyInGroup g k))
+        pairs, fnv1aHash pairs
+
+    let private serializeStringMap (items: Map<string, string>) : string =
+        let dict = System.Collections.Generic.Dictionary<string, string>(items.Count)
+        items |> Map.iter (fun k v -> dict.[k] <- v)
+        JsonSerializer.Serialize(dict)
+
+    let private parseStringMap (json: string) : Map<string, string> =
+        match String.IsNullOrWhiteSpace json with
+        | true -> Map.empty
+        | false ->
+            try
+                use doc = JsonDocument.Parse(json)
+                doc.RootElement.EnumerateObject()
+                |> Seq.choose (fun prop ->
+                    match prop.Value.ValueKind with
+                    | JsonValueKind.String -> Some (prop.Name, prop.Value.GetString())
+                    | _ -> None)
+                |> Map.ofSeq
+            with _ -> Map.empty
+
+    let private hasEnoughTranslations (origPairs: (string * string) list) (candidate: Map<string, string>) : bool =
+        match origPairs with
+        | [] -> false
+        | _ ->
+            let changed =
+                origPairs
+                |> List.filter (fun (k, orig) ->
+                    match candidate |> Map.tryFind k with
+                    | Some tv -> not (String.IsNullOrWhiteSpace tv) && tv.Trim() <> orig.Trim()
+                    | None -> false)
+                |> List.length
+            changed >= max 1 (origPairs.Length / 5)
+
+    let private workerUrl = "https://hywe-translate.testingwaters.workers.dev"
+    let private httpClient = new HttpClient()
+
+    let private postWorkerAsync (sourceLang: string) (targetLang: string) (masterHash: string) (items: Map<string, string>) : Async<Map<string, string> option> =
+        async {
+            try
+                let dict = System.Collections.Generic.Dictionary<string, string>(items.Count)
+                items |> Map.iter (fun k v -> dict.[k] <- v)
+                let bodyJson =
+                    match String.IsNullOrWhiteSpace masterHash with
+                    | true -> JsonSerializer.Serialize({| sourceLang = sourceLang; targetLang = targetLang; items = dict |})
+                    | false -> JsonSerializer.Serialize({| sourceLang = sourceLang; targetLang = targetLang; masterHash = masterHash; items = dict |})
+                use content = new StringContent(bodyJson, Encoding.UTF8, "application/json")
+                let! resp = httpClient.PostAsync(workerUrl, content) |> Async.AwaitTask
+                match resp.IsSuccessStatusCode with
+                | false -> return None
+                | true ->
+                    let! respJson = resp.Content.ReadAsStringAsync() |> Async.AwaitTask
+                    use doc = JsonDocument.Parse(respJson)
+                    let okProp = ref Unchecked.defaultof<JsonElement>
+                    let trProp = ref Unchecked.defaultof<JsonElement>
+                    match doc.RootElement.TryGetProperty("ok", okProp), doc.RootElement.TryGetProperty("translations", trProp) with
+                    | true, true when okProp.Value.ValueKind = JsonValueKind.True && trProp.Value.ValueKind = JsonValueKind.Object ->
+                        let raw =
+                            trProp.Value.EnumerateObject()
+                            |> Seq.choose (fun p ->
+                                match p.Value.ValueKind with
+                                | JsonValueKind.String ->
+                                    let orig = items |> Map.tryFind p.Name |> Option.defaultValue ""
+                                    let finalVal =
+                                        match targetLang with
+                                        | "en" -> p.Value.GetString()
+                                        | _ -> transliterateFallback orig (p.Value.GetString()) targetLang
+                                    Some (p.Name, finalVal)
+                                | _ -> None)
+                            |> Map.ofSeq
+                        return Some raw
+                    | _ -> return None
+            with _ ->
+                return None
+        }
+
+    let private tryBrowserTranslatorAsync (js: IJSRuntime) (targetLang: string) (items: Map<string, string>) : Async<Map<string, string> option> =
+        async {
+            try
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=19").AsTask() |> Async.AwaitTask
+                try
+                    let! json = modRef.InvokeAsync<string>("translateViaBrowserTranslator", targetLang, serializeStringMap items).AsTask() |> Async.AwaitTask
+                    let parsed = parseStringMap json
+                    match parsed.IsEmpty with
+                    | true -> return None
+                    | false ->
+                        let normalized =
+                            parsed |> Map.map (fun k v ->
+                                let orig = items |> Map.tryFind k |> Option.defaultValue ""
+                                transliterateFallback orig v targetLang)
+                        return Some normalized
+                finally
+                    try modRef.DisposeAsync().AsTask() |> ignore with _ -> ()
+            with _ ->
+                return None
+        }
 
     /// Translates only the requested UI groups on demand (cached in memory, localStorage, and Worker KV).
     let loadGroupsAsync (js: IJSRuntime) (code: string) (groups: string list) : Async<Map<string, string>> =
         async {
             let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
-            if norm = "en" then
-                return Map.empty
-            else
+            match norm with
+            | "en" -> return Map.empty
+            | _ ->
                 let existingMap = cache |> Map.tryFind norm |> Option.defaultValue Map.empty
                 let existingGroups = loadedGroups |> Map.tryFind norm |> Option.defaultValue Set.empty
                 let missingGroups = groups |> List.distinct |> List.filter (fun g -> not (existingGroups.Contains g))
-                if missingGroups.IsEmpty then
-                    return existingMap
-                else
+                match missingGroups with
+                | [] -> return existingMap
+                | _ ->
                     try
-                        let groupJson, groupHash = jsonAndHashForGroups missingGroups
-                        if groupJson = "{}" then
-                            return existingMap
-                        else
-                            let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=17").AsTask() |> Async.AwaitTask
-                            let! json =
+                        let pairs, groupHash = entriesAndHashForGroups missingGroups
+                        match pairs with
+                        | [] -> return existingMap
+                        | _ ->
+                            let storageKey = $"hywe_i18n_{norm}_{groupHash}_v6"
+                            let! cachedJson =
                                 async {
-                                    try
-                                        return!
-                                            modRef.InvokeAsync<string>(
-                                                "translateMasterUiCatalog",
-                                                norm,
-                                                groupJson,
-                                                groupHash
-                                            ).AsTask() |> Async.AwaitTask
-                                    finally
-                                        try modRef.DisposeAsync().AsTask() |> ignore with _ -> ()
+                                    try return! js.InvokeAsync<string>("localStorage.getItem", storageKey).AsTask() |> Async.AwaitTask
+                                    with _ -> return ""
                                 }
-                            if String.IsNullOrWhiteSpace json then
-                                return existingMap
-                            else
-                                use doc = JsonDocument.Parse(json)
-                                let parsed =
-                                    doc.RootElement.EnumerateObject()
-                                    |> Seq.choose (fun prop ->
-                                        if prop.Value.ValueKind = JsonValueKind.String then
-                                            Some (prop.Name, prop.Value.GetString())
-                                        else None)
-                                    |> Map.ofSeq
-                                if parsed.IsEmpty then
-                                    return existingMap
-                                else
-                                    let latestMap = cache |> Map.tryFind norm |> Option.defaultValue Map.empty
-                                    let latestGroups = loadedGroups |> Map.tryFind norm |> Option.defaultValue Set.empty
-                                    let merged = parsed |> Map.fold (fun acc k v -> Map.add k v acc) latestMap
-                                    let nextLoaded = missingGroups |> List.fold (fun s g -> Set.add g s) latestGroups
-                                    cache <- cache |> Map.add norm merged
-                                    loadedGroups <- loadedGroups |> Map.add norm nextLoaded
-                                    if activeLang = norm then
-                                        activeStrings <- merged
-                                    return merged
+                            let cachedParsed = parseStringMap cachedJson
+                            let! parsed =
+                                async {
+                                    if hasEnoughTranslations pairs cachedParsed then
+                                        return cachedParsed
+                                    else
+                                        let itemsMap = pairs |> Map.ofList
+                                        let! workerRes = postWorkerAsync "en" norm groupHash itemsMap
+                                        match workerRes with
+                                        | Some w when hasEnoughTranslations pairs w ->
+                                            try js.InvokeVoidAsync("localStorage.setItem", storageKey, serializeStringMap w).AsTask() |> ignore with _ -> ()
+                                            return w
+                                        | _ ->
+                                            let! browserRes = tryBrowserTranslatorAsync js norm itemsMap
+                                            match browserRes with
+                                            | Some b when hasEnoughTranslations pairs b ->
+                                                try js.InvokeVoidAsync("localStorage.setItem", storageKey, serializeStringMap b).AsTask() |> ignore with _ -> ()
+                                                return b
+                                            | _ -> return Map.empty
+                                }
+                            match parsed.IsEmpty with
+                            | true -> return existingMap
+                            | false ->
+                                let latestMap = cache |> Map.tryFind norm |> Option.defaultValue Map.empty
+                                let latestGroups = loadedGroups |> Map.tryFind norm |> Option.defaultValue Set.empty
+                                let merged = parsed |> Map.fold (fun acc k v -> Map.add k v acc) latestMap
+                                let nextLoaded = missingGroups |> List.fold (fun s g -> Set.add g s) latestGroups
+                                cache <- cache |> Map.add norm merged
+                                loadedGroups <- loadedGroups |> Map.add norm nextLoaded
+                                if activeLang = norm then activeStrings <- merged
+                                return merged
                     with ex ->
                         try do! js.InvokeVoidAsync("console.error", $"i18n load error ({norm}): {ex.Message}").AsTask() |> Async.AwaitTask with _ -> ()
                         return existingMap
@@ -897,22 +1079,11 @@ module I18n =
     let loadLocaleAsync (js: IJSRuntime) (code: string) : Async<Map<string, string>> =
         loadGroupsAsync js code (groupPrefixes |> Map.keys |> Seq.toList)
 
-    let private serializeStringMap (items: Map<string, string>) =
-        let sb = System.Text.StringBuilder(512)
-        sb.Append('{') |> ignore
-        let mutable first = true
-        for KeyValue (k, v) in items do
-            if not first then sb.Append(',') |> ignore
-            first <- false
-            sb.Append('"').Append(escapeJson k).Append("\":\"").Append(escapeJson v).Append('"') |> ignore
-        sb.Append('}') |> ignore
-        sb.ToString()
-
     /// Validates a resolved language code in the browser (Intl.DisplayNames + Translator.availability).
     let validateLanguageAsync (js: IJSRuntime) (loc: LocaleInfo) : Async<Result<LocaleInfo, string>> =
         async {
             try
-                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=17").AsTask() |> Async.AwaitTask
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=19").AsTask() |> Async.AwaitTask
                 try
                     let! res = modRef.InvokeAsync<System.Text.Json.JsonElement>("validateLanguageCode", loc.Code).AsTask() |> Async.AwaitTask
                     if res.GetProperty("ok").GetBoolean() then
@@ -934,7 +1105,7 @@ module I18n =
     let getLanguagePromptsAsync (js: IJSRuntime) : Async<LocaleInfo list> =
         async {
             try
-                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=17").AsTask() |> Async.AwaitTask
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=19").AsTask() |> Async.AwaitTask
                 try
                     let! arr = modRef.InvokeAsync<System.Text.Json.JsonElement>("getAvailableLanguagePrompts").AsTask() |> Async.AwaitTask
                     return
@@ -955,7 +1126,7 @@ module I18n =
     let isTranslationSupportedAsync (js: IJSRuntime) : Async<bool> =
         async {
             try
-                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=17").AsTask() |> Async.AwaitTask
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=19").AsTask() |> Async.AwaitTask
                 try
                     return! modRef.InvokeAsync<bool>("isTranslationSupported").AsTask() |> Async.AwaitTask
                 finally
@@ -969,29 +1140,19 @@ module I18n =
         async {
             let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
             let srcNorm = if String.IsNullOrWhiteSpace sourceCode then (if norm = "en" then "auto" else "en") else sourceCode.ToLowerInvariant()
-            if items.IsEmpty then
-                return items
-            else
-                try
-                    let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=18").AsTask() |> Async.AwaitTask
-                    let! json =
-                        async {
-                            try
-                                return! modRef.InvokeAsync<string>("translateDynamicMap", norm, serializeStringMap items, srcNorm).AsTask() |> Async.AwaitTask
-                            finally
-                                try modRef.DisposeAsync().AsTask() |> ignore with _ -> ()
-                        }
-                    if String.IsNullOrWhiteSpace json then return items
-                    else
-                        use doc = JsonDocument.Parse(json)
-                        return
-                            doc.RootElement.EnumerateObject()
-                            |> Seq.choose (fun prop ->
-                                if prop.Value.ValueKind = JsonValueKind.String then Some (prop.Name, prop.Value.GetString())
-                                else None)
-                            |> Map.ofSeq
-                with _ ->
-                    return items
+            match items.IsEmpty with
+            | true -> return items
+            | false ->
+                let! workerRes = postWorkerAsync srcNorm norm "" items
+                match workerRes with
+                | Some w when not w.IsEmpty -> return w
+                | _ when norm = "en" -> return items
+                | _ ->
+                    let! browserRes = tryBrowserTranslatorAsync js norm items
+                    match browserRes with
+                    | Some b when not b.IsEmpty -> return b
+                    | _ ->
+                        return items |> Map.map (fun _ v -> transliterateFallback v v norm)
         }
 
     let translateDynamicMapAsync (js: IJSRuntime) (code: string) (items: Map<string, string>) : Async<Map<string, string>> =
