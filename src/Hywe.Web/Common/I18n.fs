@@ -921,9 +921,28 @@ module I18n =
         pairs, fnv1aHash pairs
 
     let private serializeStringMap (items: Map<string, string>) : string =
-        let dict = System.Collections.Generic.Dictionary<string, string>(items.Count)
-        items |> Map.iter (fun k v -> dict.[k] <- v)
-        JsonSerializer.Serialize(dict)
+        use ms = new System.IO.MemoryStream()
+        use w = new Utf8JsonWriter(ms)
+        w.WriteStartObject()
+        items |> Map.iter (fun k v -> w.WriteString(k, v))
+        w.WriteEndObject()
+        w.Flush()
+        Encoding.UTF8.GetString(ms.ToArray())
+
+    let private serializeWorkerPayload (sourceLang: string) (targetLang: string) (masterHash: string) (items: Map<string, string>) : string =
+        use ms = new System.IO.MemoryStream()
+        use w = new Utf8JsonWriter(ms)
+        w.WriteStartObject()
+        w.WriteString("sourceLang", sourceLang)
+        w.WriteString("targetLang", targetLang)
+        if not (String.IsNullOrWhiteSpace masterHash) then
+            w.WriteString("masterHash", masterHash)
+        w.WriteStartObject("items")
+        items |> Map.iter (fun k v -> w.WriteString(k, v))
+        w.WriteEndObject()
+        w.WriteEndObject()
+        w.Flush()
+        Encoding.UTF8.GetString(ms.ToArray())
 
     let private parseStringMap (json: string) : Map<string, string> =
         match String.IsNullOrWhiteSpace json with
@@ -958,12 +977,7 @@ module I18n =
     let private postWorkerAsync (sourceLang: string) (targetLang: string) (masterHash: string) (items: Map<string, string>) : Async<Map<string, string> option> =
         async {
             try
-                let dict = System.Collections.Generic.Dictionary<string, string>(items.Count)
-                items |> Map.iter (fun k v -> dict.[k] <- v)
-                let bodyJson =
-                    match String.IsNullOrWhiteSpace masterHash with
-                    | true -> JsonSerializer.Serialize({| sourceLang = sourceLang; targetLang = targetLang; items = dict |})
-                    | false -> JsonSerializer.Serialize({| sourceLang = sourceLang; targetLang = targetLang; masterHash = masterHash; items = dict |})
+                let bodyJson = serializeWorkerPayload sourceLang targetLang masterHash items
                 use content = new StringContent(bodyJson, Encoding.UTF8, "application/json")
                 let! resp = httpClient.PostAsync(workerUrl, content) |> Async.AwaitTask
                 match resp.IsSuccessStatusCode with
