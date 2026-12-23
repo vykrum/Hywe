@@ -200,7 +200,7 @@ let viewAdjacencyTable (sqnName: string) (names: string[]) (colors: string[]) (m
                                 attr.``style`` "height: 32px;"
                                 td { 
                                     attr.``style`` $"border: 1px solid #eee; padding: 4px 8px; background: {colors.[i]}; color: #333; text-align: left; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
-                                    text names.[i] 
+                                    text (I18n.tLabel names.[i]) 
                                 }
                                 for j in 0 .. row.Length - 1 do
                                     renderAdjacencyCell row.[j] colors.[j]
@@ -261,7 +261,7 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
     let syntaxValStr = sprintf "%s %.2f" (I18n.t I18n.K.Analyze.IntShort) syntax.MeanIntegration
     let syntaxSubtext =
         match syntax.BottleneckRoom with
-        | Some b -> I18n.fmt I18n.K.Analyze.SyntaxHubFmt [| syntax.MaxStepDepth; b; syntax.MaxBetweenness |]
+        | Some b -> I18n.fmt I18n.K.Analyze.SyntaxHubFmt [| syntax.MaxStepDepth; I18n.tLabel b; syntax.MaxBetweenness |]
         | None -> I18n.fmt I18n.K.Analyze.SyntaxMeanFmt [| syntax.MaxStepDepth; syntax.MeanStepDepth |]
     let syntaxBg, syntaxClr =
         if syntax.MaxBetweenness >= 0.40 then "#fff7ed", "#c2410c"
