@@ -862,7 +862,7 @@ module I18n =
     let translateHyweDefinitionAsync (js: IJSRuntime) (code: string) (def: string) (title: string) : Async<string * string> =
         async {
             let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
-            if String.IsNullOrWhiteSpace def || (norm = "en" && not (containsNonAscii def) && not (containsNonAscii title)) then
+            if String.IsNullOrWhiteSpace def && String.IsNullOrWhiteSpace title then
                 return def, title
             else
                 let tupleRx = System.Text.RegularExpressions.Regex(@"\(([0-9]+(?:\.[0-9]+)*)/(\d+)/([^/()]+)((?:/[^/()]+)?)\)")

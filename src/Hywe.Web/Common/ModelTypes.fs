@@ -493,7 +493,7 @@ type Message =
     | TranslateGalleryPage
     | GalleryPageTranslated of Map<string, string>
     | TranslateActiveTree
-    | ActiveTreeTranslated of string
+    | ActiveTreeTranslated of string * string
     | SetDescribePrompt of string
     | SetDescribeDownloadProgress of int option
     | StartDescribeVoiceCapture
