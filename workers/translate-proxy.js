@@ -102,7 +102,8 @@ async function translateBatchViaGemini(apiKey, entries, sourceLang, targetLang, 
                 contents: [{ role: "user", parts: [{ text: JSON.stringify(maskedItems) }] }],
                 generationConfig: {
                     temperature: 0.1,
-                    responseMimeType: "application/json"
+                    responseMimeType: "application/json",
+                    ...(model.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {})
                 }
             })
         });
