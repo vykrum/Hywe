@@ -506,6 +506,8 @@ type Message =
     | TranslateActiveTreeFrom of sourceLang: string
     | ActiveTreeTranslated of targetLang: string * Map<string, string> * string * string
     | NodeLabelLocalized of enName: string * locName: string
+    | NodeNameCommittedToEn of nodeId: System.Guid * enName: string * locName: string
+    | LocalizeNodeLabel of enName: string
     | SetDescribePrompt of string
     | SetDescribeDownloadProgress of int option
     | StartDescribeVoiceCapture

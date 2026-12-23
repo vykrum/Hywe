@@ -631,8 +631,9 @@ let private countWords (s: string) =
 let viewReport (model: Model) dispatch =
     let opts = model.ReportOptions
     let updateOpts f = dispatch (UpdateReportOptions f)
-    let expWords = countWords opts.ProjectTitle
-    let hasTitle = expWords >= 3 && opts.ProjectTitle.Trim().Length >= 8
+    let enTitle = model.EnBaselineTitle |> Option.defaultValue opts.ProjectTitle
+    let expWords = countWords enTitle
+    let hasTitle = expWords >= 3 && enTitle.Trim().Length >= 8
     let hasAuthor = not (String.IsNullOrWhiteSpace opts.Author)
     let canGenerate = hasTitle && hasAuthor
     let markers = getOrderedMarkers model.Tree
@@ -795,9 +796,7 @@ let viewReport (model: Model) dispatch =
         if not canGenerate then
             let missing = [
                 if not hasAuthor then I18n.t I18n.K.Report.MissingAuthor
-                if expWords = 0 then I18n.t I18n.K.Report.MissingName3
-                elif expWords < 3 then I18n.fmt I18n.K.Report.MissingNameCountFmt [| expWords |]
-                elif opts.ProjectTitle.Trim().Length < 8 then I18n.t I18n.K.Report.MissingNameChars
+                if not hasTitle then I18n.t I18n.K.Report.MissingName3
             ]
             div {
                 attr.``class`` "report-warning"
