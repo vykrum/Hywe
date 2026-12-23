@@ -125,6 +125,7 @@ let initModel =
         IsCoordsVisible = false
         Language = "en"
         IsIndianLocale = false
+        ShowLangDropdown = false
         ShowAllLanguages = false
         CustomLocales = []
         ShowLangModal = false
@@ -696,13 +697,21 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
     | DownloadLayoutSvg | DownloadLayoutPng | DownloadMapImage | DownloadTerrainGrid | GenerateReport as msg ->
         handlePageHelperUpdate js msg model
 
+    | ToggleLangDropdown ->
+        let nextOpen = not model.ShowLangDropdown
+        let cmd = if nextOpen then Cmd.ofMsg CheckLangSupport else Cmd.none
+        { model with ShowLangDropdown = nextOpen }, cmd
+
+    | CloseLangDropdown ->
+        { model with ShowLangDropdown = false }, Cmd.none
+
     | ShowAllLanguages ->
         { model with ShowAllLanguages = true }, Cmd.none
 
     | OpenLangModal ->
         let cmd = Cmd.OfAsync.perform (fun () -> I18n.getLanguagePromptsAsync js) () LangPromptsLoaded
         let grpCmd = ensureGroupsCmd model.Language [ "confirm" ]
-        { model with ShowLangModal = true; CustomLangInput = ""; CustomLangError = None }, Cmd.batch [ cmd; grpCmd ]
+        { model with ShowLangDropdown = false; ShowLangModal = true; CustomLangInput = ""; CustomLangError = None }, Cmd.batch [ cmd; grpCmd ]
 
     | CheckLangSupport ->
         let cmd = Cmd.OfAsync.perform (fun () -> I18n.isTranslationSupportedAsync js) () LangSupportChecked
@@ -769,7 +778,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                     if model.Language <> "en" && (not (String.IsNullOrWhiteSpace model.SrcOfTrth) || not (String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription) || not (String.IsNullOrWhiteSpace model.ReportOptions.ProjectTitle)) then
                         Cmd.ofMsg TranslateActiveTree
                     else Cmd.none
-                { model with Language = "en"; IsTranslatingUi = false; Translations = Map.empty; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; jsSync; backToEnCmd ]
+                { model with Language = "en"; ShowLangDropdown = false; IsTranslatingUi = false; Translations = Map.empty; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; jsSync; backToEnCmd ]
             else
                 let cachedMap = I18n.getCached norm
                 I18n.setActive norm cachedMap
@@ -794,7 +803,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                 let tutCmd = TutorialState.translateActiveStepCmd js { model with Language = norm }
                 let priorityCmd =
                     Cmd.OfAsync.perform (fun () -> I18n.loadGroupsAsync js norm initialGroups) () (fun map -> PriorityLanguageLoaded (norm, map))
-                { model with Language = norm; IsTranslatingUi = true; Translations = cachedMap; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; priorityCmd; treeCmd; tutCmd ]
+                { model with Language = norm; ShowLangDropdown = false; IsTranslatingUi = true; Translations = cachedMap; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; priorityCmd; treeCmd; tutCmd ]
 
     | PriorityLanguageLoaded (lang, map) ->
         if model.Language <> lang then

@@ -847,7 +847,7 @@ let viewLangUnsupportedModal (model: Model) (dispatch: Message -> unit) =
                 attr.style "position: relative; background: #fff; width: 92%; max-width: 380px; border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 30px rgba(0,0,0,0.25);"
                 div {
                     attr.style "display: flex; justify-content: space-between; align-items: center;"
-                    span { attr.style "font-weight: 600; font-size: 0.95rem; color: #1e293b;"; text "Multi-language Unavailable" }
+                    span { attr.style "font-weight: 600; font-size: 0.95rem; color: #1e293b;"; text "Translation Unavailable" }
                     button {
                         attr.``class`` "hywe-btn"
                         attr.style "padding: 2px 6px; font-size: 0.95rem;"
@@ -857,11 +857,11 @@ let viewLangUnsupportedModal (model: Model) (dispatch: Message -> unit) =
                 }
                 p {
                     attr.style "margin: 0; font-size: 0.8rem; color: #475569; line-height: 1.45;"
-                    text "Your current browser does not support the built-in on-device Translator API required for live UI and tree translation."
+                    text "Live translation could not be loaded right now (you may be offline, or the translation service is temporarily busy)."
                 }
                 p {
                     attr.style "margin: 0; font-size: 0.78rem; color: #64748b; line-height: 1.45;"
-                    text "To use HYWE in other languages without English fallback, please open HYWE in desktop Google Chrome or Microsoft Edge (version 138+)."
+                    text "HYWE will continue in English. You can try switching languages again shortly."
                 }
                 div {
                     attr.style "display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;"

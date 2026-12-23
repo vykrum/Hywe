@@ -360,6 +360,7 @@ type Model =
         IsCoordsVisible: bool
         Language: string
         IsIndianLocale: bool
+        ShowLangDropdown: bool
         ShowAllLanguages: bool
         CustomLocales: Hywe.Web.LocaleInfo list
         ShowLangModal: bool
@@ -480,6 +481,8 @@ type Message =
     | SetEditorMode of EditorMode
     | SetLanguage of string
     | InitStartupLanguage of string
+    | ToggleLangDropdown
+    | CloseLangDropdown
     | ShowAllLanguages
     | OpenLangModal
     | CloseLangModal
