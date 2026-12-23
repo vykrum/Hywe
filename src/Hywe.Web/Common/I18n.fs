@@ -25,23 +25,36 @@ module I18n =
         { Code = "es"; ShortLabel = "ES"; NativeName = "Español";    SpeechLang = "es-ES"; IsRtl = false }
         { Code = "fr"; ShortLabel = "FR"; NativeName = "Français";   SpeechLang = "fr-FR"; IsRtl = false }
         { Code = "de"; ShortLabel = "DE"; NativeName = "Deutsch";    SpeechLang = "de-DE"; IsRtl = false }
-        { Code = "hi"; ShortLabel = "HI"; NativeName = "हिन्दी";      SpeechLang = "hi-IN"; IsRtl = false }
-        { Code = "kn"; ShortLabel = "KN"; NativeName = "ಕನ್ನಡ";      SpeechLang = "kn-IN"; IsRtl = false }
-        { Code = "ta"; ShortLabel = "TA"; NativeName = "தமிழ்";      SpeechLang = "ta-IN"; IsRtl = false }
-        { Code = "te"; ShortLabel = "TE"; NativeName = "తెలుగు";     SpeechLang = "te-IN"; IsRtl = false }
-        { Code = "ml"; ShortLabel = "ML"; NativeName = "മലയാളം";    SpeechLang = "ml-IN"; IsRtl = false }
-    ]
-
-    let extraLocales : LocaleInfo list = [
         { Code = "pt"; ShortLabel = "PT"; NativeName = "Português";  SpeechLang = "pt-PT"; IsRtl = false }
-        { Code = "it"; ShortLabel = "IT"; NativeName = "Italiano";   SpeechLang = "it-IT"; IsRtl = false }
         { Code = "zh"; ShortLabel = "ZH"; NativeName = "中文";        SpeechLang = "zh-CN"; IsRtl = false }
         { Code = "ja"; ShortLabel = "JA"; NativeName = "日本語";      SpeechLang = "ja-JP"; IsRtl = false }
-        { Code = "ko"; ShortLabel = "KO"; NativeName = "한국어";      SpeechLang = "ko-KR"; IsRtl = false }
         { Code = "ar"; ShortLabel = "AR"; NativeName = "العربية";    SpeechLang = "ar-SA"; IsRtl = true }
     ]
 
-    let supportedLocales : LocaleInfo list = primaryLocales @ extraLocales
+    let indicLocales : LocaleInfo list = [
+        { Code = "hi"; ShortLabel = "HI"; NativeName = "हिन्दी";      SpeechLang = "hi-IN"; IsRtl = false }
+        { Code = "bn"; ShortLabel = "BN"; NativeName = "বাংলা";      SpeechLang = "bn-IN"; IsRtl = false }
+        { Code = "mr"; ShortLabel = "MR"; NativeName = "मराठी";      SpeechLang = "mr-IN"; IsRtl = false }
+        { Code = "te"; ShortLabel = "TE"; NativeName = "తెలుగు";     SpeechLang = "te-IN"; IsRtl = false }
+        { Code = "ta"; ShortLabel = "TA"; NativeName = "தமிழ்";      SpeechLang = "ta-IN"; IsRtl = false }
+        { Code = "gu"; ShortLabel = "GU"; NativeName = "ગુજરાતી";    SpeechLang = "gu-IN"; IsRtl = false }
+        { Code = "kn"; ShortLabel = "KN"; NativeName = "ಕನ್ನಡ";      SpeechLang = "kn-IN"; IsRtl = false }
+        { Code = "ml"; ShortLabel = "ML"; NativeName = "മലയാളം";    SpeechLang = "ml-IN"; IsRtl = false }
+        { Code = "pa"; ShortLabel = "PA"; NativeName = "ਪੰਜਾਬੀ";     SpeechLang = "pa-IN"; IsRtl = false }
+        { Code = "ur"; ShortLabel = "UR"; NativeName = "اردو";       SpeechLang = "ur-PK"; IsRtl = true }
+    ]
+
+    let extraLocales : LocaleInfo list = [
+        { Code = "it"; ShortLabel = "IT"; NativeName = "Italiano";   SpeechLang = "it-IT"; IsRtl = false }
+        { Code = "ko"; ShortLabel = "KO"; NativeName = "한국어";      SpeechLang = "ko-KR"; IsRtl = false }
+    ]
+
+    let supportedLocales : LocaleInfo list = primaryLocales @ indicLocales @ extraLocales
+
+    let dropdownLocales (isIndian: bool) (customLocales: LocaleInfo list) : LocaleInfo list =
+        let baseList = if isIndian then primaryLocales @ indicLocales else primaryLocales
+        let extras = customLocales |> List.filter (fun c -> not (baseList |> List.exists (fun b -> b.Code = c.Code)))
+        baseList @ extras
 
     /// Typed key constants grouped by UI area.
     module K =
@@ -586,15 +599,21 @@ module I18n =
     let mutable private activeLang = "en"
     let mutable private activeStrings : Map<string, string> = Map.empty
     let mutable private cache : Map<string, Map<string, string>> = Map.empty
+    let mutable private loadedGroups : Map<string, Set<string>> = Map.empty
 
     let currentLang () = activeLang
+
+    let getCached (code: string) : Map<string, string> =
+        let norm = if String.IsNullOrWhiteSpace code then "en" else code.Trim().ToLowerInvariant()
+        cache |> Map.tryFind norm |> Option.defaultValue Map.empty
 
     let getLocaleInfo (code: string) =
         supportedLocales
         |> List.tryFind (fun l -> String.Equals(l.Code, code, StringComparison.OrdinalIgnoreCase))
         |> Option.defaultWith (fun () ->
             let norm = if String.IsNullOrWhiteSpace code then "en" else code.Trim().ToLowerInvariant()
-            { Code = norm; ShortLabel = norm.ToUpperInvariant(); NativeName = norm; SpeechLang = norm; IsRtl = false })
+            let baseCode = norm.Split([| '-'; '_' |]).[0]
+            { Code = norm; ShortLabel = norm.ToUpperInvariant(); NativeName = norm; SpeechLang = norm; IsRtl = (baseCode = "ar" || baseCode = "ur" || baseCode = "he" || baseCode = "fa") })
 
     let private languageAliases : Map<string, LocaleInfo> = Map [
         "marathi",    { Code = "mr"; ShortLabel = "MR"; NativeName = "मराठी";     SpeechLang = "mr-IN"; IsRtl = false }
@@ -689,6 +708,10 @@ module I18n =
             | "te" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0C00 && int c <= 0x0C7F)))
             | "kn" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0C80 && int c <= 0x0CFF)))
             | "ml" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0D00 && int c <= 0x0D7F)))
+            | "ar" | "ur" | "fa" ->
+                containsAsciiLetter s || (s |> Seq.exists (fun c ->
+                    let cp = int c
+                    cp > 127 && not ((cp >= 0x0600 && cp <= 0x06FF) || (cp >= 0x0750 && cp <= 0x077F) || (cp >= 0x08A0 && cp <= 0x08FF) || (cp >= 0xFB50 && cp <= 0xFDFF) || (cp >= 0xFE70 && cp <= 0xFEFF))))
             | _ -> containsAsciiLetter s || containsNonAscii s
 
     let private escapeJson (s: string) =
@@ -703,64 +726,157 @@ module I18n =
             | _ -> sb.Append(c) |> ignore
         sb.ToString()
 
-    let private masterJsonAndHash () =
-        let sb = System.Text.StringBuilder(8192)
+    let private priorityKeys = set [
+        K.Meta.WeaveName
+        K.Meta.WovenBy
+        K.Drawer.WaggleExchange
+        K.Levels.Label
+    ]
+
+    let private galleryCommonKeys = set [
+        K.Common.Featured
+        K.Common.LoadArrow
+        K.Common.GalleryLoading
+        K.Common.GallerySyncing
+        K.Common.GalleryNoMatch
+    ]
+
+    let private chromeCommonKeys = set [
+        K.Common.Boundary
+        K.Common.Hierarchy
+        K.Common.Install
+        K.Common.Dismiss
+    ]
+
+    let private analyzeCommonKeys = set [
+        K.Common.None
+        K.Common.Close
+    ]
+
+    let private groupPrefixes : Map<string, string list> = Map [
+        "priority",  []
+        "chrome",    [ "meta."; "footer."; "tab."; "hyweave." ]
+        "waggle",    [ "drawer." ]
+        "describe",  [ "describe." ]
+        "nodeProps", [ "node."; "prop."; "action." ]
+        "confirm",   [ "confirm." ]
+        "boundary",  [ "boundary." ]
+        "analyze",   [ "analyze." ]
+        "threeD",    [ "threeD." ]
+        "batch",     [ "batch." ]
+        "report",    [ "report." ]
+        "teach",     [ "teach." ]
+        "tutorial",  [ "tutorial." ]
+        "gallery",   [ "gallery." ]
+    ]
+
+    let private keyInGroup (group: string) (k: string) : bool =
+        match group with
+        | "priority" -> priorityKeys.Contains k
+        | "chrome" ->
+            not (priorityKeys.Contains k) &&
+            (chromeCommonKeys.Contains k || (groupPrefixes |> Map.find "chrome" |> List.exists k.StartsWith))
+        | "waggle" -> k.StartsWith "drawer." && k <> "drawer.waggleExchange"
+        | "describe" -> k.StartsWith "describe." || k = K.Common.GeneratingSyntax
+        | "confirm" -> k.StartsWith "confirm." || k = K.Common.Cancel
+        | "analyze" -> k.StartsWith "analyze." || analyzeCommonKeys.Contains k
+        | "threeD" -> k.StartsWith "threeD." || k = K.Common.BaseUnavailable
+        | "report" -> k.StartsWith "report." || k = K.Common.All
+        | "gallery" -> k.StartsWith "gallery." || galleryCommonKeys.Contains k
+        | _ ->
+            groupPrefixes
+            |> Map.tryFind group
+            |> Option.defaultValue []
+            |> List.exists k.StartsWith
+
+    let allGroupNames : string list =
+        groupPrefixes |> Map.keys |> Seq.toList
+
+    let areGroupsLoaded (code: string) (groups: string list) : bool =
+        let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
+        if norm = "en" then true
+        else
+            let loaded = loadedGroups |> Map.tryFind norm |> Option.defaultValue Set.empty
+            groups |> List.forall loaded.Contains
+
+    let private jsonAndHashForGroups (groups: string list) =
+        let sb = System.Text.StringBuilder(4096)
         sb.Append('{') |> ignore
         let mutable first = true
         let mutable h = 2166136261u
         for KeyValue (k, v) in masterStrings do
-            if not first then sb.Append(',') |> ignore
-            first <- false
-            sb.Append('"').Append(escapeJson k).Append("\":\"").Append(escapeJson v).Append('"') |> ignore
-            for c in k do h <- (h ^^^ uint32 c) * 16777619u
-            for c in v do h <- (h ^^^ uint32 c) * 16777619u
+            if groups |> List.exists (fun g -> keyInGroup g k) then
+                if not first then sb.Append(',') |> ignore
+                first <- false
+                sb.Append('"').Append(escapeJson k).Append("\":\"").Append(escapeJson v).Append('"') |> ignore
+                for c in k do h <- (h ^^^ uint32 c) * 16777619u
+                for c in v do h <- (h ^^^ uint32 c) * 16777619u
         sb.Append('}') |> ignore
         sb.ToString(), sprintf "%08x" h
 
-    /// Translates the English Master catalog on demand via browser built-in Translator/LanguageModel (cached in localStorage).
-    let loadLocaleAsync (js: IJSRuntime) (code: string) : Async<Map<string, string>> =
+    /// Translates only the requested UI groups on demand (cached in memory, localStorage, and Worker KV).
+    let loadGroupsAsync (js: IJSRuntime) (code: string) (groups: string list) : Async<Map<string, string>> =
         async {
             let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
             if norm = "en" then
                 return Map.empty
             else
-                match cache |> Map.tryFind norm with
-                | Some cached -> return cached
-                | None ->
+                let existingMap = cache |> Map.tryFind norm |> Option.defaultValue Map.empty
+                let existingGroups = loadedGroups |> Map.tryFind norm |> Option.defaultValue Set.empty
+                let missingGroups = groups |> List.distinct |> List.filter (fun g -> not (existingGroups.Contains g))
+                if missingGroups.IsEmpty then
+                    return existingMap
+                else
                     try
-                        let masterJson, masterHash = masterJsonAndHash ()
-                        let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=16").AsTask() |> Async.AwaitTask
-                        let! json =
-                            async {
-                                try
-                                    return!
-                                        modRef.InvokeAsync<string>(
-                                            "translateMasterUiCatalog",
-                                            norm,
-                                            masterJson,
-                                            masterHash
-                                        ).AsTask() |> Async.AwaitTask
-                                finally
-                                    try modRef.DisposeAsync().AsTask() |> ignore with _ -> ()
-                            }
-                        if String.IsNullOrWhiteSpace json then
-                            return Map.empty
+                        let groupJson, groupHash = jsonAndHashForGroups missingGroups
+                        if groupJson = "{}" then
+                            return existingMap
                         else
-                            use doc = JsonDocument.Parse(json)
-                            let parsed =
-                                doc.RootElement.EnumerateObject()
-                                |> Seq.choose (fun prop ->
-                                    if prop.Value.ValueKind = JsonValueKind.String then
-                                        Some (prop.Name, prop.Value.GetString())
-                                    else None)
-                                |> Map.ofSeq
-                            if not parsed.IsEmpty then
-                                cache <- cache |> Map.add norm parsed
-                            return parsed
+                            let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=17").AsTask() |> Async.AwaitTask
+                            let! json =
+                                async {
+                                    try
+                                        return!
+                                            modRef.InvokeAsync<string>(
+                                                "translateMasterUiCatalog",
+                                                norm,
+                                                groupJson,
+                                                groupHash
+                                            ).AsTask() |> Async.AwaitTask
+                                    finally
+                                        try modRef.DisposeAsync().AsTask() |> ignore with _ -> ()
+                                }
+                            if String.IsNullOrWhiteSpace json then
+                                return existingMap
+                            else
+                                use doc = JsonDocument.Parse(json)
+                                let parsed =
+                                    doc.RootElement.EnumerateObject()
+                                    |> Seq.choose (fun prop ->
+                                        if prop.Value.ValueKind = JsonValueKind.String then
+                                            Some (prop.Name, prop.Value.GetString())
+                                        else None)
+                                    |> Map.ofSeq
+                                if parsed.IsEmpty then
+                                    return existingMap
+                                else
+                                    let latestMap = cache |> Map.tryFind norm |> Option.defaultValue Map.empty
+                                    let latestGroups = loadedGroups |> Map.tryFind norm |> Option.defaultValue Set.empty
+                                    let merged = parsed |> Map.fold (fun acc k v -> Map.add k v acc) latestMap
+                                    let nextLoaded = missingGroups |> List.fold (fun s g -> Set.add g s) latestGroups
+                                    cache <- cache |> Map.add norm merged
+                                    loadedGroups <- loadedGroups |> Map.add norm nextLoaded
+                                    if activeLang = norm then
+                                        activeStrings <- merged
+                                    return merged
                     with ex ->
                         try do! js.InvokeVoidAsync("console.error", $"i18n load error ({norm}): {ex.Message}").AsTask() |> Async.AwaitTask with _ -> ()
-                        return Map.empty
+                        return existingMap
         }
+
+    /// Translates the full English Master catalog on demand.
+    let loadLocaleAsync (js: IJSRuntime) (code: string) : Async<Map<string, string>> =
+        loadGroupsAsync js code (groupPrefixes |> Map.keys |> Seq.toList)
 
     let private serializeStringMap (items: Map<string, string>) =
         let sb = System.Text.StringBuilder(512)
@@ -777,7 +893,7 @@ module I18n =
     let validateLanguageAsync (js: IJSRuntime) (loc: LocaleInfo) : Async<Result<LocaleInfo, string>> =
         async {
             try
-                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=16").AsTask() |> Async.AwaitTask
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=17").AsTask() |> Async.AwaitTask
                 try
                     let! res = modRef.InvokeAsync<System.Text.Json.JsonElement>("validateLanguageCode", loc.Code).AsTask() |> Async.AwaitTask
                     if res.GetProperty("ok").GetBoolean() then
@@ -799,7 +915,7 @@ module I18n =
     let getLanguagePromptsAsync (js: IJSRuntime) : Async<LocaleInfo list> =
         async {
             try
-                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=16").AsTask() |> Async.AwaitTask
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=17").AsTask() |> Async.AwaitTask
                 try
                     let! arr = modRef.InvokeAsync<System.Text.Json.JsonElement>("getAvailableLanguagePrompts").AsTask() |> Async.AwaitTask
                     return
@@ -820,7 +936,7 @@ module I18n =
     let isTranslationSupportedAsync (js: IJSRuntime) : Async<bool> =
         async {
             try
-                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=16").AsTask() |> Async.AwaitTask
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=17").AsTask() |> Async.AwaitTask
                 try
                     return! modRef.InvokeAsync<bool>("isTranslationSupported").AsTask() |> Async.AwaitTask
                 finally
@@ -837,7 +953,7 @@ module I18n =
                 return items
             else
                 try
-                    let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=16").AsTask() |> Async.AwaitTask
+                    let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=17").AsTask() |> Async.AwaitTask
                     let! json =
                         async {
                             try

@@ -563,17 +563,18 @@ let viewTutorialBanner (level: TutorialLevel) (tutorialStep: int) (autoPlay: boo
                     on.click (fun _ -> dispatch DismissTutorial)
                     text (I18n.t I18n.K.Tutorial.Skip)
                 }
-                button {
-                    attr.``class`` (if autoPlay then "hywe-btn active" else "hywe-btn")
-                    attr.title (if autoPlay then "Pause auto advance" else "Auto advance steps")
-                    on.click (fun _ -> dispatch ToggleTutorialAutoPlay)
-                    if autoPlay then
-                        rawHtml iconPause
-                        text (I18n.t I18n.K.Tutorial.Pause)
-                    else
-                        rawHtml iconPlay
-                        text (I18n.t I18n.K.Tutorial.Auto)
-                }
+                if not (level = Basic && isFirst) then
+                    button {
+                        attr.``class`` (if autoPlay then "hywe-btn active" else "hywe-btn")
+                        attr.title (if autoPlay then "Pause auto advance" else "Auto advance steps")
+                        on.click (fun _ -> dispatch ToggleTutorialAutoPlay)
+                        if autoPlay then
+                            rawHtml iconPause
+                            text (I18n.t I18n.K.Tutorial.Pause)
+                        else
+                            rawHtml iconPlay
+                            text (I18n.t I18n.K.Tutorial.Auto)
+                    }
             }
             div {
                 attr.``class`` "tutorial-nav-arrows"

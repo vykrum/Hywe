@@ -6,53 +6,71 @@ open Hywe.Web
 
 /// The top navigation header with branding
 let siteHeader (model: Model) (dispatch: Message -> unit) =
-    header {
-        attr.``class`` "site-header"
-        div {
-            img {
-                attr.src "images/icon-32x32.png"
-                attr.width "30"
-                attr.height "30"
-                attr.alt "HYWE logo"
+    concat {
+        if model.ShowLangDropdown then
+            div {
+                attr.style "position: fixed; inset: 0; z-index: 9499; background: transparent;"
+                on.click (fun _ -> dispatch CloseLangDropdown)
             }
-        }
-        div { attr.``class`` "title"; text "H Y W E" }
-        div {
-            attr.``class`` "logo-acronym"
-            attr.style "margin-left: -25px;"
-            img {
-                attr.src "images/hyweLogoAcronym.png"
-                attr.width "200"
-                attr.height "45"
-                attr.alt "HYWE acronym"
-            }
-        }
-        div {
-            attr.style "position: absolute; right: 10px; top: 50%; transform: translateY(-50%); z-index: 1001; display: flex; align-items: center; gap: 5px;"
-            if model.IsTranslatingUi then
-                span {
-                    attr.style "font-size: 9px; color: #cbd5e1; white-space: nowrap;"
-                    text "…"
+        header {
+            attr.``class`` "site-header"
+            div {
+                img {
+                    attr.src "images/icon-32x32.png"
+                    attr.width "30"
+                    attr.height "30"
+                    attr.alt "HYWE logo"
                 }
-            select {
-                attr.``class`` "hywe-header-lang"
-                attr.style "font-size: 9.5px; font-weight: 400; padding: 0 3px; height: 20px; width: auto; min-width: 0; border-radius: 4px; cursor: pointer; flex-shrink: 0;"
-                attr.title (I18n.t I18n.K.Meta.LangTitle)
-                attr.value model.Language
-                on.pointerdown (fun _ -> dispatch CheckLangSupport)
-                on.change (fun e -> dispatch (SetLanguage (unbox<string> e.Value)))
-                for loc in I18n.primaryLocales @ model.CustomLocales do
-                    option {
-                        attr.value loc.Code
-                        attr.title loc.NativeName
-                        "selected" => (loc.Code = model.Language)
-                        text loc.ShortLabel
+            }
+            div { attr.``class`` "title"; text "H Y W E" }
+            div {
+                attr.``class`` "logo-acronym"
+                attr.style "margin-left: -25px;"
+                img {
+                    attr.src "images/hyweLogoAcronym.png"
+                    attr.width "200"
+                    attr.height "45"
+                    attr.alt "HYWE acronym"
+                }
+            }
+            div {
+                attr.style "position: absolute; right: 10px; top: 50%; transform: translateY(-50%); z-index: 1001; display: flex; align-items: center; gap: 5px;"
+                if model.IsTranslatingUi then
+                    span {
+                        attr.style "font-size: 9px; color: #cbd5e1; white-space: nowrap;"
+                        text "…"
                     }
-                option {
-                    attr.value "__other__"
-                    attr.title (I18n.t I18n.K.Meta.LoadMoreLangs)
-                    "selected" => false
-                    text "+"
+                div {
+                    attr.style "position: relative; display: flex; align-items: center;"
+                    button {
+                        attr.``type`` "button"
+                        attr.``class`` "hywe-header-lang"
+                        attr.title (I18n.t I18n.K.Meta.LangTitle)
+                        on.click (fun _ -> dispatch ToggleLangDropdown)
+                        span { text (I18n.getLocaleInfo model.Language).ShortLabel }
+                        rawHtml """<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 3px; opacity: 0.8;"><polyline points="3 4.5 6 7.5 9 4.5"></polyline></svg>"""
+                    }
+                    if model.ShowLangDropdown then
+                        div {
+                            attr.``class`` "hywe-header-lang-menu"
+                            for loc in I18n.dropdownLocales model.IsIndianLocale model.CustomLocales do
+                                button {
+                                    attr.``type`` "button"
+                                    attr.``class`` (if loc.Code = model.Language then "hywe-header-lang-item active" else "hywe-header-lang-item")
+                                    attr.title loc.NativeName
+                                    on.click (fun _ -> dispatch (SetLanguage loc.Code))
+                                    span { attr.style "font-weight: 500;"; text loc.ShortLabel }
+                                    span { attr.style "opacity: 0.75; font-size: 10px;"; text loc.NativeName }
+                                }
+                            button {
+                                attr.``type`` "button"
+                                attr.``class`` "hywe-header-lang-item hywe-header-lang-more"
+                                attr.title (I18n.t I18n.K.Meta.LoadMoreLangs)
+                                on.click (fun _ -> dispatch OpenLangModal)
+                                span { text "+" }
+                                span { attr.style "opacity: 0.75; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"; text (I18n.t I18n.K.Meta.LoadMoreLangs) }
+                            }
+                        }
                 }
             }
         }

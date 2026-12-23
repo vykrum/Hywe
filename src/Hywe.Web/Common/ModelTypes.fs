@@ -359,6 +359,8 @@ type Model =
         IsStandalone: bool
         IsCoordsVisible: bool
         Language: string
+        IsIndianLocale: bool
+        ShowLangDropdown: bool
         ShowAllLanguages: bool
         CustomLocales: Hywe.Web.LocaleInfo list
         ShowLangModal: bool
@@ -479,6 +481,8 @@ type Message =
     | SetEditorMode of EditorMode
     | SetLanguage of string
     | InitStartupLanguage of string
+    | ToggleLangDropdown
+    | CloseLangDropdown
     | ShowAllLanguages
     | OpenLangModal
     | CloseLangModal
@@ -489,7 +493,10 @@ type Message =
     | ApplyCustomLang
     | CustomLangValidated of Result<Hywe.Web.LocaleInfo, string>
     | LangPromptsLoaded of Hywe.Web.LocaleInfo list
+    | PriorityLanguageLoaded of lang: string * Map<string, string>
     | LanguageLoaded of lang: string * Map<string, string>
+    | LoadLocaleGroups of string list
+    | LocaleGroupsLoaded of lang: string * Map<string, string>
     | TranslateGalleryPage
     | GalleryPageTranslated of Map<string, string>
     | TranslateActiveTree
@@ -560,6 +567,7 @@ type Message =
     | InstallRequested
     | SetPrivacyAlert of bool
     | SetIsStandalone of bool
+    | SetIsIndianLocale of bool
     | ToggleCoords
     | ToggleGallery
     | ToggleAboutModal
