@@ -1,6 +1,6 @@
 // Optional deployed Cloudflare Worker URL (see /workers/translate-proxy.js).
 // Can also be overridden at runtime via window.__hyweTranslateWorkerUrl.
-const DEFAULT_TRANSLATE_WORKER_URL = "";
+const DEFAULT_TRANSLATE_WORKER_URL = "https://hywe-translate.testingwaters.workers.dev";
 
 function getWorkerUrl() {
     return (typeof window !== 'undefined' && window.__hyweTranslateWorkerUrl) || DEFAULT_TRANSLATE_WORKER_URL;
@@ -152,15 +152,18 @@ async function translateEntriesViaBrowserTranslator(targetLang, entries) {
     }
 }
 
-async function translateEntriesViaWorker(targetLang, entries) {
+async function translateEntriesViaWorker(targetLang, entries, sourceLang = "en", masterHash = "") {
     const workerUrl = getWorkerUrl();
     if (!workerUrl) return null;
     try {
         const items = Object.fromEntries(entries);
+        const bodyObj = masterHash
+            ? { sourceLang, targetLang, masterHash, items }
+            : { sourceLang, targetLang, items };
         const res = await fetch(workerUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ targetLang, items })
+            body: JSON.stringify(bodyObj)
         });
         if (!res.ok) {
             console.warn("Translate worker HTTP error:", res.status);
@@ -170,7 +173,7 @@ async function translateEntriesViaWorker(targetLang, entries) {
         if (data && data.ok && data.translations) {
             const out = {};
             for (const [k, v] of Object.entries(data.translations)) {
-                out[k] = transliterateFallback(items[k], v, targetLang);
+                out[k] = targetLang === "en" ? v : transliterateFallback(items[k], v, targetLang);
             }
             return out;
         }
@@ -179,6 +182,13 @@ async function translateEntriesViaWorker(targetLang, entries) {
         console.warn("Translate worker request failed:", e);
         return null;
     }
+}
+
+export async function translateMapViaWorker(sourceLang, targetLang, itemsObj) {
+    if (!itemsObj || typeof itemsObj !== 'object') return null;
+    const entries = Object.entries(itemsObj);
+    if (entries.length === 0) return {};
+    return await translateEntriesViaWorker(targetLang, entries, sourceLang || "en", "");
 }
 
 export function isTranslationSupported() {
@@ -195,7 +205,7 @@ export async function translateMasterUiCatalog(targetLang, masterJson, masterHas
             const parsed = JSON.parse(cached);
             if (parsed && Object.keys(parsed).length > 0) return cached;
         }
-    } catch (_) {}
+    } catch (_) { }
 
     let masterObj = {};
     try { masterObj = JSON.parse(masterJson); } catch (_) { return ""; }
@@ -209,20 +219,40 @@ export async function translateMasterUiCatalog(targetLang, masterJson, masterHas
                 if (k && k.startsWith(prefix) && k !== storageKey) localStorage.removeItem(k);
             }
             localStorage.setItem(storageKey, jsonText);
-        } catch (_) {}
+        } catch (_) { }
         return jsonText;
     };
 
-    // 1. Browser built-in Translator API
-    const browserOut = await translateEntriesViaBrowserTranslator(targetLang, entries);
-    if (browserOut && Object.keys(browserOut).length > 0) {
-        return saveCache(JSON.stringify(browserOut));
+    const hasWorker = Boolean(getWorkerUrl());
+    let tryBrowserFirst = true;
+    if (hasWorker && typeof Translator !== 'undefined' && typeof Translator.availability === 'function') {
+        try {
+            const avail = await Translator.availability({ sourceLanguage: 'en', targetLanguage: targetLang });
+            // If browser model isn't already downloaded ('available'), prefer instant edge-cached Worker
+            if (avail !== 'available') tryBrowserFirst = false;
+        } catch (_) {
+            tryBrowserFirst = false;
+        }
     }
 
-    // 2. Cloudflare Worker translation proxy (works in all browsers)
-    const workerOut = await translateEntriesViaWorker(targetLang, entries);
+    if (tryBrowserFirst) {
+        const browserOut = await translateEntriesViaBrowserTranslator(targetLang, entries);
+        if (browserOut && Object.keys(browserOut).length > 0) {
+            return saveCache(JSON.stringify(browserOut));
+        }
+    }
+
+    // 2. Cloudflare Worker translation proxy (edge-cached by masterHash, works in all browsers)
+    const workerOut = await translateEntriesViaWorker(targetLang, entries, "en", masterHash);
     if (workerOut && Object.keys(workerOut).length > 0) {
         return saveCache(JSON.stringify(workerOut));
+    }
+
+    if (!tryBrowserFirst) {
+        const browserOut = await translateEntriesViaBrowserTranslator(targetLang, entries);
+        if (browserOut && Object.keys(browserOut).length > 0) {
+            return saveCache(JSON.stringify(browserOut));
+        }
     }
 
     if (typeof console !== 'undefined') {
