@@ -85,7 +85,7 @@ function buildLlmSystemPrompt(sourceLang, targetLang) {
         `3. Use concise, natural architectural/CAD terminology in "${targetLang}" (e.g., Boundary = site boundary, Nest = nested sub-level, Elevate = raise level, Flow = spatial circulation).\n` +
         `4. Translate ONLY the literal meaning of each value. Never invent, expand, add commentary, or quote religious, literary, or unrelated text; keep each translation concise and proportional in length to the input.` +
         (targetLang !== "en"
-            ? `\n5. For key "drawer.waggleExchange", if "Waggle Exchange" does not translate naturally, translate "Data Exchange" instead.\n6. Never leave English/Latin words untranslated in non-Latin scripts (except __T...__ tokens).`
+            ? `\n5. For key "drawer.waggleExchange", if "Waggle Exchange" does not translate naturally, translate "Data Exchange" instead.\n6. Never leave English/Latin words untranslated in non-Latin scripts (except __T...__ tokens); transliterate personal/author names (including key "author") into the target script.`
             : "")
     );
 }
@@ -469,7 +469,7 @@ export default {
                 changedCount++;
             }
         }
-        const shouldCache = Boolean(cacheKey && changedCount >= Math.max(1, Math.floor(entries.length * 0.2)));
+        const shouldCache = Boolean(cacheKey && result.provider !== "workers-ai" && changedCount >= Math.max(1, Math.floor(entries.length * 0.2)));
 
         if (shouldCache) {
             if (memoryUiCache.size >= 40) {

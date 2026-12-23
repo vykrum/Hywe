@@ -282,9 +282,10 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
     }
 
 let viewSessionMetadataBar (model: Model) (dispatch: Message -> unit) =
+    let enTitle = model.EnBaselineTitle |> Option.defaultValue model.TeachMetadata.ExplorationDescription
     let expWords = 
-        if System.String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription then 0
-        else model.TeachMetadata.ExplorationDescription.Split([| ' '; '\t'; '\n'; '\r' |], System.StringSplitOptions.RemoveEmptyEntries).Length
+        if System.String.IsNullOrWhiteSpace enTitle then 0
+        else enTitle.Split([| ' '; '\t'; '\n'; '\r' |], System.StringSplitOptions.RemoveEmptyEntries).Length
 
     div {
         attr.``class`` "workspace-meta-bar"
@@ -294,7 +295,7 @@ let viewSessionMetadataBar (model: Model) (dispatch: Message -> unit) =
             input {
                 attr.``class`` "workspace-meta-title"
                 attr.placeholder (I18n.t I18n.K.Meta.WeaveName)
-                attr.title "Weave name (at least 3 words, required before committing to dataset or generating report)"
+                attr.title "Descriptive multi-word weave name (required before committing to dataset or generating report)"
                 attr.value model.TeachMetadata.ExplorationDescription
                 on.input (fun e -> dispatch (SetExplorationTitle (unbox<string> e.Value)))
                 on.blur (fun _ ->
@@ -304,7 +305,7 @@ let viewSessionMetadataBar (model: Model) (dispatch: Message -> unit) =
             if not (System.String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription) && expWords < 3 then
                 span {
                     attr.style "font-size: 0.68rem; color: #d97706; background: #fff8eb; border: 1px solid #fbd38d; border-radius: 10px; padding: 1px 7px; white-space: nowrap; font-weight: 600; user-select: none; flex-shrink: 0;"
-                    text (sprintf "min 3 words (%d/3)" expWords)
+                    text "descriptive multi-word name"
                 }
         }
 

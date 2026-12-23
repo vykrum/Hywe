@@ -587,7 +587,8 @@ let view model dispatch =
     let stageDescs = Map [ "Ideation", "Initial loose clustering and spatial relationship mapping."; "Zoning", "Structured grouping of distinct functional areas."; "Massing", "Defined volumetric proportions and 3D stacking logic." ]
     let scaleDescs = Map [ "Layout", "Single-level spatial arrangement or individual unit logic."; "Building", "Multi-level structure with vertical hierarchical dependencies."; "Masterplan", "Large-scale arrangement or multi-building planning." ]
     let typoDescs = Map [ "Residential", "Homes, apartments, or private living quarters."; "Commercial", "Workspaces, retail, or corporate environments."; "Institutional", "Healthcare, educational, or civic facilities." ]
-    let expWords = countWords model.TeachMetadata.ExplorationDescription
+    let enTitle = model.EnBaselineTitle |> Option.defaultValue model.TeachMetadata.ExplorationDescription
+    let expWords = countWords enTitle
     let repeatIter =
         match model.GalleryEntries with
         | Some entries when not (String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription) && not (String.IsNullOrWhiteSpace model.TeachMetadata.Author) ->
@@ -803,7 +804,7 @@ let view model dispatch =
                         |> List.length)
 
             let hasAuthor = not (String.IsNullOrWhiteSpace model.TeachMetadata.Author)
-            let hasExploration = expWords >= 3 && model.TeachMetadata.ExplorationDescription.Trim().Length >= 8
+            let hasExploration = expWords >= 3 && enTitle.Trim().Length >= 8
             let hasTypology = not (String.IsNullOrWhiteSpace model.TeachMetadata.Typology) && model.TeachMetadata.Typology <> "Other"
             let canCommit = hasAuthor && hasExploration && hasTypology && not hasUrlWarning
             let isBusy = model.IsSavingToHynteract
@@ -823,9 +824,7 @@ let view model dispatch =
             elif not canCommit then
                 let missing = [
                     if not hasAuthor then I18n.t I18n.K.Report.MissingAuthor
-                    if expWords = 0 then I18n.t I18n.K.Report.MissingName3
-                    elif expWords < 3 then I18n.fmt I18n.K.Report.MissingNameCountFmt [| expWords |]
-                    elif model.TeachMetadata.ExplorationDescription.Trim().Length < 8 then I18n.t I18n.K.Report.MissingNameChars
+                    if not hasExploration then I18n.t I18n.K.Report.MissingName3
                     if not hasTypology then I18n.t I18n.K.Teach.MissingTypology
                 ]
                 div {
