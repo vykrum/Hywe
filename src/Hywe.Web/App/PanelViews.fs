@@ -380,7 +380,9 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                     button {
                         attr.``class`` ("hywe-btn" + (match model.ViewLocked with true -> " active" | false -> ""))
                         attr.title (match model.ViewLocked with true -> "View Locked: Captured for cover" | false -> "Lock 3D view for report cover")
-                        attr.style "position: absolute; top: 10px; right: 10px; width: 34px; height: 34px; padding: 0; border-radius: 50%; z-index: 10; border: none; background: rgba(255,255,255,0.6); backdrop-filter: blur(4px);"
+                        attr.style (sprintf "position: absolute; top: 10px; right: 10px; width: 34px; height: 34px; padding: 0; border-radius: 50%%; z-index: 10; border: none; backdrop-filter: blur(4px); background: %s; color: %s;"
+                            (if model.ViewLocked then "rgba(51, 51, 51, 0.88)" else "rgba(255, 255, 255, 0.72)")
+                            (if model.ViewLocked then "#ffffff" else "#333333"))
                         on.pointerdown (fun _ -> dispatch ToggleViewLock)
                         match model.ViewLocked with
                         | true -> drawMenuIcon pathLock
