@@ -190,6 +190,20 @@ module I18n =
             let MissingName3 = "report.missingName3"
             let MissingNameCountFmt = "report.missingNameCountFmt"
             let MissingNameChars = "report.missingNameChars"
+            let NestFmt = "report.nestFmt"
+            let LevelFmt = "report.levelFmt"
+            let BatchOverview = "report.batchOverview"
+            let PageFmt = "report.pageFmt"
+            let WovenBy = "report.wovenBy"
+            let Date = "report.date"
+            let ReportTitleFmt = "report.reportTitleFmt"
+            let ReqShort = "report.reqShort"
+            let AchShort = "report.achShort"
+            let PropShort = "report.propShort"
+            let ElongShort = "report.elongShort"
+            let TiersLabel = "report.tiersLabel"
+            let SyntaxLabel = "report.syntaxLabel"
+            let RankScoreFmt = "report.rankScoreFmt"
         module Teach =
             let DescPlaceholder = "teach.descPlaceholder"
             let HynteractNote = "teach.hynteractNote"
@@ -275,6 +289,7 @@ module I18n =
             let MinAgoFmt = "gallery.minAgoFmt"
             let HourAgoFmt = "gallery.hourAgoFmt"
             let DayAgoFmt = "gallery.dayAgoFmt"
+            let SearchPlaceholder = "gallery.searchPlaceholder"
 
     /// Canonical English master catalog (single source of truth for keys & placeholders).
     let masterStrings : Map<string, string> = Map [
@@ -307,7 +322,7 @@ module I18n =
         K.Action.Delete, "DELETE"
         K.Action.Elevate, "ELEVATE"
         K.Action.Nest, "NEST"
-        K.Hyweave.Stop, " S T O P "
+        K.Hyweave.Stop, "Stop"
         K.Hyweave.Altered, "input altered"
         K.Hyweave.Regenerate, "to regenerate"
         K.Describe.Placeholder, "Describe your layout (vague or detailed)... e.g., 'Cozy 2-bedroom house with a central courtyard' or 'L0: Living 20 leading to Kitchen 12 and Entry 8'"
@@ -411,6 +426,20 @@ module I18n =
         K.Report.MissingName3, "Weave name (min 3 words)"
         K.Report.MissingNameCountFmt, "Weave name (min 3 words, currently {0})"
         K.Report.MissingNameChars, "Weave name (min 8 characters)"
+        K.Report.NestFmt, "Nest {0}"
+        K.Report.LevelFmt, "Level {0}"
+        K.Report.BatchOverview, "Batch Overview"
+        K.Report.PageFmt, "Page {0}"
+        K.Report.WovenBy, "Woven by"
+        K.Report.Date, "Date"
+        K.Report.ReportTitleFmt, "{0} Report"
+        K.Report.ReqShort, "Req"
+        K.Report.AchShort, "Ach"
+        K.Report.PropShort, "Prop."
+        K.Report.ElongShort, "Elong."
+        K.Report.TiersLabel, "Tiers:"
+        K.Report.SyntaxLabel, "Syntax:"
+        K.Report.RankScoreFmt, "Rank #{0} / {1} · Score {2:F1}"
         K.Teach.DescPlaceholder, "Describe your design nuances, circulation logic, or spatial atmosphere in your own words (or use voice capture to dictate)..."
         K.Teach.HynteractNote, "Note: Non-English submissions are translated to English (with original description and language preserved for review)."
         K.Teach.Title, "Teach HYWE"
@@ -504,6 +533,7 @@ module I18n =
         K.Gallery.MinAgoFmt, " • {0}m ago"
         K.Gallery.HourAgoFmt, " • {0}h ago"
         K.Gallery.DayAgoFmt, " • {0}d ago"
+        K.Gallery.SearchPlaceholder, "Search by exploration, author, typology, flow, featured..."
     ]
 
     let mutable private activeLang = "en"
@@ -597,6 +627,23 @@ module I18n =
     let containsAsciiLetter (s: string) =
         not (String.IsNullOrEmpty s) && s |> Seq.exists (fun c -> (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))
 
+    /// Checks whether a node label should be translated/normalized into the target language.
+    let needsLabelTranslation (targetLang: string) (s: string) =
+        if String.IsNullOrWhiteSpace s then false
+        else
+            let norm = if String.IsNullOrWhiteSpace targetLang then "en" else targetLang.Split('-').[0].ToLowerInvariant()
+            match norm with
+            | "en" -> containsNonAscii s
+            | "hi" | "mr" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0900 && int c <= 0x097F)))
+            | "bn" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0980 && int c <= 0x09FF)))
+            | "pa" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0A00 && int c <= 0x0A7F)))
+            | "gu" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0A80 && int c <= 0x0AFF)))
+            | "ta" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0B80 && int c <= 0x0BFF)))
+            | "te" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0C00 && int c <= 0x0C7F)))
+            | "kn" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0C80 && int c <= 0x0CFF)))
+            | "ml" -> containsAsciiLetter s || (s |> Seq.exists (fun c -> int c > 127 && not (int c >= 0x0D00 && int c <= 0x0D7F)))
+            | _ -> containsAsciiLetter s || containsNonAscii s
+
     let private escapeJson (s: string) =
         let sb = System.Text.StringBuilder(s.Length + 8)
         for c in s do
@@ -635,7 +682,7 @@ module I18n =
                 | None ->
                     try
                         let masterJson, masterHash = masterJsonAndHash ()
-                        let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=15").AsTask() |> Async.AwaitTask
+                        let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=16").AsTask() |> Async.AwaitTask
                         let! json =
                             async {
                                 try
@@ -683,7 +730,7 @@ module I18n =
     let validateLanguageAsync (js: IJSRuntime) (loc: LocaleInfo) : Async<Result<LocaleInfo, string>> =
         async {
             try
-                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=15").AsTask() |> Async.AwaitTask
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=16").AsTask() |> Async.AwaitTask
                 try
                     let! res = modRef.InvokeAsync<System.Text.Json.JsonElement>("validateLanguageCode", loc.Code).AsTask() |> Async.AwaitTask
                     if res.GetProperty("ok").GetBoolean() then
@@ -705,7 +752,7 @@ module I18n =
     let getLanguagePromptsAsync (js: IJSRuntime) : Async<LocaleInfo list> =
         async {
             try
-                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=15").AsTask() |> Async.AwaitTask
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=16").AsTask() |> Async.AwaitTask
                 try
                     let! arr = modRef.InvokeAsync<System.Text.Json.JsonElement>("getAvailableLanguagePrompts").AsTask() |> Async.AwaitTask
                     return
@@ -726,7 +773,7 @@ module I18n =
     let isTranslationSupportedAsync (js: IJSRuntime) : Async<bool> =
         async {
             try
-                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=15").AsTask() |> Async.AwaitTask
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=16").AsTask() |> Async.AwaitTask
                 try
                     return! modRef.InvokeAsync<bool>("isTranslationSupported").AsTask() |> Async.AwaitTask
                 finally
@@ -735,15 +782,15 @@ module I18n =
                 return false
         }
 
-    /// Translates dynamic runtime text via browser Translator or configured Cloudflare Worker (never Hynteract).
+    /// Translates dynamic runtime text via Cloudflare Worker or browser Translator (never Hynteract).
     let translateDynamicMapAsync (js: IJSRuntime) (code: string) (items: Map<string, string>) : Async<Map<string, string>> =
         async {
             let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
-            if norm = "en" || items.IsEmpty then
+            if items.IsEmpty then
                 return items
             else
                 try
-                    let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=15").AsTask() |> Async.AwaitTask
+                    let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=16").AsTask() |> Async.AwaitTask
                     let! json =
                         async {
                             try
@@ -768,7 +815,7 @@ module I18n =
     let translateHyweDefinitionAsync (js: IJSRuntime) (code: string) (def: string) (title: string) : Async<string * string> =
         async {
             let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
-            if norm = "en" || String.IsNullOrWhiteSpace def then
+            if String.IsNullOrWhiteSpace def || (norm = "en" && not (containsNonAscii def) && not (containsNonAscii title)) then
                 return def, title
             else
                 let tupleRx = System.Text.RegularExpressions.Regex(@"\(([0-9]+(?:\.[0-9]+)*)/(\d+)/([^/()]+)((?:/[^/()]+)?)\)")

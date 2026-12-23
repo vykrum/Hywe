@@ -50,13 +50,13 @@ let resolveLabel (idToLabel: Map<string, string>) (rfid: string) (currentName: s
 
 let getMarkerTitle (marker: string) =
     match marker.StartsWith("N") with
-    | true -> sprintf "Nest %s" (marker.Substring(1))
-    | false -> sprintf "Level %s" (marker.Substring(1))
+    | true -> I18n.fmt I18n.K.Report.NestFmt [| marker.Substring(1) |]
+    | false -> I18n.fmt I18n.K.Report.LevelFmt [| marker.Substring(1) |]
 
 let buildPageManifest (opts: ReportOptions) (markers: string list) : PageEntry list =
     let initialPages, initialPageNum = 
         match opts.IncludeCover with
-        | true -> [{ PageNumber = 1; SectionTitle = "Cover Page"; Depth = 0 }], 2
+        | true -> [{ PageNumber = 1; SectionTitle = I18n.t I18n.K.Report.CoverPage; Depth = 0 }], 2
         | false -> [], 1
 
     let foldMarker (pages, pageNum) marker =
@@ -80,13 +80,13 @@ let buildPageManifest (opts: ReportOptions) (markers: string list) : PageEntry l
             
             let p2, n2 = 
                 match section.FlowChart with
-                | true -> { PageNumber = n1; SectionTitle = "Flow Chart"; Depth = contentDepth } :: p1, n1 + 1
+                | true -> { PageNumber = n1; SectionTitle = I18n.t I18n.K.Report.FlowChart; Depth = contentDepth } :: p1, n1 + 1
                 | false -> p1, n1
                 
             let p3, n3 =
                 match section.BatchOverview with
                 | true ->
-                    let pOut = { PageNumber = n2; SectionTitle = "Batch Overview"; Depth = contentDepth } :: p2
+                    let pOut = { PageNumber = n2; SectionTitle = I18n.t I18n.K.Report.BatchOverview; Depth = contentDepth } :: p2
                     let numPages = int (System.Math.Ceiling(24.0 / 8.0))
                     let nOut = n2 + 1 + (match numPages > 1 with | true -> numPages - 1 | false -> 0)
                     pOut, nOut
@@ -202,7 +202,7 @@ let renderAreaTable (cxls: Cxl[]) (cxlAvl: int[]) (colorMap: Map<string, string>
         | l when l > 25 -> "7.5px"
         | l when l > 15 -> "8.5px"
         | _ -> "9.5px"
-    let header = sprintf "<table class=\"report-table\" style=\"font-size: %s;\">\n        <thead>\n            <tr><th>Label</th><th>Req</th><th>Ach</th><th>Open</th><th>Prop.</th></tr>\n        </thead>\n        <tbody>\n" fontSize
+    let header = sprintf "<table class=\"report-table\" style=\"font-size: %s;\">\n        <thead>\n            <tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>\n        </thead>\n        <tbody>\n" fontSize (I18n.t I18n.K.Analyze.Label) (I18n.t I18n.K.Report.ReqShort) (I18n.t I18n.K.Report.AchShort) (I18n.t I18n.K.Analyze.Open) (I18n.t I18n.K.Report.PropShort)
         
     let hxlAreaX = 4
     let rows = 
@@ -218,9 +218,9 @@ let renderAreaTable (cxls: Cxl[]) (cxlAvl: int[]) (colorMap: Map<string, string>
             let opnSz = avl * hxlAreaX
             let propLabel =
                 match Mexel.classifyProportion cxl with
-                | Mexel.Compact -> "Compact"
-                | Mexel.Proportionate -> "Prop."
-                | Mexel.Elongated -> "Elong."
+                | Mexel.Compact -> I18n.t I18n.K.Analyze.PropCompact
+                | Mexel.Proportionate -> I18n.t I18n.K.Report.PropShort
+                | Mexel.Elongated -> I18n.t I18n.K.Report.ElongShort
                 | Mexel.Unplaced -> "—"
             let rfid = prpVlu cxl.Rfid
             let rawName = resolveLabel idToLabelMap rfid (prpVlu cxl.Name)
@@ -237,19 +237,19 @@ let renderAreaTable (cxls: Cxl[]) (cxlAvl: int[]) (colorMap: Map<string, string>
 let renderKpiStrip (metrics: Mexel.LayoutMetrics) : string =
     let compStr =
         match metrics.CompactnessRating with
-        | Mexel.CompactForm -> "Compact"
-        | Mexel.BalancedForm -> "Balanced"
-        | Mexel.SprawledForm -> "Sprawled"
+        | Mexel.CompactForm -> I18n.t I18n.K.Analyze.CompCompact
+        | Mexel.BalancedForm -> I18n.t I18n.K.Analyze.CompBalanced
+        | Mexel.SprawledForm -> I18n.t I18n.K.Analyze.CompSprawled
     sprintf
         """<div style="display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 8px; color: #475569; background: #fafafa; border: 1px solid #eee; border-radius: 3px; padding: 4px 7px; margin-bottom: 6px;">
             <span><b>I_comp:</b> %s (%.2f)</span>
             <span><b>E_ext:</b> %.0f%%</span>
-            <span><b>Tiers:</b> %d</span>
+            <span><b>%s</b> %d</span>
             <span><b>ΔJ:</b> %.3f</span>
             <span><b>ΔA:</b> %+.0f</span>
-            <span><b>Syntax:</b> %.2f</span>
+            <span><b>%s</b> %.2f</span>
         </div>"""
-        compStr metrics.CompactnessIndex metrics.ExposedPct metrics.MaxTreeDepth metrics.JaccardDelta metrics.ConfigScore.AreaDelta metrics.SpaceSyntax.MeanIntegration
+        compStr metrics.CompactnessIndex metrics.ExposedPct (I18n.t I18n.K.Report.TiersLabel) metrics.MaxTreeDepth metrics.JaccardDelta metrics.ConfigScore.AreaDelta (I18n.t I18n.K.Report.SyntaxLabel) metrics.SpaceSyntax.MeanIntegration
 
 let renderAdjacencyMatrix (cxls: Cxl[]) (colorMap: Map<string, string>) (idToLabelMap: Map<string, string>) : string =
     let rfids = cxls |> Array.map (fun c -> prpVlu c.Rfid)
@@ -360,20 +360,20 @@ let tHeader : Printf.StringFormat<string -> string -> string> = """<div class="h
     </div>
 </div>"""
 
-let tFooter : Printf.StringFormat<string -> int -> string> = """<div class="footer">
+let tFooter : Printf.StringFormat<string -> string -> string> = """<div class="footer">
     <div style="font-size: 10px; color: #aaa;">%s</div>
-    <span>Page %d</span>
+    <span>%s</span>
 </div>"""
 
-let tCover : Printf.StringFormat<string -> string -> string -> string -> string -> string> = """<div class="page"><div class="cover-page" style="height:100%%;">
+let tCover : Printf.StringFormat<string -> string -> string -> string -> string -> string -> string -> string> = """<div class="page"><div class="cover-page" style="height:100%%;">
     <div class="cover-left" style="flex: 1; padding: 30mm; background: #f8f8f8; display: flex; flex-direction: column; justify-content: space-between; border-right: 1px solid #eee;">
         <div>
             <h1 class="cover-title">%s</h1>
         </div>
         <div class="cover-meta">
             <table>
-                <tr><td>Woven by</td><td>%s</td></tr>
-                <tr><td>Date</td><td>%s</td></tr>
+                <tr><td>%s</td><td>%s</td></tr>
+                <tr><td>%s</td><td>%s</td></tr>
             </table>
         </div>
     </div>
@@ -402,7 +402,7 @@ let tBatchCell : Printf.StringFormat<string -> string -> string> = """<div class
 
 let tBatchGrid2 : Printf.StringFormat<string -> string -> string> = """</div>%s</div>%s</div></div>"""
 
-let tVariation : Printf.StringFormat<string -> string -> string -> string -> string -> string -> string> = """<div class="page"><div class="page-inner">
+let tVariation : Printf.StringFormat<string -> string -> string -> string -> string -> string -> string -> string> = """<div class="page"><div class="page-inner">
     %s
     <div class="content-area">
         <div class="col-left" style="display: flex; flex-direction: column; min-width: 0;">
@@ -414,7 +414,7 @@ let tVariation : Printf.StringFormat<string -> string -> string -> string -> str
                 <div style="direction: ltr;">%s</div>
             </div>
             <div style="width: 100%%; max-width: 300px; margin-top: auto; margin-left: auto;">
-                <div style="font-weight: 500; font-size: 10px; margin-bottom: 5px; text-transform: uppercase; letter-spacing: 1px; color: #555; text-align: left; border-bottom: 1px solid #eee; padding-bottom: 2px;">Adjacency Matrix</div>
+                <div style="font-weight: 500; font-size: 10px; margin-bottom: 5px; text-transform: uppercase; letter-spacing: 1px; color: #555; text-align: left; border-bottom: 1px solid #eee; padding-bottom: 2px;">%s</div>
                 <div style="width: 100%%; aspect-ratio: 1/1; overflow: hidden;">%s</div>
             </div>
         </div>
@@ -441,14 +441,14 @@ let private rankBadgeColors (rank: int) =
     | 2 | 3 -> "#e2e8f0", "#334155"
     | _ -> "#f1f5f9", "#64748b"
 
-let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<string, BatchConfgrtns[]>) : string =
+let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<string, BatchConfgrtns[]>) (sortByRank: bool) : string =
     let d = DateTime.Now.ToString("dd MMM yyyy")
-    let baseHtml = sprintf tBase opts.ProjectTitle
+    let baseHtml = sprintf tBase (I18n.fmt I18n.K.Report.ReportTitleFmt [| opts.ProjectTitle |])
     let markers = getOrderedMarkers tree
     let idToLabelMap = getIdToLabelMap tree
     
     let renderHeader title subtitle = sprintf tHeader title subtitle
-    let renderFooter page = sprintf tFooter d page
+    let renderFooter page = sprintf tFooter d (I18n.fmt I18n.K.Report.PageFmt [| page |])
 
     let coverHtml, coverPage = 
         match opts.IncludeCover with
@@ -457,7 +457,7 @@ let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<stri
                 match opts.Captured3DImage with
                 | Some url -> sprintf """<img src="%s" style="width: 100%%; height: 100%%; object-fit: contain;" />""" url
                 | None -> ""
-            [sprintf tCover opts.ProjectTitle opts.Author d captureHtml (renderFooter 1)], 2
+            [sprintf tCover opts.ProjectTitle (I18n.t I18n.K.Report.WovenBy) opts.Author (I18n.t I18n.K.Report.Date) d captureHtml (renderFooter 1)], 2
         | false -> [], 1
 
     let flowChartMaxW, flowChartMaxH =
@@ -521,26 +521,33 @@ let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<stri
                         |> Map.ofArray 
                     | false -> Map.empty
                 let svg = renderFlowchartSvg root colorMap flowChartMaxW flowChartMaxH
-                let res = sprintf tFlowChart (renderHeader (sprintf "Flow Chart — %s" title) opts.ProjectTitle) svg (renderFooter currentPage)
+                let res = sprintf tFlowChart (renderHeader (sprintf "%s — %s" (I18n.t I18n.K.Report.FlowChart) title) opts.ProjectTitle) svg (renderFooter currentPage)
                 res :: accHtml, currentPage + 1
             | false -> accHtml, currentPage
+
+        let orderedIndices =
+            let limit = Math.Min(23, batchInfo.Length - 1)
+            if limit < 0 then []
+            elif sortByRank then
+                [0 .. limit] |> List.sortBy (fun i -> rankMap |> Map.tryFind i |> Option.map fst |> Option.defaultValue (i + 1))
+            else
+                [0 .. limit]
 
         let html2, page2 = 
             match section.BatchOverview && batchInfo.Length > 0 with
             | true ->
-                let limit = Math.Min(23, batchInfo.Length - 1)
-                let totalPages = int (Math.Ceiling(float (limit + 1) / 8.0))
+                let chunks = orderedIndices |> List.chunkBySize 8
+                let totalPages = chunks.Length
                 
                 let chunkHtmls, nextPg = 
-                    [0 .. totalPages - 1] 
-                    |> List.fold (fun (acc, pg) pageIndex ->
-                        let chunkStart = pageIndex * 8
-                        let chunkEnd = Math.Min(chunkStart + 7, limit)
+                    chunks
+                    |> List.mapi (fun pageIndex chunkIndices -> pageIndex, chunkIndices)
+                    |> List.fold (fun (acc, pg) (pageIndex, chunkIndices) ->
                         let pageStr = match totalPages > 1 with | true -> sprintf " (%d/%d)" (pageIndex+1) totalPages | false -> ""
-                        let grid1 = sprintf tBatchGrid1 (renderHeader (sprintf "Batch Overview — %s%s" title pageStr) opts.ProjectTitle)
+                        let grid1 = sprintf tBatchGrid1 (renderHeader (sprintf "%s — %s%s" (I18n.t I18n.K.Report.BatchOverview) title pageStr) opts.ProjectTitle)
                         
                         let cells = 
-                            [chunkStart .. chunkEnd] |> List.map (fun i ->
+                            chunkIndices |> List.map (fun i ->
                                 let conf = batchInfo.[i]
                                 let svg = renderFloorPlanSvg conf.shapes conf.wtmkShapes conf.cxOuIl maxW maxH 7.5 200.0
                                 let rankBadge =
@@ -556,7 +563,7 @@ let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<stri
                             ) |> String.concat ""
                             
                         let chunkLegendItems =
-                            [chunkStart .. chunkEnd]
+                            chunkIndices
                             |> Seq.collect (fun i ->
                                 batchInfo.[i].shapes
                                 |> Array.choose (fun s ->
@@ -576,8 +583,7 @@ let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<stri
         let html3, page3 = 
             match section.Variations with
             | true ->
-                let limit = Math.Min(23, batchInfo.Length - 1)
-                [0 .. limit] 
+                orderedIndices
                 |> List.filter (fun i -> section.SelectedVariations.Contains(i))
                 |> List.fold (fun (acc, pg) i ->
                     let conf = batchInfo.[i]
@@ -602,9 +608,9 @@ let generateReportHtml (opts: ReportOptions) (tree: SubModel) (batches: Map<stri
                     let varTitle = sprintf "%s [%s] — %s" (labelPhrase.[i].ToString()) conf.sqnName title
                     let varSubtitle =
                         match Map.tryFind i rankMap with
-                        | Some (rank, score) -> sprintf "Rank #%d / %d · Score %.1f" rank batchInfo.Length score
+                        | Some (rank, score) -> I18n.fmt I18n.K.Report.RankScoreFmt [| rank; batchInfo.Length; score |]
                         | None -> ""
-                    let varHtml = sprintf tVariation (renderHeader varTitle varSubtitle) svg varLegendHtml areaTable adjMatrix (renderFooter pg)
+                    let varHtml = sprintf tVariation (renderHeader varTitle varSubtitle) svg varLegendHtml areaTable (I18n.t I18n.K.Analyze.AdjMatrix) adjMatrix (renderFooter pg)
                     varHtml :: acc, pg + 1
                 ) (html2, page2)
             | false -> html2, page2

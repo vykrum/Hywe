@@ -478,6 +478,7 @@ type Message =
     | ToggleEditorMode
     | SetEditorMode of EditorMode
     | SetLanguage of string
+    | InitStartupLanguage of string
     | ShowAllLanguages
     | OpenLangModal
     | CloseLangModal

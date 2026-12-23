@@ -5,7 +5,7 @@ open ModelTypes
 open Hywe.Web
 
 /// The top navigation header with branding
-let siteHeader (_dispatch: Message -> unit) =
+let siteHeader (model: Model) (dispatch: Message -> unit) =
     header {
         attr.``class`` "site-header"
         div {
@@ -19,11 +19,41 @@ let siteHeader (_dispatch: Message -> unit) =
         div { attr.``class`` "title"; text "H Y W E" }
         div {
             attr.``class`` "logo-acronym"
+            attr.style "margin-left: -18px;"
             img {
                 attr.src "images/hyweLogoAcronym.png"
                 attr.width "200"
                 attr.height "45"
                 attr.alt "HYWE acronym"
+            }
+        }
+        div {
+            attr.style "position: absolute; right: 10px; top: 50%; transform: translateY(-50%); z-index: 1001; display: flex; align-items: center; gap: 5px;"
+            if model.IsTranslatingUi then
+                span {
+                    attr.style "font-size: 9px; color: #cbd5e1; white-space: nowrap;"
+                    text "…"
+                }
+            select {
+                attr.``class`` "hywe-header-lang"
+                attr.style "font-size: 9.5px; font-weight: 400; padding: 0 3px; height: 20px; width: auto; min-width: 0; border-radius: 4px; cursor: pointer; flex-shrink: 0;"
+                attr.title (I18n.t I18n.K.Meta.LangTitle)
+                attr.value model.Language
+                on.pointerdown (fun _ -> dispatch CheckLangSupport)
+                on.change (fun e -> dispatch (SetLanguage (unbox<string> e.Value)))
+                for loc in I18n.primaryLocales @ model.CustomLocales do
+                    option {
+                        attr.value loc.Code
+                        attr.title loc.NativeName
+                        "selected" => (loc.Code = model.Language)
+                        text loc.ShortLabel
+                    }
+                option {
+                    attr.value "__other__"
+                    attr.title (I18n.t I18n.K.Meta.LoadMoreLangs)
+                    "selected" => false
+                    text "+"
+                }
             }
         }
     }

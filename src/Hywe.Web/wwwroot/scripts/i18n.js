@@ -299,16 +299,19 @@ export async function getAvailableLanguagePrompts() {
 /// Translates dynamic runtime text (e.g. Gallery room labels & titles) into targetLang
 /// using Cloudflare Worker first, then browser Translator as fallback.
 export async function translateDynamicMap(targetLang, itemsJson) {
-    if (!targetLang || targetLang === 'en') return itemsJson;
+    if (!targetLang) return itemsJson;
     let obj = {};
     try { obj = JSON.parse(itemsJson); } catch (_) { return itemsJson; }
     const entries = Object.entries(obj);
     if (entries.length === 0) return itemsJson;
 
-    const workerOut = await translateEntriesViaWorker(targetLang, entries);
+    const sourceLang = targetLang === 'en' ? 'auto' : 'en';
+    const workerOut = await translateEntriesViaWorker(targetLang, entries, sourceLang, "");
     if (workerOut && Object.keys(workerOut).length > 0) {
         return JSON.stringify(workerOut);
     }
+
+    if (targetLang === 'en') return itemsJson;
 
     const browserOut = await translateEntriesViaBrowserTranslator(targetLang, entries);
     if (browserOut && Object.keys(browserOut).length > 0) {

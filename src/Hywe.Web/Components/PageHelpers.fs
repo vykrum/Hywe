@@ -650,7 +650,7 @@ let update (js: IJSRuntime) (msg: Message) (model: Model) : (Model * Cmd<Message
                       
                   printfn "Hywe: Compiling final HTML report..."
                   let opts = { model.ReportOptions with Captured3DImage = model.Captured3DImage }
-                  let html = Report.generateReportHtml opts model.Tree allBatches
+                  let html = Report.generateReportHtml opts model.Tree allBatches model.SortBatchByScore
                   printfn "Hywe: Report compiled. HTML size: %d bytes" html.Length
                   return html, currentCache
               }) () (fun (html, cache) -> ReportGenerated (html, cache)))
