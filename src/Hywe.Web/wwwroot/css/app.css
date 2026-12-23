@@ -2365,14 +2365,14 @@ video::-webkit-media-controls-start-playback-button {
 
 #svg-editor-layer { z-index: 1 !important; }
 
-/* Boundary Toolbar: 3 columns on 1 line (toggles + dimensions + actions) */
+/* Boundary Toolbar: 2x2 toggle grid on top, 2 columns (dimensions + actions) below */
 .boundary-toolbar {
     position: relative;
     display: flex;
-    flex-flow: row nowrap !important;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 12px 20px;
+    gap: 10px;
     padding: 10px 14px 6px;
     margin: 0 auto;
     box-sizing: border-box;
@@ -2381,7 +2381,24 @@ video::-webkit-media-controls-start-playback-button {
     overflow: hidden;
 }
 
-.toggle-column,
+.toggle-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, auto));
+    gap: 8px 20px;
+    align-items: center;
+    justify-content: center;
+}
+
+.boundary-bottom-row {
+    display: flex;
+    flex-flow: row nowrap;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    padding-top: 8px;
+    border-top: 1px solid var(--color-border-hover);
+}
+
 .dimension-inputs,
 .dimension-fields,
 .action-column {
@@ -2390,13 +2407,12 @@ video::-webkit-media-controls-start-playback-button {
     gap: 8px;
 }
 
-.toggle-column,
 .dimension-fields,
 .action-column {
     flex-shrink: 0;
 }
 
-.toggle-column .hywe-row, .field-group { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.toggle-grid .hywe-row, .field-group { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 
 .boundary-toolbar .hywe-label {
     min-width: 42px;
@@ -2411,7 +2427,6 @@ video::-webkit-media-controls-start-playback-button {
 
 .boundary-toolbar .hywe-btn { padding: 3px 8px; font-size: 0.70rem; font-weight: 700; white-space: nowrap; }
 
-.dimension-fields,
 .action-column {
     padding-left: 18px;
     border-left: 1px solid var(--color-border-hover);
@@ -2432,23 +2447,27 @@ video::-webkit-media-controls-start-playback-button {
 /* Tablet (<= 600px) */
 @media (max-width: 600px) {
     .boundary-svg-container { margin: 6px auto 14px auto; }
-    .boundary-toolbar { gap: 6px 10px; padding: 8px 6px 5px; }
-    :is(.toggle-column, .dimension-fields, .dimension-inputs, .action-column) { gap: 6px; }
+    .boundary-toolbar { gap: 8px; padding: 8px 6px 5px; }
+    .toggle-grid { gap: 6px 12px; }
+    .boundary-bottom-row { gap: 12px; padding-top: 6px; }
+    :is(.dimension-fields, .dimension-inputs, .action-column) { gap: 6px; }
     .boundary-toolbar .hywe-label { font-size: 0.82rem; min-width: 34px; }
     .boundary-toolbar .hywe-btn { font-size: 0.68rem; padding: 2px 5px; }
-    .dimension-fields, .action-column { padding-left: 10px; }
+    .action-column { padding-left: 10px; }
     .boundaryInput, .boundary-scale-text { font-size: 0.85rem; width: 34px; }
     .action-column .hywe-btn { font-size: 0.70rem; padding: 2px 4px; }
 }
 
 /* Mobile & Ultra-Compact (<= 440px) */
 @media (max-width: 440px) {
-    .boundary-toolbar { gap: 3px 5px; padding: 5px 3px 3px; }
-    :is(.toggle-column, .dimension-inputs, .action-column) { gap: 4px; }
-    .toggle-column .hywe-row, .field-group, .action-trio-row { gap: 2px; }
+    .boundary-toolbar { gap: 6px; padding: 5px 3px 3px; }
+    .toggle-grid { gap: 4px 8px; }
+    .boundary-bottom-row { gap: 8px; padding-top: 5px; }
+    :is(.dimension-inputs, .action-column) { gap: 4px; }
+    .toggle-grid .hywe-row, .field-group, .action-trio-row { gap: 2px; }
     .boundary-toolbar .hywe-label { font-size: 0.70rem; min-width: 26px; }
     .boundary-toolbar .hywe-btn { font-size: 0.62rem; padding: 1px 3px; letter-spacing: 0; }
-    .dimension-fields, .action-column { padding-left: 5px; border-left-color: #e5e5e5; }
+    .action-column { padding-left: 6px; border-left-color: #e5e5e5; }
     .boundaryInput, .boundary-scale-text { font-size: 0.72rem; width: 26px; }
 }
 

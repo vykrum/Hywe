@@ -64,15 +64,15 @@ let renderNumericInput labelText (value: float) isDisabled msg =
         }
     }
 
-// Control panel with transposed horizontal rows for toggles and dimensions
+// Control panel: 2x2 toggle grid on top, followed by 2 columns (dimensions + actions) below
 let controlAndInstructions model dispatch (js: IJSRuntime) canUndo canRedo =
     div {
         attr.key "boundary-toolbar"
         attr.``class`` "boundary-toolbar"
 
-        // Col 1: Segmented Pill Toggles
+        // Top: 2x2 Segmented Pill Toggles
         div {
-            attr.``class`` "toggle-column"
+            attr.``class`` "toggle-grid"
 
             let siteOptions = [
                 (I18n.t I18n.K.Boundary.None), not model.UseBoundary, (fun () -> Haptics.trigger js HapticPattern.Tick; dispatch (ToggleBoundary false))
@@ -101,68 +101,73 @@ let controlAndInstructions model dispatch (js: IJSRuntime) canUndo canRedo =
             toggleRow (I18n.t I18n.K.Boundary.Courts) true courtOptions
         }
 
-        // Col 2: Dimensions & Scale
+        // Bottom: 2 columns (Dimensions & Scale | Actions)
         div {
-            attr.``class`` "dimension-fields"
+            attr.``class`` "boundary-bottom-row"
 
-            let areDimensionsDisabled = not model.UseBoundary || model.UseMapBase
-            let dimInputsClass = classList [ "dimension-inputs", true; "disabled", areDimensionsDisabled ]
-            let scaleRatio = match model.UseMapBase with true -> model.MapScale | false -> 1.0
-
+            // Col 1: Dimensions & Scale
             div {
-                attr.``class`` dimInputsClass
+                attr.``class`` "dimension-fields"
 
-                renderNumericInput (I18n.t I18n.K.Boundary.Width) model.DisplayWidth areDimensionsDisabled (UpdateLogicalWidth >> dispatch)
-                renderNumericInput (I18n.t I18n.K.Boundary.Height) model.DisplayHeight areDimensionsDisabled (UpdateLogicalHeight >> dispatch)
+                let areDimensionsDisabled = not model.UseBoundary || model.UseMapBase
+                let dimInputsClass = classList [ "dimension-inputs", true; "disabled", areDimensionsDisabled ]
+                let scaleRatio = match model.UseMapBase with true -> model.MapScale | false -> 1.0
 
                 div {
-                    attr.``class`` "field-group"
-                    span { attr.``class`` "hywe-label"; text (I18n.t I18n.K.Boundary.Scale) }
-                    span { 
-                        attr.``class`` "boundary-scale-text"
-                        text (sprintf "%d : 1" (int scaleRatio))
+                    attr.``class`` dimInputsClass
+
+                    renderNumericInput (I18n.t I18n.K.Boundary.Width) model.DisplayWidth areDimensionsDisabled (UpdateLogicalWidth >> dispatch)
+                    renderNumericInput (I18n.t I18n.K.Boundary.Height) model.DisplayHeight areDimensionsDisabled (UpdateLogicalHeight >> dispatch)
+
+                    div {
+                        attr.``class`` "field-group"
+                        span { attr.``class`` "hywe-label"; text (I18n.t I18n.K.Boundary.Scale) }
+                        span { 
+                            attr.``class`` "boundary-scale-text"
+                            text (sprintf "%d : 1" (int scaleRatio))
+                        }
                     }
                 }
             }
-        }
 
-        // Col 3: Actions
-        div {
-            attr.``class`` "action-column"
-            button {
-                attr.id "hywe-boundary-guide-btn"
-                attr.``type`` "button"
-                attr.``class`` (classList [ "hywe-btn u-w-full", true; "active", model.ShowInstructions ])
-                on.click (fun _ -> dispatch ToggleInstructions)
-                text (I18n.t I18n.K.Boundary.Guide)
-            }
-            button {
-                attr.``type`` "button"
-                attr.``class`` "hywe-btn u-w-full"
-                attr.disabled (not model.UseBoundary || model.UseMapBase || model.IsLocked)
-                on.click (fun _ -> dispatch RequestResetBoundary)
-                text (I18n.t I18n.K.Boundary.Reset)
-            }
+            // Col 2: Actions
             div {
-                attr.``class`` "action-trio-row"
-                let (lockTitle, lockText) =
-                    match model.IsLocked with
-                    | true -> "Unlock boundary editor", (I18n.t I18n.K.Boundary.Locked)
-                    | false -> "Lock boundary editor to prevent accidental changes", (I18n.t I18n.K.Boundary.Lock)
+                attr.``class`` "action-column"
+                button {
+                    attr.id "hywe-boundary-guide-btn"
+                    attr.``type`` "button"
+                    attr.``class`` (classList [ "hywe-btn u-w-full", true; "active", model.ShowInstructions ])
+                    on.click (fun _ -> dispatch ToggleInstructions)
+                    text (I18n.t I18n.K.Boundary.Guide)
+                }
+                button {
+                    attr.``type`` "button"
+                    attr.``class`` "hywe-btn u-w-full"
+                    attr.disabled (not model.UseBoundary || model.UseMapBase || model.IsLocked)
+                    on.click (fun _ -> dispatch RequestResetBoundary)
+                    text (I18n.t I18n.K.Boundary.Reset)
+                }
+                div {
+                    attr.``class`` "action-trio-row"
+                    let (lockTitle, lockText) =
+                        match model.IsLocked with
+                        | true -> "Unlock boundary editor", (I18n.t I18n.K.Boundary.Locked)
+                        | false -> "Lock boundary editor to prevent accidental changes", (I18n.t I18n.K.Boundary.Lock)
 
-                let trioBtn title disabled isActive onClick content =
-                    button {
-                        attr.``type`` "button"
-                        attr.``class`` (classList [ "hywe-btn", true; "active", isActive ])
-                        attr.title title
-                        attr.disabled disabled
-                        on.click (fun _ -> onClick ())
-                        text content
-                    }
+                    let trioBtn title disabled isActive onClick content =
+                        button {
+                            attr.``type`` "button"
+                            attr.``class`` (classList [ "hywe-btn", true; "active", isActive ])
+                            attr.title title
+                            attr.disabled disabled
+                            on.click (fun _ -> onClick ())
+                            text content
+                        }
 
-                trioBtn "Undo last action (Ctrl+Z)" (not canUndo || model.IsLocked || not model.UseBoundary) false (fun () -> dispatch UndoBoundary) (I18n.t I18n.K.Boundary.Undo)
-                trioBtn "Redo last action (Ctrl+Y)" (not canRedo || model.IsLocked || not model.UseBoundary) false (fun () -> dispatch RedoBoundary) (I18n.t I18n.K.Boundary.Redo)
-                trioBtn lockTitle (not model.UseBoundary) model.IsLocked (fun () -> dispatch ToggleLock) lockText
+                    trioBtn "Undo last action (Ctrl+Z)" (not canUndo || model.IsLocked || not model.UseBoundary) false (fun () -> dispatch UndoBoundary) (I18n.t I18n.K.Boundary.Undo)
+                    trioBtn "Redo last action (Ctrl+Y)" (not canRedo || model.IsLocked || not model.UseBoundary) false (fun () -> dispatch RedoBoundary) (I18n.t I18n.K.Boundary.Redo)
+                    trioBtn lockTitle (not model.UseBoundary) model.IsLocked (fun () -> dispatch ToggleLock) lockText
+                }
             }
         }
     }
