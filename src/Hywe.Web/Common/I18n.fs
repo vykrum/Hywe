@@ -635,7 +635,7 @@ module I18n =
                 | None ->
                     try
                         let masterJson, masterHash = masterJsonAndHash ()
-                        let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=14").AsTask() |> Async.AwaitTask
+                        let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=15").AsTask() |> Async.AwaitTask
                         let! json =
                             async {
                                 try
@@ -683,7 +683,7 @@ module I18n =
     let validateLanguageAsync (js: IJSRuntime) (loc: LocaleInfo) : Async<Result<LocaleInfo, string>> =
         async {
             try
-                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=14").AsTask() |> Async.AwaitTask
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=15").AsTask() |> Async.AwaitTask
                 try
                     let! res = modRef.InvokeAsync<System.Text.Json.JsonElement>("validateLanguageCode", loc.Code).AsTask() |> Async.AwaitTask
                     if res.GetProperty("ok").GetBoolean() then
@@ -705,7 +705,7 @@ module I18n =
     let getLanguagePromptsAsync (js: IJSRuntime) : Async<LocaleInfo list> =
         async {
             try
-                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=14").AsTask() |> Async.AwaitTask
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=15").AsTask() |> Async.AwaitTask
                 try
                     let! arr = modRef.InvokeAsync<System.Text.Json.JsonElement>("getAvailableLanguagePrompts").AsTask() |> Async.AwaitTask
                     return
@@ -726,7 +726,7 @@ module I18n =
     let isTranslationSupportedAsync (js: IJSRuntime) : Async<bool> =
         async {
             try
-                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=14").AsTask() |> Async.AwaitTask
+                let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=15").AsTask() |> Async.AwaitTask
                 try
                     return! modRef.InvokeAsync<bool>("isTranslationSupported").AsTask() |> Async.AwaitTask
                 finally
@@ -743,7 +743,7 @@ module I18n =
                 return items
             else
                 try
-                    let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=14").AsTask() |> Async.AwaitTask
+                    let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=15").AsTask() |> Async.AwaitTask
                     let! json =
                         async {
                             try

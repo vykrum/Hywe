@@ -1045,6 +1045,29 @@ async function translatePromptAndSyntaxToEnglish(prompt, currentSyntax, sourceLa
         });
     };
 
+    // 1. Cloudflare Worker translation proxy first (faster & works on all browsers)
+    try {
+        const i18nMod = await import('/scripts/i18n.js?v=15');
+        const labelList = Array.from(collectNonAsciiLabels(currentSyntax));
+        const items = {};
+        if (prompt) items["__prompt__"] = prompt;
+        labelList.forEach((lbl, idx) => { items[`l${idx}`] = lbl; });
+        const workerOut = await i18nMod.translateMapViaWorker(srcLang, 'en', items);
+        if (workerOut) {
+            const enPrompt = workerOut["__prompt__"] ? workerOut["__prompt__"].trim() : prompt;
+            const labelMap = {};
+            labelList.forEach((lbl, idx) => {
+                const tLbl = (workerOut[`l${idx}`] || "").replace(/\//g, " ").replace(/[()]/g, "").trim();
+                if (tLbl) labelMap[lbl] = tLbl;
+            });
+            const enSyntax = applyLabelMap(currentSyntax, labelMap);
+            return { prompt: enPrompt || prompt, currentSyntax: enSyntax, translated: true };
+        }
+    } catch (e) {
+        console.warn("Worker input translation to English failed:", e);
+    }
+
+    // 2. Fallback to on-device Translator API
     if (typeof Translator !== 'undefined' && typeof Translator.availability === 'function') {
         try {
             const avail = await Translator.availability({ sourceLanguage: srcLang, targetLanguage: 'en' });
@@ -1067,28 +1090,6 @@ async function translatePromptAndSyntaxToEnglish(prompt, currentSyntax, sourceLa
         } catch (e) {
             console.warn("On-device input translation to English failed:", e);
         }
-    }
-
-    // Fallback to Cloudflare Worker translation proxy (e.g. on iPhone/Safari/Firefox)
-    try {
-        const i18nMod = await import('/scripts/i18n.js?v=14');
-        const labelList = Array.from(collectNonAsciiLabels(currentSyntax));
-        const items = {};
-        if (prompt) items["__prompt__"] = prompt;
-        labelList.forEach((lbl, idx) => { items[`l${idx}`] = lbl; });
-        const workerOut = await i18nMod.translateMapViaWorker(srcLang, 'en', items);
-        if (workerOut) {
-            const enPrompt = workerOut["__prompt__"] ? workerOut["__prompt__"].trim() : prompt;
-            const labelMap = {};
-            labelList.forEach((lbl, idx) => {
-                const tLbl = (workerOut[`l${idx}`] || "").replace(/\//g, " ").replace(/[()]/g, "").trim();
-                if (tLbl) labelMap[lbl] = tLbl;
-            });
-            const enSyntax = applyLabelMap(currentSyntax, labelMap);
-            return { prompt: enPrompt || prompt, currentSyntax: enSyntax, translated: true };
-        }
-    } catch (e) {
-        console.warn("Worker input translation to English failed:", e);
     }
 
     return { prompt, currentSyntax, translated: false };
