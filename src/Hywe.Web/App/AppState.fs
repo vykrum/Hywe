@@ -1095,8 +1095,8 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
             // Fresh launch (no URL, no local backup): activate tutorial
             match isFromUrl with
             | false ->
-                let m = updateTutorialStep modelWithPanel Basic 0
-                { m with TutorialAutoPlay = true }, scheduleAutoAdvanceForStep Basic 0
+                let m = { updateTutorialStep modelWithPanel Basic 0 with TutorialAutoPlay = true }
+                m, Cmd.batch [ scheduleAutoAdvanceForStep Basic 0; TutorialState.translateActiveStepCmd js m ]
             | true  -> modelWithPanel, Cmd.none
         | ValidString cleanContent ->
             try
