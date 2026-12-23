@@ -94,6 +94,13 @@ type MyApp() =
                 }) () (fun cAuthor -> CommunityAuthorCachedLoaded cAuthor)
                 Cmd.OfAsync.perform (fun () -> async {
                     try
+                        let! enTitle = this.JSRuntime.InvokeAsync<string>("localStorage.getItem", "hywe_title_en").AsTask() |> Async.AwaitTask
+                        let! enAuthor = this.JSRuntime.InvokeAsync<string>("localStorage.getItem", "hywe_author_en").AsTask() |> Async.AwaitTask
+                        return (if isNull enTitle then "" else enTitle), (if isNull enAuthor then "" else enAuthor)
+                    with _ -> return "", ""
+                }) () EnBaselineCachedLoaded
+                Cmd.OfAsync.perform (fun () -> async {
+                    try
                         let! lang = this.JSRuntime.InvokeAsync<string>("eval", "localStorage.getItem('hywe_lang') || ((navigator.languages && navigator.languages[0]) || navigator.language || 'en').split('-')[0].toLowerCase()").AsTask() |> Async.AwaitTask
                         return lang
                     with _ -> return "en"
