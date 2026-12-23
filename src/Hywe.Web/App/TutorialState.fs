@@ -103,22 +103,28 @@ let translateActiveStepCmd (js: IJSRuntime) (model: Model) : Cmd<Message> =
         | Some step ->
             let lang = model.Language
             let level = model.TutorialLevel
-            match Tutorial.tryGetTranslatedStep lang level step with
-            | Some _ -> Cmd.none
-            | None ->
-                let def = Tutorial.getStepDef level step
-                let items =
-                    [ "t", def.Title
-                      "b", def.Body
-                      if not (String.IsNullOrWhiteSpace def.Annotation) then "a", def.Annotation ]
-                    |> Map.ofList
-                Cmd.OfAsync.perform (fun () -> async {
-                    let! tr = Hywe.Web.I18n.translateDynamicMapAsync js lang items
-                    let tt = tr |> Map.tryFind "t" |> Option.defaultValue def.Title
-                    let tb = tr |> Map.tryFind "b" |> Option.defaultValue def.Body
-                    let ta = tr |> Map.tryFind "a" |> Option.defaultValue def.Annotation
-                    Tutorial.setTranslatedStep lang level step tt tb ta
-                }) () (fun () -> TutorialTranslated)
+            let grpCmd =
+                if not (Hywe.Web.I18n.areGroupsLoaded lang [ "tutorial" ]) then
+                    Cmd.ofMsg (LoadLocaleGroups [ "tutorial" ])
+                else Cmd.none
+            let stepCmd =
+                match Tutorial.tryGetTranslatedStep lang level step with
+                | Some _ -> Cmd.none
+                | None ->
+                    let def = Tutorial.getStepDef level step
+                    let items =
+                        [ "t", def.Title
+                          "b", def.Body
+                          if not (String.IsNullOrWhiteSpace def.Annotation) then "a", def.Annotation ]
+                        |> Map.ofList
+                    Cmd.OfAsync.perform (fun () -> async {
+                        let! tr = Hywe.Web.I18n.translateDynamicMapAsync js lang items
+                        let tt = tr |> Map.tryFind "t" |> Option.defaultValue def.Title
+                        let tb = tr |> Map.tryFind "b" |> Option.defaultValue def.Body
+                        let ta = tr |> Map.tryFind "a" |> Option.defaultValue def.Annotation
+                        Tutorial.setTranslatedStep lang level step tt tb ta
+                    }) () (fun () -> TutorialTranslated)
+            Cmd.batch [ grpCmd; stepCmd ]
 
 /// <summary>
 /// Handles tutorial-specific Elmish messages, returning <c>Some</c> when handled.

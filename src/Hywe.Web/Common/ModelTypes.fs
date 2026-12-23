@@ -490,6 +490,8 @@ type Message =
     | CustomLangValidated of Result<Hywe.Web.LocaleInfo, string>
     | LangPromptsLoaded of Hywe.Web.LocaleInfo list
     | LanguageLoaded of lang: string * Map<string, string>
+    | LoadLocaleGroups of string list
+    | LocaleGroupsLoaded of lang: string * Map<string, string>
     | TranslateGalleryPage
     | GalleryPageTranslated of Map<string, string>
     | TranslateActiveTree

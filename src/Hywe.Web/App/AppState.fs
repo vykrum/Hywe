@@ -658,7 +658,23 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
     | ComputeBatchRanks ->
         { model with IsHyweaving = true; IsCancelling = false; BatchProgress = 0; StayOnPanelAfterBatch = true }, Cmd.ofMsg (GenerateNextBatchItem 0)
 
-    | SetActivePanel _ | FileImported _ | SelectPreset _ | ReportGenerated _ | UpdateReportOptions _ 
+    | SetActivePanel panel ->
+        let nextModel, nextCmd = handlePageHelperUpdate js (SetActivePanel panel) model
+        let groups =
+            match panel with
+            | TreePanel -> [ "tree" ]
+            | BoundaryPanel -> [ "boundary" ]
+            | AnalyzePanel -> [ "analyze" ]
+            | ViewPanel | LayoutPanel -> [ "threeD" ]
+            | BatchPanel -> [ "batch" ]
+            | TeachPanel -> [ "teach" ]
+            | ReportPanel -> [ "report"; "analyze" ]
+        if nextModel.Language <> "en" && not (I18n.areGroupsLoaded nextModel.Language groups) then
+            nextModel, Cmd.batch [ nextCmd; Cmd.ofMsg (LoadLocaleGroups groups) ]
+        else
+            nextModel, nextCmd
+
+    | FileImported _ | SelectPreset _ | ReportGenerated _ | UpdateReportOptions _ 
     | DownloadCoordCsv | DownloadMetricsCsv | DownloadAdjCsv | DownloadBatchCoordCsv 
     | DownloadBatchMetricsCsv | DownloadBatchAdjCsv | ToggleCoords
     | ToggleEditorMode | SetEditorMode _ | ExportPdfRequested | ToggleBoundary | ToggleViewLock | Download3DPng 
@@ -740,11 +756,40 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                     else Cmd.none
                 { model with Language = "en"; IsTranslatingUi = false; Translations = Map.empty; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; jsSync; backToEnCmd ]
             else
+                let panelGroups =
+                    match model.ActivePanel with
+                    | TreePanel -> [ "core"; "tree" ]
+                    | BoundaryPanel -> [ "core"; "boundary" ]
+                    | AnalyzePanel -> [ "core"; "analyze" ]
+                    | ViewPanel | LayoutPanel -> [ "core"; "threeD" ]
+                    | BatchPanel -> [ "core"; "batch" ]
+                    | TeachPanel -> [ "core"; "teach" ]
+                    | ReportPanel -> [ "core"; "report"; "analyze" ]
+                let initialGroups =
+                    panelGroups
+                    @ (if model.TutorialStep.IsSome then [ "tutorial" ] else [])
+                    @ (if model.ShowGallery then [ "gallery" ] else [])
                 let treeCmd = if not (String.IsNullOrWhiteSpace model.SrcOfTrth) then Cmd.ofMsg TranslateActiveTree else Cmd.none
                 let tutCmd = TutorialState.translateActiveStepCmd js { model with Language = norm }
                 let cmd =
-                    Cmd.OfAsync.perform (fun () -> I18n.loadLocaleAsync js norm) () (fun map -> LanguageLoaded (norm, map))
+                    Cmd.OfAsync.perform (fun () -> I18n.loadGroupsAsync js norm initialGroups) () (fun map -> LanguageLoaded (norm, map))
                 { model with Language = norm; IsTranslatingUi = true; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; cmd; treeCmd; tutCmd ]
+
+    | LoadLocaleGroups groups ->
+        if model.Language = "en" || I18n.areGroupsLoaded model.Language groups then
+            model, Cmd.none
+        else
+            let lang = model.Language
+            let cmd =
+                Cmd.OfAsync.perform (fun () -> I18n.loadGroupsAsync js lang groups) () (fun map -> LocaleGroupsLoaded (lang, map))
+            model, cmd
+
+    | LocaleGroupsLoaded (lang, map) ->
+        if model.Language = lang && not map.IsEmpty then
+            I18n.setActive lang map
+            { model with Translations = map }, Cmd.none
+        else
+            model, Cmd.none
 
     | LanguageLoaded (lang, map) ->
         if lang <> "en" && map.IsEmpty then
@@ -1154,7 +1199,11 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
     | ToggleGallery ->
         match model with
         | { ShowGallery = false } ->
-            { model with ShowGallery = true; GalleryOffset = 0 }, Cmd.ofMsg LoadGalleryEntries
+            let grpCmd =
+                if model.Language <> "en" && not (I18n.areGroupsLoaded model.Language [ "gallery" ]) then
+                    Cmd.ofMsg (LoadLocaleGroups [ "gallery" ])
+                else Cmd.none
+            { model with ShowGallery = true; GalleryOffset = 0 }, Cmd.batch [ Cmd.ofMsg LoadGalleryEntries; grpCmd ]
         | { ShowGallery = true } ->
             { model with ShowGallery = false; GalleryOffset = 0 }, Cmd.none
 

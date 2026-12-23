@@ -586,6 +586,7 @@ module I18n =
     let mutable private activeLang = "en"
     let mutable private activeStrings : Map<string, string> = Map.empty
     let mutable private cache : Map<string, Map<string, string>> = Map.empty
+    let mutable private loadedGroups : Map<string, Set<string>> = Map.empty
 
     let currentLang () = activeLang
 
@@ -703,64 +704,105 @@ module I18n =
             | _ -> sb.Append(c) |> ignore
         sb.ToString()
 
-    let private masterJsonAndHash () =
-        let sb = System.Text.StringBuilder(8192)
+    let private groupPrefixes : Map<string, string list> = Map [
+        "core",     [ "meta."; "footer."; "tab."; "hyweave."; "drawer."; "common."; "confirm." ]
+        "tree",     [ "levels."; "prop."; "action."; "node."; "describe." ]
+        "boundary", [ "boundary." ]
+        "analyze",  [ "analyze." ]
+        "threeD",   [ "threeD." ]
+        "batch",    [ "batch." ]
+        "report",   [ "report." ]
+        "teach",    [ "teach." ]
+        "tutorial", [ "tutorial." ]
+        "gallery",  [ "gallery." ]
+    ]
+
+    let areGroupsLoaded (code: string) (groups: string list) : bool =
+        let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
+        if norm = "en" then true
+        else
+            let loaded = loadedGroups |> Map.tryFind norm |> Option.defaultValue Set.empty
+            groups |> List.forall loaded.Contains
+
+    let private jsonAndHashForGroups (groups: string list) =
+        let prefixes =
+            groups
+            |> List.collect (fun g -> groupPrefixes |> Map.tryFind g |> Option.defaultValue [])
+        let sb = System.Text.StringBuilder(4096)
         sb.Append('{') |> ignore
         let mutable first = true
         let mutable h = 2166136261u
         for KeyValue (k, v) in masterStrings do
-            if not first then sb.Append(',') |> ignore
-            first <- false
-            sb.Append('"').Append(escapeJson k).Append("\":\"").Append(escapeJson v).Append('"') |> ignore
-            for c in k do h <- (h ^^^ uint32 c) * 16777619u
-            for c in v do h <- (h ^^^ uint32 c) * 16777619u
+            if prefixes |> List.exists k.StartsWith then
+                if not first then sb.Append(',') |> ignore
+                first <- false
+                sb.Append('"').Append(escapeJson k).Append("\":\"").Append(escapeJson v).Append('"') |> ignore
+                for c in k do h <- (h ^^^ uint32 c) * 16777619u
+                for c in v do h <- (h ^^^ uint32 c) * 16777619u
         sb.Append('}') |> ignore
         sb.ToString(), sprintf "%08x" h
 
-    /// Translates the English Master catalog on demand via browser built-in Translator/LanguageModel (cached in localStorage).
-    let loadLocaleAsync (js: IJSRuntime) (code: string) : Async<Map<string, string>> =
+    /// Translates only the requested UI groups on demand (cached in memory, localStorage, and Worker KV).
+    let loadGroupsAsync (js: IJSRuntime) (code: string) (groups: string list) : Async<Map<string, string>> =
         async {
             let norm = if String.IsNullOrWhiteSpace code then "en" else code.ToLowerInvariant()
             if norm = "en" then
                 return Map.empty
             else
-                match cache |> Map.tryFind norm with
-                | Some cached -> return cached
-                | None ->
+                let existingMap = cache |> Map.tryFind norm |> Option.defaultValue Map.empty
+                let existingGroups = loadedGroups |> Map.tryFind norm |> Option.defaultValue Set.empty
+                let missingGroups = groups |> List.distinct |> List.filter (fun g -> not (existingGroups.Contains g))
+                if missingGroups.IsEmpty then
+                    return existingMap
+                else
                     try
-                        let masterJson, masterHash = masterJsonAndHash ()
-                        let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=17").AsTask() |> Async.AwaitTask
-                        let! json =
-                            async {
-                                try
-                                    return!
-                                        modRef.InvokeAsync<string>(
-                                            "translateMasterUiCatalog",
-                                            norm,
-                                            masterJson,
-                                            masterHash
-                                        ).AsTask() |> Async.AwaitTask
-                                finally
-                                    try modRef.DisposeAsync().AsTask() |> ignore with _ -> ()
-                            }
-                        if String.IsNullOrWhiteSpace json then
-                            return Map.empty
+                        let groupJson, groupHash = jsonAndHashForGroups missingGroups
+                        if groupJson = "{}" then
+                            return existingMap
                         else
-                            use doc = JsonDocument.Parse(json)
-                            let parsed =
-                                doc.RootElement.EnumerateObject()
-                                |> Seq.choose (fun prop ->
-                                    if prop.Value.ValueKind = JsonValueKind.String then
-                                        Some (prop.Name, prop.Value.GetString())
-                                    else None)
-                                |> Map.ofSeq
-                            if not parsed.IsEmpty then
-                                cache <- cache |> Map.add norm parsed
-                            return parsed
+                            let! modRef = js.InvokeAsync<IJSObjectReference>("import", "/scripts/i18n.js?v=17").AsTask() |> Async.AwaitTask
+                            let! json =
+                                async {
+                                    try
+                                        return!
+                                            modRef.InvokeAsync<string>(
+                                                "translateMasterUiCatalog",
+                                                norm,
+                                                groupJson,
+                                                groupHash
+                                            ).AsTask() |> Async.AwaitTask
+                                    finally
+                                        try modRef.DisposeAsync().AsTask() |> ignore with _ -> ()
+                                }
+                            if String.IsNullOrWhiteSpace json then
+                                return existingMap
+                            else
+                                use doc = JsonDocument.Parse(json)
+                                let parsed =
+                                    doc.RootElement.EnumerateObject()
+                                    |> Seq.choose (fun prop ->
+                                        if prop.Value.ValueKind = JsonValueKind.String then
+                                            Some (prop.Name, prop.Value.GetString())
+                                        else None)
+                                    |> Map.ofSeq
+                                if parsed.IsEmpty then
+                                    return existingMap
+                                else
+                                    let merged = parsed |> Map.fold (fun acc k v -> Map.add k v acc) existingMap
+                                    let nextLoaded = missingGroups |> List.fold (fun s g -> Set.add g s) existingGroups
+                                    cache <- cache |> Map.add norm merged
+                                    loadedGroups <- loadedGroups |> Map.add norm nextLoaded
+                                    if activeLang = norm then
+                                        activeStrings <- merged
+                                    return merged
                     with ex ->
                         try do! js.InvokeVoidAsync("console.error", $"i18n load error ({norm}): {ex.Message}").AsTask() |> Async.AwaitTask with _ -> ()
-                        return Map.empty
+                        return existingMap
         }
+
+    /// Translates the full English Master catalog on demand.
+    let loadLocaleAsync (js: IJSRuntime) (code: string) : Async<Map<string, string>> =
+        loadGroupsAsync js code (groupPrefixes |> Map.keys |> Seq.toList)
 
     let private serializeStringMap (items: Map<string, string>) =
         let sb = System.Text.StringBuilder(512)
