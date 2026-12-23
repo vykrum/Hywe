@@ -296,6 +296,9 @@ let viewSessionMetadataBar (model: Model) (dispatch: Message -> unit) =
                 attr.title "Weave name (at least 3 words, required before committing to dataset or generating report)"
                 attr.value model.TeachMetadata.ExplorationDescription
                 on.input (fun e -> dispatch (SetExplorationTitle (unbox<string> e.Value)))
+                on.blur (fun _ ->
+                    if I18n.needsLabelTranslation model.Language model.TeachMetadata.ExplorationDescription then
+                        dispatch TranslateActiveTree)
             }
             if not (System.String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription) && expWords < 3 then
                 span {
@@ -313,6 +316,9 @@ let viewSessionMetadataBar (model: Model) (dispatch: Message -> unit) =
                 attr.title "Woven by (required before committing to dataset or generating report)"
                 attr.value model.TeachMetadata.Author
                 on.input (fun e -> dispatch (SetAuthor (unbox<string> e.Value)))
+                on.blur (fun _ ->
+                    if I18n.needsLabelTranslation model.Language model.TeachMetadata.Author then
+                        dispatch TranslateActiveTree)
             }
         }
     }
@@ -323,12 +329,19 @@ let viewEditorPanel (model: Model) (dispatch: Message -> unit) =
         div {
             attr.id "hywe-input-syntax"
             attr.style "width: 100%; display: flex; flex-direction: column; align-items: center; box-sizing: border-box; padding: 10px 42px 5px 14px;"
+            let isLocked = model.Language <> "en"
             textarea {
                 attr.``class`` "hyweSyntax"
-                attr.style "min-height: 250px; width: 100%;"
+                attr.dir "ltr"
+                attr.readonly isLocked
+                if isLocked then
+                    attr.title "Switch to English to edit HYWE syntax"
+                    attr.style "min-height: 250px; width: 100%; opacity: 0.78; cursor: not-allowed; background: #f8fafc;"
+                else
+                    attr.style "min-height: 250px; width: 100%;"
                 attr.key (model.SrcOfTrth.GetHashCode().ToString())
                 attr.value model.SrcOfTrth
-                on.change (fun e -> dispatch (SetSrcOfTrth (unbox<string> e.Value)))
+                on.change (fun e -> if not isLocked then dispatch (SetSrcOfTrth (unbox<string> e.Value)))
             }
         }
     | Describe ->

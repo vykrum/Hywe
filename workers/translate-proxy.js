@@ -82,9 +82,10 @@ function buildLlmSystemPrompt(sourceLang, targetLang) {
         `Rules:\n` +
         `1. Return ONLY a valid JSON object with the exact same keys as the input.\n` +
         `2. Keep every __T0__, __T1__, ... placeholder token completely unchanged.\n` +
-        `3. Use concise, natural architectural/CAD terminology in "${targetLang}" (e.g., Boundary = site boundary, Nest = nested sub-level, Elevate = raise level, Flow = spatial circulation).` +
+        `3. Use concise, natural architectural/CAD terminology in "${targetLang}" (e.g., Boundary = site boundary, Nest = nested sub-level, Elevate = raise level, Flow = spatial circulation).\n` +
+        `4. Translate ONLY the literal meaning of each value. Never invent, expand, add commentary, or quote religious, literary, or unrelated text; keep each translation concise and proportional in length to the input.` +
         (targetLang !== "en"
-            ? `\n4. For key "drawer.waggleExchange", if "Waggle Exchange" does not translate naturally, translate "Data Exchange" instead.\n5. Never leave English/Latin words untranslated in non-Latin scripts (except __T...__ tokens).`
+            ? `\n5. For key "drawer.waggleExchange", if "Waggle Exchange" does not translate naturally, translate "Data Exchange" instead.\n6. Never leave English/Latin words untranslated in non-Latin scripts (except __T...__ tokens).`
             : "")
     );
 }
@@ -100,14 +101,31 @@ function prepareBatch(entries) {
     return { maskedItems, tokenMap };
 }
 
+function isSuspiciousHallucination(orig, candidate) {
+    const o = String(orig || "").trim();
+    const c = String(candidate || "").trim();
+    if (!c) return true;
+    const maxLen = o.length <= 40 ? Math.max(80, o.length * 4) : (o.length * 3 + 40);
+    if (c.length > maxLen) return true;
+    if (/(قال تعالى|صلى الله عليه|رضي الله|عن أبي هريرة|رواه البخاري|رواه مسلم|\[\s*[^\]]+:\s*\d+\s*\])/.test(c)) {
+        return true;
+    }
+    return false;
+}
+
 function restoreBatch(entries, rawObj, tokenMap) {
     if (!rawObj || typeof rawObj !== "object" || Array.isArray(rawObj)) return null;
     const out = {};
     let count = 0;
     for (const [k, orig] of entries) {
         if (typeof rawObj[k] === "string" && rawObj[k].trim()) {
-            out[k] = restoreTokens(rawObj[k], tokenMap[k] || []);
-            count++;
+            const restored = restoreTokens(rawObj[k], tokenMap[k] || []);
+            if (isSuspiciousHallucination(orig, restored)) {
+                out[k] = orig;
+            } else {
+                out[k] = restored;
+                count++;
+            }
         } else {
             out[k] = orig;
         }
@@ -115,77 +133,159 @@ function restoreBatch(entries, rawObj, tokenMap) {
     return count > 0 ? out : null;
 }
 
+const MODEL_DISCOVERY_TTL_MS = 6 * 60 * 60 * 1000;
+let discoveredGemini = { ts: 0, models: [] };
+let discoveredGroq = { ts: 0, models: [] };
+
+function isRetryableModelError(status, errBody) {
+    return status === 404 || status === 429 || (status === 400 && /decommission|deprecated|not.?found|invalid.?model/i.test(errBody));
+}
+
+async function discoverGeminiModels(apiKey) {
+    const now = Date.now();
+    if (discoveredGemini.models.length > 0 && now - discoveredGemini.ts < MODEL_DISCOVERY_TTL_MS) {
+        return discoveredGemini.models;
+    }
+    try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey.trim())}`, {
+            signal: AbortSignal.timeout(6000)
+        });
+        if (!res.ok) return [];
+        const data = await res.json();
+        const list = (data?.models || [])
+            .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
+            .map(m => String(m.name || "").replace(/^models\//, ""))
+            .filter(name => /flash/i.test(name) && !/image|tts|audio|live|thinking/i.test(name))
+            .slice(0, 4);
+        if (list.length > 0) discoveredGemini = { ts: now, models: list };
+        return list;
+    } catch (_) {
+        return [];
+    }
+}
+
+async function discoverGroqModels(apiKey) {
+    const now = Date.now();
+    if (discoveredGroq.models.length > 0 && now - discoveredGroq.ts < MODEL_DISCOVERY_TTL_MS) {
+        return discoveredGroq.models;
+    }
+    try {
+        const res = await fetch("https://api.groq.com/openai/v1/models", {
+            headers: { "Authorization": `Bearer ${apiKey.trim()}` },
+            signal: AbortSignal.timeout(6000)
+        });
+        if (!res.ok) return [];
+        const data = await res.json();
+        const score = (id) => {
+            if (/gpt-oss-20b/i.test(id)) return 100;
+            if (/llama-3\.3-70b/i.test(id)) return 90;
+            if (/llama-3\.1-8b/i.test(id)) return 80;
+            if (/qwen/i.test(id)) return 70;
+            if (/llama/i.test(id)) return 60;
+            return 10;
+        };
+        const list = (data?.data || [])
+            .filter(m => m && m.id && m.active !== false && !/(whisper|tts|guard|safeguard|playai|orpheus|embed|vision)/i.test(m.id))
+            .map(m => m.id)
+            .sort((a, b) => score(b) - score(a))
+            .slice(0, 5);
+        if (list.length > 0) discoveredGroq = { ts: now, models: list };
+        return list;
+    } catch (_) {
+        return [];
+    }
+}
+
 async function translateBatchViaGemini(apiKey, entries, sourceLang, targetLang, preferredModel = "") {
     const { maskedItems, tokenMap } = prepareBatch(entries);
-    const models = [...new Set([preferredModel, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"].filter(Boolean))];
-    const errs = [];
-    for (const model of models) {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
-        const res = await fetch(url, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            signal: AbortSignal.timeout(12000),
-            body: JSON.stringify({
-                systemInstruction: { parts: [{ text: buildLlmSystemPrompt(sourceLang, targetLang) }] },
-                contents: [{ role: "user", parts: [{ text: JSON.stringify(maskedItems) }] }],
-                generationConfig: {
-                    temperature: 0.1,
-                    responseMimeType: "application/json",
-                    ...(model.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {})
-                }
-            })
-        });
-        if (!res.ok) {
-            const errBody = await res.text().catch(() => "");
-            errs.push(`${model}:${res.status}:${errBody.slice(0, 80)}`);
-            if (res.status === 404) continue;
-            throw new Error(errs.join(" | "));
+    const tryModels = async (models, errs) => {
+        for (const model of models) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+            const res = await fetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                signal: AbortSignal.timeout(12000),
+                body: JSON.stringify({
+                    systemInstruction: { parts: [{ text: buildLlmSystemPrompt(sourceLang, targetLang) }] },
+                    contents: [{ role: "user", parts: [{ text: JSON.stringify(maskedItems) }] }],
+                    generationConfig: {
+                        temperature: 0.1,
+                        responseMimeType: "application/json",
+                        ...(model.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {})
+                    }
+                })
+            });
+            if (!res.ok) {
+                const errBody = await res.text().catch(() => "");
+                errs.push(`${model}:${res.status}:${errBody.slice(0, 80)}`);
+                if (isRetryableModelError(res.status, errBody)) continue;
+                throw new Error(errs.join(" | "));
+            }
+            const data = await res.json();
+            const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+            const parsed = JSON.parse(rawText.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
+            const restored = restoreBatch(entries, parsed, tokenMap);
+            if (restored) return restored;
+            errs.push(`${model}:empty`);
         }
-        const data = await res.json();
-        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-        const parsed = JSON.parse(rawText.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
-        const restored = restoreBatch(entries, parsed, tokenMap);
-        if (restored) return restored;
-        errs.push(`${model}:empty`);
-    }
+        return null;
+    };
+
+    const errs = [];
+    const initial = [...new Set([preferredModel, "gemini-flash-latest"].filter(Boolean))];
+    const firstHit = await tryModels(initial, errs);
+    if (firstHit) return firstHit;
+
+    const live = (await discoverGeminiModels(apiKey)).filter(m => !initial.includes(m));
+    const secondHit = live.length > 0 ? await tryModels(live, errs) : null;
+    if (secondHit) return secondHit;
+
     throw new Error(errs.join(" | ") || "Gemini failed");
 }
 
 async function translateBatchViaGroq(apiKey, entries, sourceLang, targetLang, preferredModel = "") {
     const { maskedItems, tokenMap } = prepareBatch(entries);
-    const models = [...new Set([preferredModel, "openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"].filter(Boolean))];
-    const errs = [];
-    for (const model of models) {
-        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": `Bearer ${apiKey.trim()}`
-            },
-            signal: AbortSignal.timeout(12000),
-            body: JSON.stringify({
-                model,
-                temperature: 0.1,
-                response_format: { type: "json_object" },
-                messages: [
-                    { role: "system", content: buildLlmSystemPrompt(sourceLang, targetLang) },
-                    { role: "user", content: JSON.stringify(maskedItems) }
-                ]
-            })
-        });
-        if (!res.ok) {
-            const errBody = await res.text().catch(() => "");
-            errs.push(`${model}:${res.status}:${errBody.slice(0, 80)}`);
-            if (res.status === 404) continue;
-            throw new Error(errs.join(" | "));
+    const tryModels = async (models, errs) => {
+        for (const model of models) {
+            const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${apiKey.trim()}`
+                },
+                signal: AbortSignal.timeout(12000),
+                body: JSON.stringify({
+                    model,
+                    temperature: 0.1,
+                    response_format: { type: "json_object" },
+                    messages: [
+                        { role: "system", content: buildLlmSystemPrompt(sourceLang, targetLang) },
+                        { role: "user", content: JSON.stringify(maskedItems) }
+                    ]
+                })
+            });
+            if (!res.ok) {
+                const errBody = await res.text().catch(() => "");
+                errs.push(`${model}:${res.status}:${errBody.slice(0, 80)}`);
+                if (isRetryableModelError(res.status, errBody)) continue;
+                throw new Error(errs.join(" | "));
+            }
+            const data = await res.json();
+            const rawText = data?.choices?.[0]?.message?.content || "";
+            const parsed = JSON.parse(rawText.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
+            const restored = restoreBatch(entries, parsed, tokenMap);
+            if (restored) return restored;
+            errs.push(`${model}:empty`);
         }
-        const data = await res.json();
-        const rawText = data?.choices?.[0]?.message?.content || "";
-        const parsed = JSON.parse(rawText.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
-        const restored = restoreBatch(entries, parsed, tokenMap);
-        if (restored) return restored;
-        errs.push(`${model}:empty`);
-    }
+        return null;
+    };
+
+    const errs = [];
+    const live = await discoverGroqModels(apiKey);
+    const models = [...new Set([preferredModel, ...live, "openai/gpt-oss-20b"].filter(Boolean))];
+    const hit = await tryModels(models, errs);
+    if (hit) return hit;
+
     throw new Error(errs.join(" | ") || "Groq failed");
 }
 
@@ -203,7 +303,8 @@ async function translateSingleWorkersAi(ai, text, sourceLang, targetLang) {
             target_lang: targetLang
         });
         const raw = (res && typeof res.translated_text === "string") ? res.translated_text : masked;
-        return restoreTokens(raw, tokens);
+        const restored = restoreTokens(raw, tokens);
+        return isSuspiciousHallucination(str, restored) ? str : restored;
     } catch (_) {
         return str;
     }
@@ -322,12 +423,12 @@ export default {
 
         // Cache static UI catalog requests by (sourceLang, targetLang, masterHash)
         const cache = caches.default;
-        const cacheKey = masterHash ? `${sourceLang}:${targetLang}:${masterHash}` : null;
+        const cacheKey = masterHash ? `v2:${sourceLang}:${targetLang}:${masterHash}` : null;
         if (cacheKey && memoryUiCache.has(cacheKey)) {
             return new Response(memoryUiCache.get(cacheKey), { status: 200, headers });
         }
         const cacheKeyUrl = masterHash
-            ? `https://hywe-translate-cache.internal/ui/${sourceLang}/${targetLang}/${masterHash}`
+            ? `https://hywe-translate-cache.internal/ui/v2/${sourceLang}/${targetLang}/${masterHash}`
             : null;
         if (cacheKeyUrl) {
             const cached = await cache.match(new Request(cacheKeyUrl));

@@ -212,8 +212,8 @@ let private renderInlineControls
         // Inline Name / Label Input
         input {
             attr.``class`` "nodename"
-            attr.value node.Name
-            "readonly" => (state.IsAnchorForThisView || not state.IsSelected)
+            attr.value (I18n.tLabel node.Name)
+            "readonly" => (state.IsAnchorForThisView || not state.IsSelected || I18n.currentLang() <> "en")
             "autocomplete" => "off"
             "autocorrect" => "off"
             "autocapitalize" => "off"
@@ -273,7 +273,7 @@ let renderDragGhost (draggedNode: TreeNode) (pt: SvgPoint) : Node =
                 div {
                     attr.``class`` "nodename"
                     attr.style "border:none; text-align:center; font-weight:bold; color:#2980b9; pointer-events:none; margin:auto;"
-                    text draggedNode.Name
+                    text (I18n.tLabel draggedNode.Name)
                 }
                 div {
                     attr.``class`` "nodeweight"
@@ -413,9 +413,9 @@ let renderPropertiesBar (model: SubModel) (dispatch: SubMsg -> unit) : Node =
                 span { attr.``class`` "prop-label"; text (I18n.t I18n.K.Node.LabelField) }
                 input {
                     attr.``class`` "prop-input"
-                    attr.value node.Name
+                    attr.value (I18n.tLabel node.Name)
                     attr.placeholder "Name"
-                    "readonly" => isAnchorForThisView
+                    "readonly" => (isAnchorForThisView || I18n.currentLang() <> "en")
                     on.input (fun e -> dispatch (UpdateName (node.Id, string e.Value)))
                     on.change (fun e -> dispatch (CommitNodeName (node.Id, string e.Value)))
                     on.blur (fun _ -> dispatch (CommitNodeName (node.Id, node.Name)))

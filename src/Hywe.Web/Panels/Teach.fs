@@ -438,11 +438,13 @@ let update (js: IJSRuntime) (msg: Message) (model: Model) : (Model * Cmd<Message
                         else
                             sprintf "Described:\n%s\n\nGenerated:\n%s" userDesc genSummary
 
+                    let enSrcCandidate = currentSrc
+                    let enTitleCandidate = model.EnBaselineTitle |> Option.defaultValue finalDesc
+                    let enAuthorCandidate = model.EnBaselineAuthor |> Option.defaultValue model.TeachMetadata.Author
                     let hasNonEnglish =
-                        model.Language <> "en"
-                        || I18n.containsNonAscii currentSrc
+                        I18n.containsNonAscii enSrcCandidate
                         || I18n.containsNonAscii userDesc
-                        || I18n.containsNonAscii finalDesc
+                        || I18n.containsNonAscii enTitleCandidate
 
                     let langTag =
                         if model.Language <> "en" && not (String.IsNullOrWhiteSpace model.Language) then model.Language
@@ -452,16 +454,16 @@ let update (js: IJSRuntime) (msg: Message) (model: Model) : (Model * Cmd<Message
                     let! finalDef, finalCombinedDesc, finalTitle =
                         async {
                             if not hasNonEnglish then
-                                return (currentSrc, combinedDesc, finalDesc)
+                                return (enSrcCandidate, combinedDesc, enTitleCandidate)
                             else
                                 try
                                     let! trRes =
                                         js.InvokeAsync<System.Text.Json.JsonElement>(
                                             "translateHynteractToEnglish",
                                             "https://hynteract.vercel.app/api/generate",
-                                            currentSrc,
+                                            enSrcCandidate,
                                             combinedDesc,
-                                            finalDesc,
+                                            enTitleCandidate,
                                             langTag
                                         ).AsTask() |> Async.AwaitTask
                                     let ok = trRes.GetProperty("ok").GetBoolean()
@@ -470,14 +472,19 @@ let update (js: IJSRuntime) (msg: Message) (model: Model) : (Model * Cmd<Message
                                         let enDesc = trRes.GetProperty("description").GetString()
                                         let enTitle = trRes.GetProperty("explorationDescription").GetString()
                                         let parsedEn = try Lexel.processFullString enDef with _ -> []
-                                        if not (String.IsNullOrWhiteSpace enDef) && not parsedEn.IsEmpty then
-                                            return (enDef, enDesc, enTitle)
-                                        else
-                                            return (currentSrc, combinedDesc, finalDesc)
+                                        let safeDef =
+                                            if not (I18n.containsNonAscii enSrcCandidate) then enSrcCandidate
+                                            elif not (String.IsNullOrWhiteSpace enDef) && not parsedEn.IsEmpty then enDef
+                                            else enSrcCandidate
+                                        let safeTitle =
+                                            if not (I18n.containsNonAscii enTitleCandidate) then enTitleCandidate
+                                            elif not (String.IsNullOrWhiteSpace enTitle) then enTitle
+                                            else enTitleCandidate
+                                        return (safeDef, enDesc, safeTitle)
                                     else
-                                        return (currentSrc, combinedDesc, finalDesc)
+                                        return (enSrcCandidate, combinedDesc, enTitleCandidate)
                                 with _ ->
-                                    return (currentSrc, combinedDesc, finalDesc)
+                                    return (enSrcCandidate, combinedDesc, enTitleCandidate)
                         }
 
                     let origDesc = if hasNonEnglish then userDesc else ""
@@ -488,7 +495,7 @@ let update (js: IJSRuntime) (msg: Message) (model: Model) : (Model * Cmd<Message
                         originalDescription = origDesc
                         configuration = payloadArray
                         explorationDescription = finalTitle
-                        author = model.TeachMetadata.Author
+                        author = enAuthorCandidate
                         svgThumbnail = thumbSvg
                         typology = model.TeachMetadata.Typology
                         scale = model.TeachMetadata.Scale
