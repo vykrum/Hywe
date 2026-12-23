@@ -87,9 +87,9 @@ function restoreBatch(entries, rawObj, tokenMap) {
     return count > 0 ? out : null;
 }
 
-async function translateBatchViaGemini(apiKey, entries, sourceLang, targetLang) {
+async function translateBatchViaGemini(apiKey, entries, sourceLang, targetLang, preferredModel = "") {
     const { maskedItems, tokenMap } = prepareBatch(entries);
-    const models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"];
+    const models = [...new Set([preferredModel, "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"].filter(Boolean))];
     const errs = [];
     for (const model of models) {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
@@ -121,9 +121,9 @@ async function translateBatchViaGemini(apiKey, entries, sourceLang, targetLang) 
     throw new Error(errs.join(" | ") || "Gemini failed");
 }
 
-async function translateBatchViaGroq(apiKey, entries, sourceLang, targetLang) {
+async function translateBatchViaGroq(apiKey, entries, sourceLang, targetLang, preferredModel = "") {
     const { maskedItems, tokenMap } = prepareBatch(entries);
-    const models = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"];
+    const models = [...new Set([preferredModel, "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"].filter(Boolean))];
     const errs = [];
     for (const model of models) {
         const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
@@ -215,7 +215,7 @@ async function translateWithFallback(env, entries, sourceLang, targetLang) {
 
     if (env.GEMINI_API_KEY) {
         try {
-            const out = await runChunkedLlm((c) => translateBatchViaGemini(env.GEMINI_API_KEY, c, sourceLang, targetLang));
+            const out = await runChunkedLlm((c) => translateBatchViaGemini(env.GEMINI_API_KEY, c, sourceLang, targetLang, (env.GEMINI_MODEL || "").trim()));
             if (out && Object.keys(out).length > 0) return { provider: "gemini", translations: out, errors };
             errors.push("gemini: empty output");
         } catch (e) {
@@ -226,7 +226,7 @@ async function translateWithFallback(env, entries, sourceLang, targetLang) {
 
     if (env.GROQ_API_KEY) {
         try {
-            const out = await runChunkedLlm((c) => translateBatchViaGroq(env.GROQ_API_KEY, c, sourceLang, targetLang));
+            const out = await runChunkedLlm((c) => translateBatchViaGroq(env.GROQ_API_KEY, c, sourceLang, targetLang, (env.GROQ_MODEL || "").trim()));
             if (out && Object.keys(out).length > 0) return { provider: "groq", translations: out, errors };
             errors.push("groq: empty output");
         } catch (e) {
