@@ -66,6 +66,22 @@ let labelPosition
 /// <param name="svgId"> Optional id to assign to the SVG element </param>
 /// <returns> Polygon Vertices </returns>
 
+let private computeDensityFontPx (basePx: float) (centers: (float * float)[]) (idx: int) : float =
+    let n = centers.Length
+    if n <= 1 then basePx
+    else
+        let roomFactor = if n <= 6 then 1.0 else Math.Clamp(sqrt (8.0 / float n), 0.62, 1.0)
+        let cx, cy = centers.[idx]
+        let mutable minDist = Double.MaxValue
+        for j = 0 to n - 1 do
+            if j <> idx then
+                let dx = fst centers.[j] - cx
+                let dy = snd centers.[j] - cy
+                let d = sqrt (dx * dx + dy * dy)
+                if d < minDist then minDist <- d
+        let localCap = if minDist = Double.MaxValue then basePx else max 6.5 (minDist * 0.24)
+        max 6.5 (min (basePx * roomFactor) localCap)
+
 let svgCoxels
     (cxl : Cxl[])
     (bdr : (int*int)[][])
@@ -163,9 +179,10 @@ let svgCoxels
 
             // Responsive scale factor to guarantee consistent readable text size on screen
             let svgScale = float wdt / max 200.0 clientW
-            let labelFontSize = sprintf "%.1fpx" (max 10.0 (13.0 * svgScale))
-            let dotRadius = sprintf "%.1f" (max 3.5 (4.5 * svgScale))
-            let textYOffset = max 7.0 (9.0 * svgScale)
+            let baseFontPx = max 10.0 (13.0 * svgScale)
+            let roomDensity = if cxl.Length <= 6 then 1.0 else Math.Clamp(sqrt (8.0 / float cxl.Length), 0.62, 1.0)
+            let dotRadius = sprintf "%.1f" (max 2.5 (4.5 * svgScale * roomDensity))
+            let baseYOffset = max 7.0 (9.0 * svgScale)
             
             // Labels
             let lPs = Array.map(fun a -> 
@@ -248,6 +265,7 @@ let svgCoxels
                         .Elt()
 
                 let prp = Array.map2 (fun (crd, col) lblItem -> crd, col, lblItem) (Array.zip crd2 clr) lbl
+                let centers = lbl |> Array.map snd
 
                 for i, (loops, color, (fullName, (lx, ly))) in prp |> Array.indexed do
                     let xxyy = loops |> Array.tryHead |> Option.defaultValue [||]
@@ -257,16 +275,17 @@ let svgCoxels
                         | _ -> (lx, ly)
 
                     let lines = wrapLabelLines 12 fullName
-                    let fontPx = match Double.TryParse(labelFontSize.Replace("px", "")) with true, v -> v | _ -> 10.0
+                    let fontPx = computeDensityFontPx baseFontPx centers i
+                    let roomYOffset = max 4.5 (baseYOffset * (fontPx / baseFontPx))
                     let lineStep = fontPx * 1.15
-                    let topY = (y - textYOffset) - (float (lines.Length - 1) * lineStep)
+                    let topY = (y - roomYOffset) - (float (lines.Length - 1) * lineStep)
 
                     elt "text" {
                         "x" => $"{x}"
                         "y" => sprintf "%.1f" topY
                         "font-weight" => (if i = 0 then "700" else "400")
                         "fill" => (if i = 0 then "#333333" else "#666666")
-                        "font-size" => labelFontSize
+                        "font-size" => sprintf "%.1fpx" fontPx
                         "font-family" => "Outfit, system-ui, sans-serif"
                         "text-anchor" => "middle"
                         "style" => "pointer-events: none;"
@@ -335,9 +354,11 @@ let generateSvgFromBatchConfig (cfg: BatchConfgrtns) (scl: float) =
     | None -> ()
 
     let svgScale = float wdt / 800.0
-    let labelFontSize = sprintf "%.1fpx" (max 10.0 (13.0 * svgScale))
-    let dotRadius = sprintf "%.1f" (max 3.5 (4.5 * svgScale))
-    let textYOffset = max 7.0 (9.0 * svgScale)
+    let baseFontPx = max 10.0 (13.0 * svgScale)
+    let roomDensity = if cfg.shapes.Length <= 6 then 1.0 else Math.Clamp(sqrt (8.0 / float cfg.shapes.Length), 0.62, 1.0)
+    let dotRadius = sprintf "%.1f" (max 2.5 (4.5 * svgScale * roomDensity))
+    let baseYOffset = max 7.0 (9.0 * svgScale)
+    let centers = cfg.shapes |> Array.map (fun s -> s.lx * scl + padd, s.ly * scl + padd)
 
     // Shapes
     for i, s in cfg.shapes |> Array.indexed do
@@ -353,9 +374,10 @@ let generateSvgFromBatchConfig (cfg: BatchConfgrtns) (scl: float) =
             let tx = s.lx * scl + padd
             let ty = s.ly * scl + padd
             let lines = wrapLabelLines 12 s.name
-            let fontPx = match Double.TryParse(labelFontSize.Replace("px", "")) with true, v -> v | _ -> 10.0
+            let fontPx = computeDensityFontPx baseFontPx centers i
+            let roomYOffset = max 4.5 (baseYOffset * (fontPx / baseFontPx))
             let lineStep = fontPx * 1.15
-            let topY = (ty - textYOffset) - (float (lines.Length - 1) * lineStep)
+            let topY = (ty - roomYOffset) - (float (lines.Length - 1) * lineStep)
             let fw = if i = 0 then "700" else "400"
             let fl = if i = 0 then "#333333" else "#666666"
             let tspans =
@@ -364,7 +386,7 @@ let generateSvgFromBatchConfig (cfg: BatchConfgrtns) (scl: float) =
                     let dy = if li = 0 then "0" else "1.15em"
                     $"""<tspan x="{tx}" dy="{dy}">{escapeXml ln}</tspan>""")
                 |> String.concat ""
-            append $"""    <text x="{tx}" y="{topY:F1}" font-weight="{fw}" fill="{fl}" font-size="{labelFontSize}" font-family="Outfit, system-ui, sans-serif" text-anchor="middle" style="pointer-events: none;">{tspans}</text>
+            append $"""    <text x="{tx}" y="{topY:F1}" font-weight="{fw}" fill="{fl}" font-size="{fontPx:F1}px" font-family="Outfit, system-ui, sans-serif" text-anchor="middle" style="pointer-events: none;">{tspans}</text>
 """
             append $"""    <circle cx="{tx}" cy="{ty}" r="{dotRadius}" fill="{s.color}" />
 """
