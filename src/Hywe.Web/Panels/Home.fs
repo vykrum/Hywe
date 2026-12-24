@@ -19,13 +19,6 @@ let private iconMic =
         elt "path" { "d" => "M12 2a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3 M8 22h8" }
     }
 
-let private iconSend =
-    svg {
-        "viewBox" => "0 0 24 24"
-        attr.style "width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;"
-        elt "path" { "d" => "M12 19V5 M5 12l7-7 7 7" }
-    }
-
 let private iconArrowRight =
     svg {
         "viewBox" => "0 0 24 24"
@@ -35,12 +28,11 @@ let private iconArrowRight =
 
 let view (model: Model) (dispatch: Message -> unit) =
     let canSubmit = not model.IsGeneratingSyntax && not (String.IsNullOrWhiteSpace model.DescribePrompt)
-    let placeholderText = "What would you like to weave?"
-
-    let spaceStationPrompt = "How about generating a space station?"
+    let placeholderText = I18n.t I18n.K.Describe.HomePlaceholder
+    let spaceStationPrompt = I18n.t I18n.K.Describe.SampleSpace
     let samplePrompts = [
-        "Generate a 2-story office with a busy lobby and retail downstairs, and quiet suites above."
-        "Sketch out a 3-bedroom house on a 30m x 20m site boundary: a 20 sqm living room opening to a 14 sqm dining area, a 12 sqm kitchen with utility, a tucked-away study, and three bedrooms—each with its own closet and en-suite bath."
+        I18n.t I18n.K.Describe.SampleOffice
+        I18n.t I18n.K.Describe.SampleResidence
     ]
 
     div {
@@ -55,11 +47,11 @@ let view (model: Model) (dispatch: Message -> unit) =
                 attr.style "display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 0 2px;"
                 div {
                     attr.style "font-size: 1.05rem; font-weight: 700; color: var(--color-text-main, #333); letter-spacing: -0.01em;"
-                    text "Weave spatial configurations with H Y W E"
+                    text (I18n.t I18n.K.Describe.HomeTitle)
                 }
                 div {
                     attr.style "font-size: 0.84rem; color: var(--color-text-muted, #666); line-height: 1.45;"
-                    text "Explore architecture from relationships rather than geometry."
+                    text (I18n.t I18n.K.Describe.HomeSubtitle)
                 }
             }
 
@@ -82,9 +74,9 @@ let view (model: Model) (dispatch: Message -> unit) =
                             dispatch SubmitBotPrompt)
                 }
 
-                // Action row: Language selector (left of mic), Mic, Generate
+                // Action row: Language selector (left), GENERATE (centered, shorter & longer), Mic (right)
                 div {
-                    attr.style "display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 4px 10px 10px 12px;"
+                    attr.style "display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 12px 10px 12px;"
 
                     div {
                         attr.style "position: relative; display: flex; align-items: center;"
@@ -101,6 +93,7 @@ let view (model: Model) (dispatch: Message -> unit) =
                         if model.ShowLangDropdown then
                             div {
                                 attr.``class`` "hywe-header-lang-menu"
+                                attr.style "left: 0; right: auto;"
                                 for loc in I18n.dropdownLocales model.IsIndianLocale model.CustomLocales do
                                     button {
                                         attr.``type`` "button"
@@ -122,21 +115,10 @@ let view (model: Model) (dispatch: Message -> unit) =
                     }
 
                     button {
-                        attr.id "describe-voice-btn"
-                        attr.``type`` "button"
-                        attr.``class`` (if model.IsDescribeRecording then "hywe-btn active-recording" else "hywe-btn")
-                        attr.style "padding: 6px; border: none; background: transparent; border-radius: 999px;"
-                        attr.title "Speak instruction or question"
-                        attr.disabled (model.IsGeneratingSyntax || model.IsDescribeRecording)
-                        on.click (fun _ -> dispatch BotVoiceCapture)
-                        iconMic
-                    }
-
-                    button {
                         attr.id "hywe-hyweave"
                         attr.``type`` "button"
                         attr.``class`` "hywe-btn"
-                        attr.style (sprintf "width: 30px; height: 30px; padding: 0; border: none; border-radius: 999px; background: %s; color: #ffffff; opacity: %s;"
+                        attr.style (sprintf "flex: 1; max-width: 240px; height: 24px; padding: 0 18px; border: none; border-radius: 999px; background: %s; color: #ffffff; font-size: 0.70rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; opacity: %s;"
                             (if canSubmit || model.IsGeneratingSyntax then "var(--color-primary, #363636)" else "#cbd5e1")
                             (if canSubmit || model.IsGeneratingSyntax then "1" else "0.7"))
                         attr.title (I18n.t I18n.K.Describe.Generate)
@@ -145,7 +127,18 @@ let view (model: Model) (dispatch: Message -> unit) =
                         if model.IsGeneratingSyntax then
                             span { attr.key "gen-spinner"; attr.``class`` "spinner" }
                         else
-                            iconSend
+                            text (I18n.t I18n.K.Describe.Generate)
+                    }
+
+                    button {
+                        attr.id "describe-voice-btn"
+                        attr.``type`` "button"
+                        attr.``class`` (if model.IsDescribeRecording then "hywe-btn active-recording" else "hywe-btn")
+                        attr.style "padding: 6px; border: none; background: transparent; border-radius: 999px;"
+                        attr.title (I18n.t I18n.K.Describe.VoiceTitle)
+                        attr.disabled (model.IsGeneratingSyntax || model.IsDescribeRecording)
+                        on.click (fun _ -> dispatch BotVoiceCapture)
+                        iconMic
                     }
                 }
             }
@@ -161,7 +154,7 @@ let view (model: Model) (dispatch: Message -> unit) =
                         attr.``class`` "hywe-btn"
                         attr.style "width: 100%; justify-content: space-between; padding: 10px 14px; border-radius: 10px; font-size: 0.82rem; font-weight: 600; color: var(--color-text-main, #333); background: transparent; border: 1px solid #cbd5e1; white-space: normal; text-align: left;"
                         on.click (fun _ -> dispatch (SetActivePanel TreePanel))
-                        span { text "Continue previous session" }
+                        span { text (I18n.t I18n.K.Describe.ContinueSession) }
                         iconArrowRight
                     }
 
@@ -191,7 +184,7 @@ let view (model: Model) (dispatch: Message -> unit) =
                     | Some pct ->
                         div {
                             attr.style "font-size: 0.8rem; opacity: 0.85;"
-                            text (sprintf "Downloading AI model to cache: %d%%" pct)
+                            text (String.Format(I18n.t I18n.K.Describe.DownloadModelFmt, pct))
                         }
                         div {
                             attr.style "width: 100%; height: 4px; background: rgba(128,128,128,0.25); border-radius: 2px; overflow: hidden;"

@@ -152,7 +152,7 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
 
                 div {
                     attr.id "tree-mode-toolbar"
-                    attr.style "position: absolute; top: 36px; right: 14px; z-index: 25; display: flex; flex-direction: column; align-items: center; gap: 6px;"
+                    attr.style "position: absolute; top: 26px; right: 14px; z-index: 25; display: flex; flex-direction: column; align-items: center; gap: 6px;"
 
                     button {
                         attr.id "tree-floating-mode-btn"

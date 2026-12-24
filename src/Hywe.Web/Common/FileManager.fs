@@ -208,8 +208,9 @@ let importFromHyw (content: string) (current: PolygonEditorModel) : EditorState 
         |> Option.defaultValue false
 
     let impliedBoundary = not hasExplicitPolygons && hasExplicitDims && not hasExplicitX1
+    let needsRectFromDims = not hasExplicitPolygons && (impliedBoundary || not baseState.UseAbsolute)
     let baseWithImplied =
-        if impliedBoundary then
+        if needsRectFromDims then
             let w = headAttrsOpt |> Option.bind (fun a -> a.Width) |> Option.defaultValue 30.0 |> max 10.0
             let h = headAttrsOpt |> Option.bind (fun a -> a.Height) |> Option.defaultValue 30.0 |> max 10.0
             let rectStr = sprintf "0,0,%g,0,%g,%g,0,%g" w h w h

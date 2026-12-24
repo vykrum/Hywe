@@ -472,30 +472,34 @@ let viewEditorPanel (model: Model) (dispatch: Message -> unit) =
         }
 
 let viewUnifiedBotBar (model: Model) (dispatch: Message -> unit) =
+    let canSubmit = not model.IsGeneratingSyntax && not (System.String.IsNullOrWhiteSpace model.DescribePrompt)
     div {
         attr.id "hywe-unified-bot-bar"
         attr.style "width: 100%; max-width: 680px; display: flex; flex-direction: column; gap: 6px; padding: 4px 12px 0 12px; box-sizing: border-box;"
         div {
-            attr.style "display: flex; align-items: center; gap: 6px; width: 100%;"
+            attr.style "display: flex; align-items: center; gap: 6px; width: 100%; background: rgba(15, 23, 42, 0.03); border-radius: 999px; padding: 3px 6px 3px 12px; box-sizing: border-box;"
+            span {
+                attr.style "color: #94a3b8; display: flex; align-items: center; pointer-events: none; flex-shrink: 0;"
+                iconDescribeBtn
+            }
             input {
                 attr.id "hywe-bot-input"
                 attr.``type`` "text"
-                attr.``class`` "hyweSyntax"
-                attr.style "flex: 1; min-height: 34px; padding: 6px 10px; font-family: inherit; font-size: 0.84rem;"
-                attr.placeholder "Ask Hywe, edit graph (e.g. 'add bedroom 15'), or describe a layout..."
+                attr.style "flex: 1; min-width: 0; min-height: 32px; border: none; outline: none; box-shadow: none; background: transparent; padding: 4px 4px; font-family: var(--font-sans, inherit); font-size: 0.85rem; color: var(--color-text-main, #333);"
+                attr.placeholder (I18n.t I18n.K.Describe.BotPlaceholder)
                 attr.value model.DescribePrompt
                 attr.disabled model.IsGeneratingSyntax
                 on.input (fun e -> dispatch (SetDescribePrompt (unbox<string> e.Value)))
                 on.keydown (fun e ->
-                    if e.Key = "Enter" && not model.IsGeneratingSyntax && not (System.String.IsNullOrWhiteSpace model.DescribePrompt) then
+                    if e.Key = "Enter" && canSubmit then
                         dispatch SubmitBotPrompt)
             }
             button {
                 attr.id "hywe-bot-voice-btn"
                 attr.``type`` "button"
                 attr.``class`` (if model.IsDescribeRecording || model.IsTreeVoiceRecording then "hywe-btn active-recording" else "hywe-btn")
-                attr.style "padding: 6px;"
-                attr.title "Speak instruction or question"
+                attr.style "padding: 6px; border: none; background: transparent; border-radius: 999px; flex-shrink: 0;"
+                attr.title (I18n.t I18n.K.Describe.VoiceTitle)
                 attr.disabled (model.IsGeneratingSyntax || model.IsDescribeRecording || model.IsTreeVoiceRecording)
                 on.click (fun _ -> dispatch BotVoiceCapture)
                 iconMicBtn
@@ -504,14 +508,16 @@ let viewUnifiedBotBar (model: Model) (dispatch: Message -> unit) =
                 attr.id "hywe-bot-send-btn"
                 attr.``type`` "button"
                 attr.``class`` "hywe-btn"
-                attr.style "padding: 6px 10px; font-size: 0.8rem;"
-                attr.title "Run instruction or ask Hywe"
-                attr.disabled (model.IsGeneratingSyntax || System.String.IsNullOrWhiteSpace model.DescribePrompt)
+                attr.style (sprintf "width: 28px; height: 28px; padding: 0; border: none; border-radius: 999px; background: %s; color: #ffffff; opacity: %s; flex-shrink: 0;"
+                    (if canSubmit || model.IsGeneratingSyntax then "var(--color-primary, #363636)" else "#cbd5e1")
+                    (if canSubmit || model.IsGeneratingSyntax then "1" else "0.7"))
+                attr.title (I18n.t I18n.K.Describe.BotSendTitle)
+                attr.disabled (not canSubmit)
                 on.click (fun _ -> dispatch SubmitBotPrompt)
                 if model.IsGeneratingSyntax then
                     span { attr.``class`` "spinner" }
                 else
-                    iconDescribeBtn
+                    rawHtml """<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5 M5 12l7-7 7 7"/></svg>"""
             }
         }
         match model.BotReply with
