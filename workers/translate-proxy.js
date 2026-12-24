@@ -1,5 +1,5 @@
 /**
- * Cloudflare Worker: HYWE Multilingual Translation Proxy
+ * Cloudflare Worker: HYWE Multilingual Translation Proxyhttps://github.com/vykrum/vykrum.git
  *
  * Translation chain (automatic fallback):
  *   1. Groq API (env.GROQ_API_KEY)     — fast (~1s) architectural & Indic LLM

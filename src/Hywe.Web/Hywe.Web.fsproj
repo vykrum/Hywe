@@ -59,6 +59,7 @@
 		<Compile Include="Common/FileManager.fs" />
 
 		<!-- Feature Panels -->
+		<Compile Include="Panels/Home.fs" />
 		<Compile Include="Panels/Boundary.fs" />
 		<Compile Include="Panels/Analyze.fs" />
 		<Compile Include="Panels/Report.fs" />

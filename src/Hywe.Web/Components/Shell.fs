@@ -33,46 +33,47 @@ let siteHeader (model: Model) (dispatch: Message -> unit) =
                     attr.alt "HYWE acronym"
                 }
             }
-            div {
-                attr.style "position: absolute; right: 10px; top: 50%; transform: translateY(-50%); z-index: 1001; display: flex; align-items: center; gap: 5px;"
-                if model.IsTranslatingUi then
-                    span {
-                        attr.style "font-size: 9px; color: #cbd5e1; white-space: nowrap;"
-                        text "…"
-                    }
+            if model.ActivePanel <> HomePanel then
                 div {
-                    attr.style "position: relative; display: flex; align-items: center;"
-                    button {
-                        attr.``type`` "button"
-                        attr.``class`` "hywe-header-lang"
-                        attr.title (I18n.t I18n.K.Meta.LangTitle)
-                        on.click (fun _ -> dispatch ToggleLangDropdown)
-                        span { text (I18n.getLocaleInfo model.Language).ShortLabel }
-                        rawHtml """<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 3px; opacity: 0.8;"><polyline points="3 4.5 6 7.5 9 4.5"></polyline></svg>"""
-                    }
-                    if model.ShowLangDropdown then
-                        div {
-                            attr.``class`` "hywe-header-lang-menu"
-                            for loc in I18n.dropdownLocales model.IsIndianLocale model.CustomLocales do
+                    attr.style "position: absolute; right: 10px; top: 50%; transform: translateY(-50%); z-index: 1001; display: flex; align-items: center; gap: 5px;"
+                    if model.IsTranslatingUi then
+                        span {
+                            attr.style "font-size: 9px; color: #cbd5e1; white-space: nowrap;"
+                            text "…"
+                        }
+                    div {
+                        attr.style "position: relative; display: flex; align-items: center;"
+                        button {
+                            attr.``type`` "button"
+                            attr.``class`` "hywe-header-lang"
+                            attr.title (I18n.t I18n.K.Meta.LangTitle)
+                            on.click (fun _ -> dispatch ToggleLangDropdown)
+                            span { text (I18n.getLocaleInfo model.Language).ShortLabel }
+                            rawHtml """<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 3px; opacity: 0.8;"><polyline points="3 4.5 6 7.5 9 4.5"></polyline></svg>"""
+                        }
+                        if model.ShowLangDropdown then
+                            div {
+                                attr.``class`` "hywe-header-lang-menu"
+                                for loc in I18n.dropdownLocales model.IsIndianLocale model.CustomLocales do
+                                    button {
+                                        attr.``type`` "button"
+                                        attr.``class`` (if loc.Code = model.Language then "hywe-header-lang-item active" else "hywe-header-lang-item")
+                                        attr.title loc.NativeName
+                                        on.click (fun _ -> dispatch (SetLanguage loc.Code))
+                                        span { attr.style "font-weight: 500;"; text loc.ShortLabel }
+                                        span { attr.style "opacity: 0.75; font-size: 10px;"; text loc.NativeName }
+                                    }
                                 button {
                                     attr.``type`` "button"
-                                    attr.``class`` (if loc.Code = model.Language then "hywe-header-lang-item active" else "hywe-header-lang-item")
-                                    attr.title loc.NativeName
-                                    on.click (fun _ -> dispatch (SetLanguage loc.Code))
-                                    span { attr.style "font-weight: 500;"; text loc.ShortLabel }
-                                    span { attr.style "opacity: 0.75; font-size: 10px;"; text loc.NativeName }
+                                    attr.``class`` "hywe-header-lang-item hywe-header-lang-more"
+                                    attr.title (I18n.t I18n.K.Meta.LoadMoreLangs)
+                                    on.click (fun _ -> dispatch OpenLangModal)
+                                    span { text "+" }
+                                    span { attr.style "opacity: 0.75; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"; text (I18n.t I18n.K.Meta.LoadMoreLangs) }
                                 }
-                            button {
-                                attr.``type`` "button"
-                                attr.``class`` "hywe-header-lang-item hywe-header-lang-more"
-                                attr.title (I18n.t I18n.K.Meta.LoadMoreLangs)
-                                on.click (fun _ -> dispatch OpenLangModal)
-                                span { text "+" }
-                                span { attr.style "opacity: 0.75; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"; text (I18n.t I18n.K.Meta.LoadMoreLangs) }
                             }
-                        }
+                    }
                 }
-            }
         }
     }
 

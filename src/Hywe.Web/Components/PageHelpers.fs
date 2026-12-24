@@ -38,6 +38,8 @@ let handleSetActivePanel (js: Microsoft.JSInterop.IJSRuntime) (model: Model) (pa
 
     let baseModel, baseCmd =
         match panel with
+        | HomePanel ->
+            { model with ActivePanel = HomePanel; DescribeError = None; BotReply = None; IsWorkspaceCollapsed = true }, Cmd.none
         | TreePanel ->
             { model with ActivePanel = TreePanel; IsWorkspaceCollapsed = true }, Cmd.none
         | BatchPanel ->
@@ -168,7 +170,7 @@ let handleToggleEditorMode (model: Model) : Model * Cmd<Message> =
         }, Cmd.none
 
     | Describe ->
-        { model with EditorMode = Interactive; DescribeError = None }, Cmd.none
+        { model with EditorMode = Interactive; DescribeError = None; BotReply = None }, Cmd.none
 
 let handleSetEditorMode (targetMode: EditorMode) (model: Model) : Model * Cmd<Message> =
     if model.EditorMode = targetMode then
@@ -178,7 +180,7 @@ let handleSetEditorMode (targetMode: EditorMode) (model: Model) : Model * Cmd<Me
         | Syntax, _ ->
             let synced = syncSyntaxToModel model.SrcOfTrth model
             match synced.ParseError with
-            | false -> { synced with EditorMode = targetMode; DescribeError = None }, Cmd.none
+            | false -> { synced with EditorMode = targetMode; DescribeError = None; BotReply = None }, Cmd.none
             | true -> { model with Tree = model.LastValidTree; ParseError = true }, Cmd.none
         | Interactive, (Syntax | Describe) ->
             let newOutput =
@@ -197,9 +199,10 @@ let handleSetEditorMode (targetMode: EditorMode) (model: Model) : Model * Cmd<Me
                 EditorMode = targetMode
                 ParseError = false
                 DescribeError = None
+                BotReply = None
             }, Cmd.none
         | Describe, (Interactive | Syntax) ->
-            { model with EditorMode = targetMode; DescribeError = None }, Cmd.none
+            { model with EditorMode = targetMode; DescribeError = None; BotReply = None }, Cmd.none
         | _ ->
             { model with EditorMode = targetMode }, Cmd.none
 
