@@ -40,13 +40,13 @@ let getIdToLabelMap (tree: SubModel) : Map<string, string> =
 
 let resolveLabel (idToLabel: Map<string, string>) (rfid: string) (currentName: string) =
     if not (String.IsNullOrWhiteSpace currentName) && currentName <> rfid then
-        currentName
+        I18n.tLabel currentName
     else
         let stripped = if rfid.Contains(".") then rfid.Substring(rfid.IndexOf('.') + 1) else rfid
         idToLabel
         |> Map.tryFind rfid
         |> Option.orElse (idToLabel |> Map.tryFind stripped)
-        |> Option.defaultValue (if not (String.IsNullOrWhiteSpace currentName) then currentName else rfid)
+        |> Option.defaultValue (if not (String.IsNullOrWhiteSpace currentName) then I18n.tLabel currentName else rfid)
 
 let getMarkerTitle (marker: string) =
     match marker.StartsWith("N") with
@@ -193,8 +193,13 @@ let renderFloorPlanSvg (shapes: BatchComponent[]) (wtmkShapes: BatchComponent[] 
     </g>
     </svg>""" (minX - pad - ox) (minY - pad - oy) (w + 2.0 * pad) (h + 2.0 * pad) 0.0 0.0 wtmkPolygons polygons boundaries labels
 
+let rec private localizeTree (node: TreeNode) : TreeNode =
+    { node with
+        Name = I18n.tLabel node.Name
+        Children = node.Children |> List.map localizeTree }
+
 let renderFlowchartSvg (root: TreeNode) (colorMap: Map<string, string>) (maxW: float option) (maxH: float option) : string =
-    Visualization.renderSvgToString root colorMap maxW maxH
+    Visualization.renderSvgToString (localizeTree root) colorMap maxW maxH
 
 let renderAreaTable (cxls: Cxl[]) (cxlAvl: int[]) (colorMap: Map<string, string>) (elv: int) (idToLabelMap: Map<string, string>) : string =
     let fontSize = 
