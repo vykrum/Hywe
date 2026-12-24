@@ -107,6 +107,7 @@ let initModel =
         DescribeDownloadProgress = None
         DescribeError = None
         BotReply = None
+        BotSuggestedTitle = None
         HasSavedSession = false
         PolygonExport = initialPolygonExport
         BatchProgress = 0
@@ -972,6 +973,8 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         let prompt = model.DescribePrompt.Trim()
         if String.IsNullOrWhiteSpace prompt then
             { model with DescribeError = Some (I18n.t I18n.K.Describe.PromptRequired) }, Cmd.none
+        elif prompt = (I18n.t I18n.K.Describe.SampleSpace).Trim() || prompt = "How about generating a space station?" then
+            model, Cmd.ofMsg (ApplyGeneratedSyntax PageElements.beeyond)
         else
             // Fast-path: deterministic local commands (add/move/nest/undo/redo/weave)
             let fastResult =
@@ -1057,21 +1060,24 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                                 let syntax =
                                     let mutable p = Unchecked.defaultof<System.Text.Json.JsonElement>
                                     if res.TryGetProperty("syntax", &p) then p.GetString() else ""
+                                let title =
+                                    let mutable p = Unchecked.defaultof<System.Text.Json.JsonElement>
+                                    if res.TryGetProperty("title", &p) then p.GetString() else ""
                                 let answer =
                                     let mutable p = Unchecked.defaultof<System.Text.Json.JsonElement>
                                     if res.TryGetProperty("answer", &p) then p.GetString() else ""
                                 let err =
                                     let mutable p = Unchecked.defaultof<System.Text.Json.JsonElement>
                                     if res.TryGetProperty("error", &p) then p.GetString() else ""
-                                dispatch (BotResponseReceived (ok, kind, syntax, answer, err))
+                                dispatch (BotResponseReceived (ok, kind, syntax, title, answer, err))
                             with ex ->
-                                dispatch (BotResponseReceived (false, "error", "", "", ex.Message))
+                                dispatch (BotResponseReceived (false, "error", "", "", "", ex.Message))
                             match refOpt with Some r -> r.Dispose() | None -> ()
                         } |> Async.StartImmediate
                 ]
-                { model with IsGeneratingSyntax = true; DescribeDownloadProgress = None; DescribeError = None; BotReply = None }, runCmd
+                { model with IsGeneratingSyntax = true; DescribeDownloadProgress = None; DescribeError = None; BotReply = None; BotSuggestedTitle = None }, runCmd
 
-    | BotResponseReceived (ok, kind, rawSyntax, answer, err) ->
+    | BotResponseReceived (ok, kind, rawSyntax, suggestedTitle, answer, err) ->
         if not ok then
             let errMsg = if String.IsNullOrWhiteSpace err then (I18n.t I18n.K.Describe.NoResponse) else err
             { model with IsGeneratingSyntax = false; DescribeDownloadProgress = None; DescribeError = Some errMsg }, Cmd.none
@@ -1118,11 +1124,13 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                         else
                             let shared = Set.intersect currentLabels newLabels |> Set.count
                             float shared / float currentLabels.Count
+                    let titleOpt = if String.IsNullOrWhiteSpace suggestedTitle then None else Some (suggestedTitle.Trim())
                     if overlapRatio < 0.25 then
                         { model with
                             IsGeneratingSyntax = false
                             DescribeDownloadProgress = None
                             DescribeError = None
+                            BotSuggestedTitle = titleOpt
                             PendingConfirm = Some (ConfirmAction.ReplaceWithGeneratedSyntax processed)
                         }, ensureGroupsCmd model.Language [ "confirm" ]
                     else
@@ -1130,6 +1138,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                             IsGeneratingSyntax = false
                             DescribeDownloadProgress = None
                             DescribeError = None
+                            BotSuggestedTitle = titleOpt
                             PendingConfirm = None
                         }, Cmd.ofMsg (ApplyGeneratedSyntax processed)
             with _ ->
@@ -1272,6 +1281,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                             IsGeneratingSyntax = false
                             DescribeDownloadProgress = None
                             DescribeError = None
+                            BotSuggestedTitle = None
                             PendingConfirm = Some (ConfirmAction.ReplaceWithGeneratedSyntax processed)
                         }, ensureGroupsCmd model.Language [ "confirm" ]
                     else
@@ -1279,12 +1289,57 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                             IsGeneratingSyntax = false
                             DescribeDownloadProgress = None
                             DescribeError = None
+                            BotSuggestedTitle = None
                             PendingConfirm = None
                         }, Cmd.ofMsg (ApplyGeneratedSyntax processed)
             with _ ->
                 { model with IsGeneratingSyntax = false; DescribeDownloadProgress = None; DescribeError = Some "Generated syntax was invalid. Please try rephrasing." }, Cmd.none
 
     | ApplyGeneratedSyntax processed ->
+        let extractLabelsFromSrc (s: string) =
+            try
+                Lexel.processFullString s
+                |> List.collect (function
+                    | Lexel.Level l -> l.Tree |> List.collect id
+                    | Lexel.Nest n -> n.Tree |> List.collect id)
+                |> List.map (fun n -> n.Label.Trim().ToLowerInvariant())
+                |> List.filter (fun x -> x <> "")
+                |> Set.ofList
+            with _ -> Set.empty
+        let prevLabels = extractLabelsFromSrc model.SrcOfTrth
+        let nextLabels = extractLabelsFromSrc processed
+        let isReplacingConfig =
+            model.ActivePanel = HomePanel ||
+            model.PendingConfirm.IsSome ||
+            prevLabels.IsEmpty ||
+            (float (Set.intersect prevLabels nextLabels |> Set.count) / float prevLabels.Count) < 0.25
+        let deriveWeaveName (suggestedOpt: string option) (prompt: string) (tree: SubModel) =
+            match suggestedOpt with
+            | Some t when not (String.IsNullOrWhiteSpace t) -> t.Trim()
+            | _ ->
+                let cleaned =
+                    System.Text.RegularExpressions.Regex.Replace(
+                        prompt.Trim(),
+                        @"^(?:how\s+about\s+(?:generating|creating|making|designing|building)?|put\s+together|sketch\s+out|generate|create|design|build|make|weave)\s+(?:an?\s+|the\s+)?",
+                        "",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase
+                    )
+                let headClause =
+                    System.Text.RegularExpressions.Regex.Split(
+                        cleaned,
+                        @"(?:[:,.?!]|\s+(?:with|on\s+a|featuring|including|that\s+has)\b)",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase
+                    ).[0].Trim()
+                let candidate =
+                    if String.IsNullOrWhiteSpace headClause then
+                        match tree.Levels |> Map.tryFind 0 with
+                        | Some root when not (String.IsNullOrWhiteSpace root.Name) -> root.Name
+                        | _ -> "Weave"
+                    else
+                        let words = headClause.Split([|' '|], StringSplitOptions.RemoveEmptyEntries)
+                        let shortPhrase = words |> Array.truncate 5 |> String.concat " "
+                        System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(shortPhrase.ToLowerInvariant())
+                candidate
         let cleanModel =
             { model with
                 IsGeneratingSyntax = false
@@ -1334,9 +1389,26 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                         Cmd.ofMsg TranslateActiveTree
                     ]
                 else Cmd.none
-            { m with
+            let mWithTitle =
+                if isReplacingConfig then
+                    let newTitle = deriveWeaveName model.BotSuggestedTitle model.DescribePrompt m.Tree
+                    try
+                        js.InvokeVoidAsync("localStorage.setItem", "hywe_title", newTitle) |> ignore
+                        if m.Language = "en" || not (I18n.containsNonAscii newTitle) then
+                            js.InvokeVoidAsync("localStorage.setItem", "hywe_title_en", newTitle) |> ignore
+                        else
+                            js.InvokeVoidAsync("localStorage.removeItem", "hywe_title_en") |> ignore
+                    with _ -> ()
+                    { m with
+                        TeachMetadata = { m.TeachMetadata with ExplorationDescription = newTitle }
+                        ReportOptions = { m.ReportOptions with ProjectTitle = newTitle }
+                        EnBaselineTitle = if m.Language = "en" || not (I18n.containsNonAscii newTitle) then Some newTitle else None
+                        LoadedCommunityAuthor = None }
+                else
+                    m
+            { mWithTitle with
                 SrcOfTrth = finalSrc
-                LastValidTree = m.Tree
+                LastValidTree = mWithTitle.Tree
                 Derived = newDerived
                 PolygonEditor = newState
                 PolygonExport = newExport
@@ -1344,6 +1416,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                 LayoutCache = Map.empty
                 NeedsHyweave = true
                 DescribePrompt = ""
+                BotSuggestedTitle = None
                 ActivePanel = TreePanel
                 EditorMode = Interactive
             }, translateCmd
