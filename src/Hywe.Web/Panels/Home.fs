@@ -91,9 +91,10 @@ let view (model: Model) (dispatch: Message -> unit) =
                             rawHtml """<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 2px; opacity: 0.75;"><polyline points="3 4.5 6 7.5 9 4.5"></polyline></svg>"""
                         }
                         if model.ShowLangDropdown then
+                            let isRtl = (I18n.getLocaleInfo model.Language).IsRtl
                             div {
                                 attr.``class`` "hywe-header-lang-menu"
-                                attr.style "left: 0; right: auto;"
+                                attr.style (if isRtl then "right: 0; left: auto;" else "left: 0; right: auto;")
                                 for loc in I18n.dropdownLocales model.IsIndianLocale model.CustomLocales do
                                     button {
                                         attr.``type`` "button"
