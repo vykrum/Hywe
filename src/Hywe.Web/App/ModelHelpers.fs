@@ -479,7 +479,7 @@ let viewUnifiedBotBar (model: Model) (dispatch: Message -> unit) =
         div {
             attr.style "display: flex; align-items: center; gap: 6px; width: 100%; background: rgba(15, 23, 42, 0.03); border-radius: 999px; padding: 3px 6px 3px 12px; box-sizing: border-box;"
             span {
-                attr.style "color: #94a3b8; display: flex; align-items: center; pointer-events: none; flex-shrink: 0;"
+                attr.style "color: var(--color-text-muted, #666); display: flex; align-items: center; pointer-events: none; flex-shrink: 0;"
                 iconDescribeBtn
             }
             input {

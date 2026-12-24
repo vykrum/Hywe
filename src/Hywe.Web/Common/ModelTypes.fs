@@ -339,6 +339,7 @@ type Model =
         DescribeDownloadProgress : int option
         DescribeError : string option
         BotReply : string option
+        BotSuggestedTitle : string option
         HasSavedSession : bool
         PolygonExport: PolygonExportData
         BatchProgress: int
@@ -522,7 +523,7 @@ type Message =
     | SubmitBotPrompt
     | BotVoiceCapture
     | BotVoiceResult of string
-    | BotResponseReceived of ok: bool * kind: string * syntax: string * answer: string * error: string
+    | BotResponseReceived of ok: bool * kind: string * syntax: string * title: string * answer: string * error: string
     | ApplyGeneratedSyntax of syntax: string
     | ToggleBoundary
     | ExportPdfRequested

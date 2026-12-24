@@ -47,14 +47,21 @@ let private wrapLabelLines (name: string) : string[] =
             let line2 = String.Join(" ", tokens.[bestIdx ..])
             [| line1; line2 |]
 
+let private effectiveLineWidth (s: string) : float =
+    s |> Seq.sumBy (fun c -> if int c > 127 then 1.55 else 1.0)
+
+let private computeNameFontSize (lines: string[]) : int =
+    let maxEff = lines |> Array.map effectiveLineWidth |> Array.max
+    if maxEff <= 6.5 then 10
+    elif maxEff <= 9.5 then 8
+    elif maxEff <= 13.5 then 7
+    else 6
+
 let rec private layoutTreeViz (node: TreeNode) (depth: int) (currentX: float) : TreeNode * float =
     let verticalSpacing = 55.0 // 40 (height) + 15 (gap)
     let lines = wrapLabelLines node.Name
     let maxLineChars = lines |> Array.map (fun l -> l.Length) |> Array.max
-    let fontSize =
-        if maxLineChars <= 9 then 11.0
-        elif maxLineChars <= 13 then 9.0
-        else 8.0
+    let fontSize = float (computeNameFontSize lines)
     let selfWidth = max 74.0 (float maxLineChars * (fontSize * 0.62) + 18.0)
 
     let laidOutChildren, childrenNextX =
@@ -169,11 +176,7 @@ let generateVisualElements (root: TreeNode) (colorMap: Map<string, string>) (for
                 
                 let textFill = "#333"
                 let lines = wrapLabelLines safeName
-                let maxLineChars = lines |> Array.map (fun l -> l.Length) |> Array.max
-                let nameFontSz =
-                    if maxLineChars <= 9 then 11
-                    elif maxLineChars <= 13 then 9
-                    else 8
+                let nameFontSz = computeNameFontSize lines
                 let nameTexts =
                     if lines.Length = 1 then
                         [ VText(node.X, node.Y - 6.0, nameFontSz, "middle", textFill, lines.[0]) ]

@@ -265,7 +265,7 @@ let renderAdjacencyMatrix (cxls: Cxl[]) (colorMap: Map<string, string>) (idToLab
         | l when l > 25 -> "6px"
         | l when l > 15 -> "7.5px"
         | _ -> "9px"
-    let headerStart = sprintf "<table class=\"report-table adjacency-matrix\" style=\"font-size: %s; height: 100%%;\">\n        <thead>\n            <tr><th></th>\n" fontSize
+    let headerStart = sprintf "<table class=\"report-table adjacency-matrix\" style=\"font-size: %s; height: 100%%;\">\n        <thead>\n            <tr><th style=\"width: 32%%;\"></th>\n" fontSize
     
     let headerCols = 
         names |> Array.mapi (fun i name ->
@@ -284,8 +284,7 @@ let renderAdjacencyMatrix (cxls: Cxl[]) (colorMap: Map<string, string>) (idToLab
             let rfid = rfids.[i]
             let safeName = name.Replace("<", "&lt;").Replace(">", "&gt;")
             let clr = Map.tryFind rfid colorMap |> Option.defaultValue "#eee"
-            let swatch = sprintf """<div style="width: 100%%; aspect-ratio: 1/1; background: %s; border: 1px solid #ccc; display: block; border-radius: 2px; box-sizing: border-box; margin: auto;"></div>""" clr
-            let rowHeader = sprintf """<tr><th title="%s" style="text-align:center;">%s</th>""" safeName swatch
+            let rowHeader = sprintf """<tr><th title="%s" style="background: %s; color: #222; font-weight: 500; font-size: %s; line-height: 1.2; text-align: left; padding: 0 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">%s</th>""" safeName clr fontSize safeName
             let rowCells = 
                 row |> Array.mapi (fun j adj ->
                     if adj then
@@ -329,11 +328,12 @@ body { font-family: 'Outfit', system-ui, -apple-system, sans-serif; margin: 0; p
 .header-subtitle { font-size: 14px; color: #888; letter-spacing: 1px; text-transform: uppercase; }
 .footer { position: absolute; bottom: 10mm; left: 15mm; right: 15mm; display: flex; justify-content: space-between; font-size: 10px; color: #aaa; border-top: 1px solid #eee; padding-top: 3mm; }
 .content-area { display: flex; flex: 1; gap: 10mm; min-height: 0; }
-.col-left { flex: 2.5; display: flex; flex-direction: column; min-width: 0; }
-.col-right { flex: 1.5; display: flex; flex-direction: column; min-width: 0; container-type: inline-size; }
+.col-left { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.col-right { flex: 0 0 290px; width: 290px; display: flex; flex-direction: column; min-width: 0; container-type: inline-size; }
 .report-table { width: 100%%; border-collapse: collapse; font-size: 9.5px; margin-bottom: 10px; }
 .report-table tr { break-inside: avoid; page-break-inside: avoid; }
 .report-table th, .report-table td { padding: 4px 6px; border-bottom: 1px solid #eee; text-align: left; }
+.col-right .report-table th, .col-right .report-table td { padding: 3px 4px; }
 .report-table th { background: #fafafa; font-weight: 600; color: #555; }
 .adjacency-matrix { table-layout: fixed; width: 100%%; height: 100%%; margin: 0; border-collapse: collapse; font-size: 0; line-height: 0; }
 .adjacency-matrix tr { height: 1%%; }
@@ -415,12 +415,12 @@ let tVariation : Printf.StringFormat<string -> string -> string -> string -> str
             %s
         </div>
         <div class="col-right" style="display: flex; flex-direction: column; gap: 15px;">
-            <div style="flex: 1; min-height: 0; column-width: 300px; column-gap: 15px; column-fill: auto; direction: rtl; text-align: left; align-self: flex-end;">
-                <div style="direction: ltr;">%s</div>
+            <div style="width: 100%%; flex: 1; min-height: 0; overflow: hidden;">
+                <div>%s</div>
             </div>
-            <div style="width: 100%%; max-width: 300px; margin-top: auto; margin-left: auto;">
+            <div style="width: 100%%; margin-top: auto;">
                 <div style="font-weight: 500; font-size: 10px; margin-bottom: 5px; text-transform: uppercase; letter-spacing: 1px; color: #555; text-align: left; border-bottom: 1px solid #eee; padding-bottom: 2px;">%s</div>
-                <div style="width: 100%%; aspect-ratio: 1/1; overflow: hidden;">%s</div>
+                <div style="width: 100%%; max-height: 280px; aspect-ratio: 1.35/1; overflow: hidden;">%s</div>
             </div>
         </div>
     </div>

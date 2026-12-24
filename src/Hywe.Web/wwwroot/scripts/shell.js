@@ -1107,6 +1107,7 @@ window.generateFromHynteract = async (apiUri, prompt, dotNetRef = null, currentS
             ok: true,
             kind: "syntax",
             syntax: localSyntax,
+            title: "",
             answer: "",
             error: ""
         };
@@ -1135,12 +1136,14 @@ window.generateFromHynteract = async (apiUri, prompt, dotNetRef = null, currentS
             };
         }
         const syntax = (parsed.syntax || parsed.definition || "").trim();
+        const title = (parsed.title || parsed.weaveName || parsed.name || "").trim();
         const answer = (parsed.answer || parsed.reply || parsed.message || "").trim();
         if (!syntax && answer) {
             return {
                 ok: true,
                 kind: "answer",
                 syntax: "",
+                title: "",
                 answer,
                 error: ""
             };
@@ -1149,6 +1152,7 @@ window.generateFromHynteract = async (apiUri, prompt, dotNetRef = null, currentS
             ok: true,
             kind: "syntax",
             syntax,
+            title,
             answer,
             error: ""
         };

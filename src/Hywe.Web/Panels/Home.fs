@@ -59,7 +59,7 @@ let view (model: Model) (dispatch: Message -> unit) =
             div {
                 attr.style "position: relative; display: flex; flex-direction: column; width: 100%; background: rgba(15, 23, 42, 0.03); border-radius: 14px;"
                 div {
-                    attr.style "position: absolute; left: 14px; top: 17px; color: #94a3b8; pointer-events: none; display: flex; align-items: center;"
+                    attr.style "position: absolute; left: 14px; top: 17px; color: var(--color-text-muted, #666); pointer-events: none; display: flex; align-items: center;"
                     iconSparkle
                 }
                 textarea {
@@ -163,7 +163,7 @@ let view (model: Model) (dispatch: Message -> unit) =
                     attr.``type`` "button"
                     attr.``class`` "hywe-btn"
                     attr.style "width: 100%; justify-content: flex-start; padding: 9px 14px; border-radius: 10px; font-size: 0.82rem; font-weight: 400; color: var(--color-text-muted, #666); background: transparent; border: 1px solid #e2e8f0; white-space: normal; text-align: left; line-height: 1.4;"
-                    on.click (fun _ -> dispatch (ApplyGeneratedSyntax PageElements.beeyond))
+                    on.click (fun _ -> dispatch (SetDescribePrompt spaceStationPrompt))
                     text spaceStationPrompt
                 }
 
