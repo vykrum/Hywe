@@ -921,7 +921,7 @@ const HYWE_SYSTEM_PROMPT = `You translate architectural layout descriptions (fro
 Rules:
 1. Output ONLY raw HYWE syntax on a single line (no markdown, no code fences, no explanation).
 2. Each level starts with a marker and attributes:
-   L0(Q=VRCCNE/L=0/W=30/H=20)...
+   L0(Q=VRCCNE/L=0/W=30/H=20/X=1)... for an unbounded layout, or X=0 (e.g. L0(Q=VRCCNE/L=0/W=30/H=20/X=0)) when a site boundary or explicit site dimensions are requested. Do NOT invent non-rectangular O= coordinates; for rectangular WxH sites, omit O= or use O=0,0,W,0,W,H,0,H.
    Use L1(Q=VRCCNE/L=1/W=30/H=20)... for upper floors when multi-story is mentioned.
 3. Inside each level, nodes are hierarchical tuples: (id/area/Label) or (id/area/Label/height).
    - id is a dot-separated path starting from 1 (e.g. 1, 1.1, 1.2, 1.1.1, 1.2.1).
@@ -1105,7 +1105,9 @@ window.generateFromHynteract = async (apiUri, prompt, dotNetRef = null, currentS
     if (localSyntax) {
         return {
             ok: true,
+            kind: "syntax",
             syntax: localSyntax,
+            answer: "",
             error: ""
         };
     }
@@ -1126,20 +1128,37 @@ window.generateFromHynteract = async (apiUri, prompt, dotNetRef = null, currentS
         if (!response.ok) {
             return {
                 ok: false,
+                kind: "error",
                 syntax: "",
+                answer: "",
                 error: parsed.error || response.statusText || "Failed to generate layout syntax."
+            };
+        }
+        const syntax = (parsed.syntax || parsed.definition || "").trim();
+        const answer = (parsed.answer || parsed.reply || parsed.message || "").trim();
+        if (!syntax && answer) {
+            return {
+                ok: true,
+                kind: "answer",
+                syntax: "",
+                answer,
+                error: ""
             };
         }
         return {
             ok: true,
-            syntax: (parsed.syntax || parsed.definition || "").trim(),
+            kind: "syntax",
+            syntax,
+            answer,
             error: ""
         };
     } catch (e) {
         console.error("Hynteract Generate Error:", e);
         return {
             ok: false,
+            kind: "error",
             syntax: "",
+            answer: "",
             error: "Network error while contacting Hynteract generator. Please check your connection."
         };
     }

@@ -349,15 +349,70 @@ let viewEditorPanel (model: Model) (dispatch: Message -> unit) =
     | Describe ->
         div {
             attr.id "hywe-input-describe"
-            attr.style "width: 100%; display: flex; flex-direction: column; align-items: stretch; box-sizing: border-box; padding: 10px 42px 8px 14px; gap: 10px;"
-            textarea {
-                attr.id "hywe-describe-input"
-                attr.``class`` "hyweSyntax"
-                attr.style "min-height: 150px; width: 100%; resize: vertical; font-family: inherit; line-height: 1.45;"
-                attr.placeholder (I18n.t I18n.K.Describe.Placeholder)
-                attr.value model.DescribePrompt
-                attr.disabled model.IsGeneratingSyntax
-                on.input (fun e -> dispatch (SetDescribePrompt (unbox<string> e.Value)))
+            attr.style "width: 100%; display: flex; flex-direction: column; align-items: stretch; box-sizing: border-box; padding: 14px 42px 8px 14px; gap: 10px; max-width: 680px;"
+            div {
+                attr.style "display: flex; align-items: center; justify-content: space-between; gap: 8px;"
+                div {
+                    attr.style "display: flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 600; opacity: 0.85;"
+                    iconDescribeBtn
+                    span { text "Describe a layout, ask a question, or command the graph" }
+                }
+            }
+            div {
+                attr.style "position: relative; display: flex; align-items: stretch; width: 100%;"
+                textarea {
+                    attr.id "hywe-describe-input"
+                    attr.``class`` "hyweSyntax"
+                    attr.style "min-height: 140px; width: 100%; resize: vertical; font-family: inherit; line-height: 1.45; padding-right: 40px;"
+                    attr.placeholder (I18n.t I18n.K.Describe.Placeholder)
+                    attr.value model.DescribePrompt
+                    attr.disabled model.IsGeneratingSyntax
+                    on.input (fun e -> dispatch (SetDescribePrompt (unbox<string> e.Value)))
+                    on.keydown (fun e ->
+                        if e.Key = "Enter" && (e.CtrlKey || e.MetaKey) && not model.IsGeneratingSyntax then
+                            dispatch SubmitBotPrompt)
+                }
+                button {
+                    attr.id "describe-voice-btn"
+                    attr.``type`` "button"
+                    attr.``class`` (if model.IsDescribeRecording then "hywe-btn active-recording" else "hywe-btn")
+                    attr.style "position: absolute; right: 8px; bottom: 8px; padding: 5px; z-index: 5;"
+                    attr.title "Speak instruction or question"
+                    attr.disabled (model.IsGeneratingSyntax || model.IsDescribeRecording)
+                    on.click (fun _ -> dispatch BotVoiceCapture)
+                    iconMicBtn
+                }
+            }
+            div {
+                attr.style "display: flex; flex-wrap: wrap; gap: 6px; align-items: center;"
+                if model.HasSavedSession then
+                    button {
+                        attr.id "hywe-continue-session-btn"
+                        attr.``type`` "button"
+                        attr.``class`` "hywe-btn"
+                        attr.style "font-size: 0.75rem; padding: 4px 10px; border-radius: 12px; font-weight: 600; border-color: var(--color-primary, #333);"
+                        on.click (fun _ -> dispatch (SetEditorMode Interactive))
+                        text "Continue last session"
+                    }
+                else
+                    button {
+                        attr.``type`` "button"
+                        attr.``class`` "hywe-btn"
+                        attr.style "font-size: 0.75rem; padding: 4px 10px; border-radius: 12px; opacity: 0.85;"
+                        on.click (fun _ -> dispatch (SetEditorMode Interactive))
+                        text "Explore graph"
+                    }
+                for (label, promptText) in [
+                    "3-bedroom home", "3-bedroom home with living, dining, kitchen, study, and 2 baths"
+                    "Multi-story office", "2-story office with lobby, retail on ground floor, and suites above"
+                ] do
+                    button {
+                        attr.``type`` "button"
+                        attr.``class`` "hywe-btn"
+                        attr.style "font-size: 0.75rem; padding: 4px 10px; border-radius: 12px; opacity: 0.85;"
+                        on.click (fun _ -> dispatch (SetDescribePrompt promptText))
+                        text label
+                    }
             }
             if model.IsGeneratingSyntax then
                 div {
@@ -382,6 +437,14 @@ let viewEditorPanel (model: Model) (dispatch: Message -> unit) =
                         }
                 }
             else empty()
+            match model.BotReply with
+            | Some reply ->
+                div {
+                    attr.id "hywe-bot-reply"
+                    attr.style "font-size: 0.82rem; padding: 8px 10px; border-radius: 6px; background: rgba(100,116,139,0.1); line-height: 1.45; white-space: pre-wrap;"
+                    text reply
+                }
+            | None -> empty()
             match model.DescribeError with
             | Some err ->
                 div {
@@ -408,6 +471,72 @@ let viewEditorPanel (model: Model) (dispatch: Message -> unit) =
                 NodeTree.viewTreeEditor model.Tree [||] (TreeMsg >> dispatch)
         }
 
+let viewUnifiedBotBar (model: Model) (dispatch: Message -> unit) =
+    let canSubmit = not model.IsGeneratingSyntax && not (System.String.IsNullOrWhiteSpace model.DescribePrompt)
+    div {
+        attr.id "hywe-unified-bot-bar"
+        attr.style "width: 100%; max-width: 680px; display: flex; flex-direction: column; gap: 6px; padding: 4px 12px 0 12px; box-sizing: border-box;"
+        div {
+            attr.style "display: flex; align-items: center; gap: 6px; width: 100%; background: rgba(15, 23, 42, 0.03); border-radius: 999px; padding: 3px 6px 3px 12px; box-sizing: border-box;"
+            span {
+                attr.style "color: #94a3b8; display: flex; align-items: center; pointer-events: none; flex-shrink: 0;"
+                iconDescribeBtn
+            }
+            input {
+                attr.id "hywe-bot-input"
+                attr.``type`` "text"
+                attr.style "flex: 1; min-width: 0; min-height: 32px; border: none; outline: none; box-shadow: none; background: transparent; padding: 4px 4px; font-family: var(--font-sans, inherit); font-size: 0.85rem; color: var(--color-text-main, #333);"
+                attr.placeholder (I18n.t I18n.K.Describe.BotPlaceholder)
+                attr.value model.DescribePrompt
+                attr.disabled model.IsGeneratingSyntax
+                on.input (fun e -> dispatch (SetDescribePrompt (unbox<string> e.Value)))
+                on.keydown (fun e ->
+                    if e.Key = "Enter" && canSubmit then
+                        dispatch SubmitBotPrompt)
+            }
+            button {
+                attr.id "hywe-bot-voice-btn"
+                attr.``type`` "button"
+                attr.``class`` (if model.IsDescribeRecording || model.IsTreeVoiceRecording then "hywe-btn active-recording" else "hywe-btn")
+                attr.style "padding: 6px; border: none; background: transparent; border-radius: 999px; flex-shrink: 0;"
+                attr.title (I18n.t I18n.K.Describe.VoiceTitle)
+                attr.disabled (model.IsGeneratingSyntax || model.IsDescribeRecording || model.IsTreeVoiceRecording)
+                on.click (fun _ -> dispatch BotVoiceCapture)
+                iconMicBtn
+            }
+            button {
+                attr.id "hywe-bot-send-btn"
+                attr.``type`` "button"
+                attr.``class`` "hywe-btn"
+                attr.style (sprintf "width: 28px; height: 28px; padding: 0; border: none; border-radius: 999px; background: %s; color: #ffffff; opacity: %s; flex-shrink: 0;"
+                    (if canSubmit || model.IsGeneratingSyntax then "var(--color-primary, #363636)" else "#cbd5e1")
+                    (if canSubmit || model.IsGeneratingSyntax then "1" else "0.7"))
+                attr.title (I18n.t I18n.K.Describe.BotSendTitle)
+                attr.disabled (not canSubmit)
+                on.click (fun _ -> dispatch SubmitBotPrompt)
+                if model.IsGeneratingSyntax then
+                    span { attr.``class`` "spinner" }
+                else
+                    rawHtml """<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5 M5 12l7-7 7 7"/></svg>"""
+            }
+        }
+        match model.BotReply with
+        | Some reply ->
+            div {
+                attr.id "hywe-bot-reply"
+                attr.style "font-size: 0.78rem; color: #475569; padding: 4px 8px; border-radius: 6px; background: rgba(100,116,139,0.08); line-height: 1.4; white-space: pre-wrap;"
+                text reply
+            }
+        | None -> empty()
+        match model.DescribeError with
+        | Some err ->
+            div {
+                attr.style "color: #d9534f; font-size: 0.78rem; padding: 2px 6px;"
+                text err
+            }
+        | None -> empty()
+    }
+
 let viewGenerateButton (model: Model) (dispatch: Message -> unit) =
     div {
         attr.``class`` "hyweave-container"
@@ -415,7 +544,7 @@ let viewGenerateButton (model: Model) (dispatch: Message -> unit) =
             attr.id "hywe-hyweave"
             attr.``class`` (if model.IsGeneratingSyntax then "hywe-btn hyWeaveButton stop-state" else "hywe-btn hyWeaveButton")
             attr.disabled (model.IsGeneratingSyntax || String.IsNullOrWhiteSpace model.DescribePrompt)
-            on.click (fun _ -> dispatch GenerateSyntaxFromPrompt)
+            on.click (fun _ -> dispatch SubmitBotPrompt)
             if model.IsGeneratingSyntax then
                 span { attr.key "gen-spinner"; attr.``class`` "spinner" }
                 span { attr.key "gen-lbl"; attr.``class`` "hyweave-main-text"; text (I18n.t I18n.K.Describe.Generating) }

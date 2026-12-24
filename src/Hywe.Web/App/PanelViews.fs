@@ -142,6 +142,9 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
         }
 
         match model.ActivePanel with
+        | HomePanel ->
+            Home.view model dispatch
+
         | TreePanel ->
             div {
                 attr.id "hywe-tree-panel"
@@ -149,71 +152,25 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
 
                 div {
                     attr.id "tree-mode-toolbar"
-                    attr.style "position: absolute; top: 36px; right: 14px; z-index: 25; display: flex; flex-direction: column; align-items: center; gap: 6px;"
+                    attr.style "position: absolute; top: 26px; right: 14px; z-index: 25; display: flex; flex-direction: column; align-items: center; gap: 6px;"
 
                     button {
                         attr.id "tree-floating-mode-btn"
                         attr.``class`` (if model.EditorMode = Syntax then "hywe-btn active" else "hywe-btn")
                         attr.style "padding: 4px;"
-                        attr.title (match model.EditorMode with Syntax | Describe -> "Switch to Interactive Node Graph" | Interactive -> "Switch to DSL Code Editor")
+                        attr.title (match model.EditorMode with
+                                    | Syntax | Describe -> "Switch to Interactive Node Graph"
+                                    | Interactive -> "Switch to DSL Code Editor")
                         on.click (fun _ -> dispatch ToggleEditorMode)
                         iconSwitchNode model
                     }
-
-                    button {
-                        attr.id "tree-floating-describe-btn"
-                        attr.``class`` (if model.EditorMode = Describe then "hywe-btn active" else "hywe-btn")
-                        attr.style "padding: 4px;"
-                        attr.title (if model.EditorMode = Describe then "Back to Interactive Node Graph" else "AI Describe Layout (Voice or Text)")
-                        on.click (fun _ ->
-                            let nextMode = if model.EditorMode = Describe then Interactive else Describe
-                            dispatch (SetEditorMode nextMode))
-                        iconDescribeBtn
-                    }
-
-                    if model.EditorMode = Interactive || model.EditorMode = Describe then
-                        let isVoiceActive =
-                            match model.EditorMode with
-                            | Describe -> model.IsDescribeRecording
-                            | _ -> model.IsTreeVoiceRecording
-                        let isVoiceDisabled =
-                            match model.EditorMode with
-                            | Describe -> model.IsGeneratingSyntax || model.IsDescribeRecording
-                            | _ -> model.IsTreeVoiceRecording
-                        let voiceTitle =
-                            match model.EditorMode with
-                            | Describe -> "Dictate layout description using microphone"
-                            | _ -> "Voice Edit Tree (e.g. 'add bedroom 15', 'move kitchen to living', 'elevate study', 'nest bath')"
-                        button {
-                            attr.id "tree-floating-voice-btn"
-                            attr.``class`` (if isVoiceActive then "hywe-btn active-recording" else "hywe-btn")
-                            attr.style "padding: 4px;"
-                            attr.title voiceTitle
-                            attr.disabled isVoiceDisabled
-                            on.click (fun _ ->
-                                match model.EditorMode with
-                                | Describe -> dispatch StartDescribeVoiceCapture
-                                | _ -> dispatch StartTreeVoiceCommand)
-                            iconMicBtn
-                        }
-                    else empty()
                 }
 
                 viewEditorPanel model dispatch
                 if model.EditorMode = Interactive then
-                    match model.TreeVoiceStatus with
-                    | Some status ->
-                        div {
-                            attr.id "tree-voice-status"
-                            attr.style "font-size: 0.78rem; color: #555; padding: 2px 10px; opacity: 0.9;"
-                            text status
-                        }
-                    | None -> empty()
+                    viewUnifiedBotBar model dispatch
                 else empty()
-                if model.EditorMode = Describe then
-                    viewGenerateButton model dispatch
-                else
-                    viewHyweButton model dispatch
+                viewHyweButton model dispatch
             }
 
         | BoundaryPanel -> empty()
@@ -493,12 +450,13 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
 
 let view model dispatch (js: IJSRuntime) =
     concat {
-        viewNodeCodeButtons model dispatch js
-        viewSessionMetadataBar model dispatch
-        match model.TutorialStep with
-        | Some step -> Tutorial.viewTutorialBanner model.TutorialLevel step model.TutorialAutoPlay dispatch
-        | None -> empty()
-        viewHyweTabs model dispatch
+        if model.ActivePanel <> HomePanel then
+            viewNodeCodeButtons model dispatch js
+            viewSessionMetadataBar model dispatch
+            match model.TutorialStep with
+            | Some step -> Tutorial.viewTutorialBanner model.TutorialLevel step model.TutorialAutoPlay dispatch
+            | None -> empty()
+            viewHyweTabs model dispatch
         viewHywePanels model dispatch js
         Overlays.viewConfirmOverlay model dispatch
         Overlays.viewLangModal model dispatch

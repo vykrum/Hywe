@@ -66,7 +66,7 @@ let initModel =
         IsCancelling = false
         CancelToken = None
         PolygonEditor = Stable State.initModel
-        ActivePanel = TreePanel 
+        ActivePanel = HomePanel 
         EditorMode = Interactive
         LastBatchSrc = None
         SelectedPreviewIndex = None
@@ -106,6 +106,8 @@ let initModel =
         TreeVoiceStatus = None
         DescribeDownloadProgress = None
         DescribeError = None
+        BotReply = None
+        HasSavedSession = false
         PolygonExport = initialPolygonExport
         BatchProgress = 0
         ViewLocked = false
@@ -710,20 +712,28 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         { model with IsHyweaving = true; IsCancelling = false; BatchProgress = 0; StayOnPanelAfterBatch = true }, Cmd.ofMsg (GenerateNextBatchItem 0)
 
     | SetActivePanel panel ->
+        let leavingHome = model.ActivePanel = HomePanel && panel <> HomePanel
         let nextModel, nextCmd = handlePageHelperUpdate js (SetActivePanel panel) model
         let groups =
             match panel with
-            | TreePanel -> []
+            | HomePanel -> [ "describe" ]
+            | TreePanel -> [ "describe" ]
             | BoundaryPanel -> [ "boundary" ]
             | AnalyzePanel -> [ "analyze" ]
             | ViewPanel | LayoutPanel -> [ "threeD" ]
             | BatchPanel -> [ "batch" ]
             | TeachPanel -> [ "teach" ]
             | ReportPanel -> [ "report"; "analyze" ]
-        if not groups.IsEmpty then
-            nextModel, Cmd.batch [ nextCmd; ensureGroupsCmd nextModel.Language groups ]
-        else
-            nextModel, nextCmd
+        let workspaceGroups =
+            if leavingHome && nextModel.Language <> "en" then [ "priority"; "chrome" ] @ groups
+            else groups
+        let groupCmd =
+            if not workspaceGroups.IsEmpty then ensureGroupsCmd nextModel.Language workspaceGroups
+            else Cmd.none
+        let treeTrCmd =
+            if leavingHome && nextModel.Language <> "en" then Cmd.ofMsg TranslateActiveTree
+            else Cmd.none
+        nextModel, Cmd.batch [ nextCmd; groupCmd; treeTrCmd ]
 
     | ToggleEditorMode | SetEditorMode _ as msg ->
         let nextModel, nextCmd = handlePageHelperUpdate js msg model
@@ -854,7 +864,8 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                 I18n.setActiveLabels Map.empty
                 let panelGroups =
                     match model.ActivePanel with
-                    | TreePanel -> [ "priority" ]
+                    | HomePanel -> [ "describe" ]
+                    | TreePanel -> [ "priority"; "describe" ]
                     | BoundaryPanel -> [ "priority"; "boundary" ]
                     | AnalyzePanel -> [ "priority"; "analyze" ]
                     | ViewPanel | LayoutPanel -> [ "priority"; "threeD" ]
@@ -870,10 +881,14 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                     @ (if model.TutorialStep.IsSome then [ "tutorial" ] else [])
                     @ (if model.ShowGallery then [ "gallery" ] else [])
                 let treeCmd =
-                    if not (String.IsNullOrWhiteSpace snappedModel.SrcOfTrth) || not (String.IsNullOrWhiteSpace snappedModel.TeachMetadata.ExplorationDescription) || not (String.IsNullOrWhiteSpace snappedModel.TeachMetadata.Author) then
+                    if snappedModel.ActivePanel <> HomePanel &&
+                       (not (String.IsNullOrWhiteSpace snappedModel.SrcOfTrth) || not (String.IsNullOrWhiteSpace snappedModel.TeachMetadata.ExplorationDescription) || not (String.IsNullOrWhiteSpace snappedModel.TeachMetadata.Author)) then
                         Cmd.ofMsg (TranslateActiveTreeFrom model.Language)
                     else Cmd.none
-                let tutCmd = TutorialState.translateActiveStepCmd js { snappedModel with Language = norm }
+                let tutCmd =
+                    if snappedModel.ActivePanel <> HomePanel then
+                        TutorialState.translateActiveStepCmd js { snappedModel with Language = norm }
+                    else Cmd.none
                 let priorityCmd =
                     Cmd.OfAsync.perform (fun () -> I18n.loadGroupsAsync js norm initialGroups) () (fun map -> PriorityLanguageLoaded (norm, map))
                 { snappedModel with Language = norm; LabelTranslations = Map.empty; ShowLangDropdown = false; IsTranslatingUi = true; Translations = cachedMap; GalleryTranslatedTitles = Map.empty }, Cmd.batch [ savePrefCmd; priorityCmd; treeCmd; tutCmd ]
@@ -887,7 +902,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         else
             I18n.setActive lang map
             let step2Cmd =
-                if model.Language <> lang || I18n.areGroupsLoaded lang [ "chrome" ] then
+                if model.ActivePanel = HomePanel || model.Language <> lang || I18n.areGroupsLoaded lang [ "chrome" ] then
                     Cmd.ofMsg (LanguageLoaded (lang, map))
                 else
                     Cmd.OfAsync.perform (fun () -> I18n.loadGroupsAsync js lang [ "chrome" ]) () (fun fullMap -> LanguageLoaded (lang, fullMap))
@@ -922,7 +937,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                 js.InvokeVoidAsync("eval", sprintf "window.__hyweMapWidthFmt = %s; const lbl = document.getElementById('hymap-distance-label'); if (lbl && lbl.dataset.widthMeters) lbl.innerText = window.__hyweMapWidthFmt.replace('{0}', lbl.dataset.widthMeters);" (System.Text.Json.JsonSerializer.Serialize(fmt))).AsTask() |> ignore)
             let extraCmd = if model.ShowGallery && lang <> "en" then Cmd.ofMsg TranslateGalleryPage else Cmd.none
             let bgCmd =
-                if lang <> "en" && model.Language = lang then
+                if model.ActivePanel <> HomePanel && lang <> "en" && model.Language = lang then
                     let remaining = I18n.allGroupNames |> List.filter (fun g -> not (I18n.areGroupsLoaded lang [ g ]))
                     if remaining.IsEmpty then Cmd.none
                     else Cmd.ofMsg (LoadLocaleGroups remaining)
@@ -934,6 +949,195 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
 
     | SetDescribeDownloadProgress pct ->
         { model with DescribeDownloadProgress = pct }, Cmd.none
+
+    | BotVoiceCapture ->
+        let speechLang = I18n.speechLocale model.Language
+        { model with
+            IsDescribeRecording = true
+            IsTreeVoiceRecording = true
+            DescribeError = None
+            BotReply = Some (I18n.t I18n.K.Describe.Listening) },
+        Cmd.OfAsync.perform (fun () -> VoiceTreeCommands.recognizeSpeechOnce js speechLang) () BotVoiceResult
+
+    | BotVoiceResult transcript ->
+        let m = { model with IsDescribeRecording = false; IsTreeVoiceRecording = false }
+        if transcript = "__UNSUPPORTED__" then
+            { m with BotReply = None; DescribeError = Some (I18n.t I18n.K.Describe.VoiceUnsupported) }, Cmd.none
+        elif String.IsNullOrWhiteSpace transcript then
+            { m with BotReply = None }, Cmd.none
+        else
+            { m with DescribePrompt = transcript; BotReply = None }, Cmd.ofMsg SubmitBotPrompt
+
+    | SubmitBotPrompt ->
+        let prompt = model.DescribePrompt.Trim()
+        if String.IsNullOrWhiteSpace prompt then
+            { model with DescribeError = Some (I18n.t I18n.K.Describe.PromptRequired) }, Cmd.none
+        else
+            // Fast-path: deterministic local commands (add/move/nest/undo/redo/weave)
+            let fastResult =
+                if model.ActivePanel = TreePanel && model.EditorMode = Interactive then VoiceTreeCommands.applyVoiceCommand prompt model.Tree
+                else
+                    match VoiceTreeCommands.applyVoiceCommand prompt model.Tree with
+                    | VoiceTreeCommands.TriggerUndo
+                    | VoiceTreeCommands.TriggerRedo
+                    | VoiceTreeCommands.TriggerWeave
+                    | VoiceTreeCommands.TriggerReset
+                    | VoiceTreeCommands.TriggerTutorial _ as act -> act
+                    | _ -> VoiceTreeCommands.VoiceError ""
+            match fastResult with
+            | VoiceTreeCommands.TreeUpdated (newSubModel, feedback, true) ->
+                let mUndo = pushUndo model |> applyAlterationSuffix js
+                let newOutput = serializeModelTree newSubModel mUndo.Sequences mUndo.PolygonExport
+                let currentLevel = max 0 newSubModel.ActiveLevel
+                let newDerived = Cache.deriveFromSource newOutput mUndo.Sequences mUndo.PolygonExport currentLevel
+                FileManager.sync js newOutput mUndo.ActivePanel
+                Haptics.trigger js HapticPattern.Success
+                { mUndo with
+                    Tree = newSubModel
+                    LastValidTree = newSubModel
+                    SrcOfTrth = newOutput
+                    Derived = newDerived
+                    LayoutCache = Map.empty
+                    NeedsHyweave = true
+                    DescribePrompt = ""
+                    DescribeError = None
+                    BotReply = Some feedback
+                    TreeVoiceStatus = Some feedback
+                }, Cmd.none
+            | VoiceTreeCommands.TreeUpdated (newSubModel, feedback, false) ->
+                Haptics.trigger js HapticPattern.Select
+                { model with
+                    Tree = newSubModel
+                    DescribePrompt = ""
+                    DescribeError = None
+                    BotReply = Some feedback
+                    TreeVoiceStatus = Some feedback }, Cmd.none
+            | VoiceTreeCommands.TriggerUndo ->
+                { model with DescribePrompt = ""; DescribeError = None; BotReply = Some "Undo" }, Cmd.ofMsg Undo
+            | VoiceTreeCommands.TriggerRedo ->
+                { model with DescribePrompt = ""; DescribeError = None; BotReply = Some "Redo" }, Cmd.ofMsg Redo
+            | VoiceTreeCommands.TriggerWeave ->
+                { model with DescribePrompt = ""; DescribeError = None; BotReply = Some (I18n.t I18n.K.Describe.WeavingLayout) }, Cmd.ofMsg StartHyweave
+            | VoiceTreeCommands.TriggerReset ->
+                { model with DescribePrompt = ""; DescribeError = None; BotReply = Some (I18n.t I18n.K.Describe.ResettingGraph) }, Cmd.ofMsg HardReset
+            | VoiceTreeCommands.TriggerTutorial lvlOpt ->
+                let lvl =
+                    match lvlOpt with
+                    | Some "hierarchy" -> Hierarchy
+                    | Some "levels" -> Levels
+                    | Some "nests" -> Nests
+                    | _ -> Basic
+                { model with DescribePrompt = ""; DescribeError = None; BotReply = None; ActivePanel = TreePanel; EditorMode = Interactive }, Cmd.ofMsg (SetTutorialLevel lvl)
+            | VoiceTreeCommands.VoiceError _ ->
+                let currentSyntax =
+                    match model.EditorMode with
+                    | Interactive -> serializeModelTree model.Tree model.Sequences model.PolygonExport
+                    | Syntax | Describe -> model.SrcOfTrth
+                let runCmd : Cmd<Message> = [
+                    fun dispatch ->
+                        async {
+                            let mutable refOpt : DotNetObjectReference<DescribeProgressBridge> option = None
+                            try
+                                let b = DescribeProgressBridge(fun pct -> dispatch (SetDescribeDownloadProgress pct))
+                                let r = DotNetObjectReference.Create(b)
+                                refOpt <- Some r
+                                let! res =
+                                    js.InvokeAsync<System.Text.Json.JsonElement>(
+                                        "generateFromHynteract",
+                                        "https://hynteract.vercel.app/api/generate",
+                                        prompt,
+                                        r,
+                                        currentSyntax,
+                                        model.Language
+                                    ).AsTask() |> Async.AwaitTask
+                                let ok = res.GetProperty("ok").GetBoolean()
+                                let kind =
+                                    let mutable p = Unchecked.defaultof<System.Text.Json.JsonElement>
+                                    if res.TryGetProperty("kind", &p) then p.GetString() else "syntax"
+                                let syntax =
+                                    let mutable p = Unchecked.defaultof<System.Text.Json.JsonElement>
+                                    if res.TryGetProperty("syntax", &p) then p.GetString() else ""
+                                let answer =
+                                    let mutable p = Unchecked.defaultof<System.Text.Json.JsonElement>
+                                    if res.TryGetProperty("answer", &p) then p.GetString() else ""
+                                let err =
+                                    let mutable p = Unchecked.defaultof<System.Text.Json.JsonElement>
+                                    if res.TryGetProperty("error", &p) then p.GetString() else ""
+                                dispatch (BotResponseReceived (ok, kind, syntax, answer, err))
+                            with ex ->
+                                dispatch (BotResponseReceived (false, "error", "", "", ex.Message))
+                            match refOpt with Some r -> r.Dispose() | None -> ()
+                        } |> Async.StartImmediate
+                ]
+                { model with IsGeneratingSyntax = true; DescribeDownloadProgress = None; DescribeError = None; BotReply = None }, runCmd
+
+    | BotResponseReceived (ok, kind, rawSyntax, answer, err) ->
+        if not ok then
+            let errMsg = if String.IsNullOrWhiteSpace err then (I18n.t I18n.K.Describe.NoResponse) else err
+            { model with IsGeneratingSyntax = false; DescribeDownloadProgress = None; DescribeError = Some errMsg }, Cmd.none
+        elif kind = "answer" && not (String.IsNullOrWhiteSpace answer) then
+            { model with
+                IsGeneratingSyntax = false
+                DescribeDownloadProgress = None
+                DescribeError = None
+                DescribePrompt = ""
+                BotReply = Some (answer.Trim()) }, Cmd.none
+        elif String.IsNullOrWhiteSpace rawSyntax then
+            if not (String.IsNullOrWhiteSpace answer) then
+                { model with IsGeneratingSyntax = false; DescribeDownloadProgress = None; DescribeError = None; DescribePrompt = ""; BotReply = Some (answer.Trim()) }, Cmd.none
+            else
+                let errMsg = if String.IsNullOrWhiteSpace err then (I18n.t I18n.K.Describe.NoResponse) else err
+                { model with IsGeneratingSyntax = false; DescribeDownloadProgress = None; DescribeError = Some errMsg }, Cmd.none
+        else
+            try
+                let clean = rawSyntax.Trim()
+                let processed = Serialization.preprocessCode clean
+                let parsedBlocks = Lexel.processFullString processed
+                if parsedBlocks.IsEmpty then
+                    // If the model returned natural-language prose instead of HYWE syntax, surface it as a bot reply
+                    if not (clean.StartsWith("L0(") || clean.StartsWith("L1(") || clean.StartsWith("N")) then
+                        { model with IsGeneratingSyntax = false; DescribeDownloadProgress = None; DescribeError = None; DescribePrompt = ""; BotReply = Some clean }, Cmd.none
+                    else
+                        { model with IsGeneratingSyntax = false; DescribeDownloadProgress = None; DescribeError = Some (I18n.t I18n.K.Describe.ParseError) }, Cmd.none
+                else
+                    let _ = Serialization.initModel processed
+                    let extractLabels blocks =
+                        blocks
+                        |> List.collect (function
+                            | Lexel.Level l -> l.Tree |> List.collect id
+                            | Lexel.Nest n -> n.Tree |> List.collect id)
+                        |> List.map (fun n -> n.Label.Trim().ToLowerInvariant())
+                        |> List.filter (fun s -> s <> "")
+                        |> Set.ofList
+                    let currentLabels =
+                        try Lexel.processFullString model.SrcOfTrth |> extractLabels
+                        with _ -> Set.empty
+                    let newLabels = extractLabels parsedBlocks
+                    let overlapRatio =
+                        if currentLabels.IsEmpty || model.ActivePanel = HomePanel || model.EditorMode = Describe then 1.0
+                        else
+                            let shared = Set.intersect currentLabels newLabels |> Set.count
+                            float shared / float currentLabels.Count
+                    if overlapRatio < 0.25 then
+                        { model with
+                            IsGeneratingSyntax = false
+                            DescribeDownloadProgress = None
+                            DescribeError = None
+                            PendingConfirm = Some (ConfirmAction.ReplaceWithGeneratedSyntax processed)
+                        }, ensureGroupsCmd model.Language [ "confirm" ]
+                    else
+                        { model with
+                            IsGeneratingSyntax = false
+                            DescribeDownloadProgress = None
+                            DescribeError = None
+                            PendingConfirm = None
+                        }, Cmd.ofMsg (ApplyGeneratedSyntax processed)
+            with _ ->
+                let clean = rawSyntax.Trim()
+                if not (String.IsNullOrWhiteSpace clean) && not (clean.StartsWith("L0(") || clean.StartsWith("L1(")) then
+                    { model with IsGeneratingSyntax = false; DescribeDownloadProgress = None; DescribeError = None; DescribePrompt = ""; BotReply = Some clean }, Cmd.none
+                else
+                    { model with IsGeneratingSyntax = false; DescribeDownloadProgress = None; DescribeError = Some (I18n.t I18n.K.Describe.InvalidSyntax) }, Cmd.none
 
     | StartDescribeVoiceCapture ->
         let speechLang = I18n.speechLocale model.Language
@@ -980,7 +1184,17 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         | VoiceTreeCommands.TriggerRedo ->
             { m with TreeVoiceStatus = Some "Redo" }, Cmd.ofMsg Redo
         | VoiceTreeCommands.TriggerWeave ->
-            { m with TreeVoiceStatus = Some "Weaving layout..." }, Cmd.ofMsg StartHyweave
+            { m with TreeVoiceStatus = Some (I18n.t I18n.K.Describe.WeavingLayout) }, Cmd.ofMsg StartHyweave
+        | VoiceTreeCommands.TriggerReset ->
+            { m with TreeVoiceStatus = Some (I18n.t I18n.K.Describe.ResettingGraph) }, Cmd.ofMsg HardReset
+        | VoiceTreeCommands.TriggerTutorial lvlOpt ->
+            let lvl =
+                match lvlOpt with
+                | Some "hierarchy" -> Hierarchy
+                | Some "levels" -> Levels
+                | Some "nests" -> Nests
+                | _ -> Basic
+            { m with TreeVoiceStatus = Some (I18n.t I18n.K.Describe.StartingTutorial); ActivePanel = TreePanel; EditorMode = Interactive }, Cmd.ofMsg (SetTutorialLevel lvl)
         | VoiceTreeCommands.VoiceError err ->
             Haptics.trigger js HapticPattern.Warning
             { m with TreeVoiceStatus = Some err }, Cmd.none
@@ -1085,15 +1299,43 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
         | false ->
             let m = pushUndo synced |> applyAlterationSuffix js
             let currentInner = getInnerPolygonEditor m.PolygonEditor
-            let newState = FileManager.importFromHyw processed currentInner
+            let importedState = FileManager.importFromHyw processed currentInner
+            let importedPoly = getInnerPolygonEditor importedState
+            let wantsBoundaryFromPrompt =
+                System.Text.RegularExpressions.Regex.IsMatch(
+                    model.DescribePrompt,
+                    @"\b(boundary|boundaries|site|plot|lot|perimeter|\d+\s*(?:m|meter|metre|ft|feet)?\s*[x×]\s*\d+)\b",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase
+                )
+            let hasNegativeOuter =
+                importedPoly.Outer |> Array.exists (fun pt -> pt.X < 0.0 || pt.Y < 0.0)
+            let newState, finalSrc =
+                if (not importedPoly.UseBoundary || hasNegativeOuter) && wantsBoundaryFromPrompt then
+                    let w = max 10.0 (importedPoly.LogicalWidth / 10.0)
+                    let h = max 10.0 (importedPoly.LogicalHeight / 10.0)
+                    let rectStr = sprintf "0,0,%g,0,%g,%g,0,%g" w h w h
+                    let sqns = Lexel.extractSequences processed
+                    let baseExport = syncPolygonState importedPoly
+                    let boundedExport = { baseExport with AbsStr = "0"; OuterStr = rectStr }
+                    let updatedSrc = serializeModelTree m.Tree sqns boundedExport
+                    let boundedState = FileManager.importFromHyw updatedSrc currentInner
+                    boundedState, updatedSrc
+                else
+                    importedState, processed
             let finalPoly = getInnerPolygonEditor newState
             let newExport = syncPolygonState finalPoly
-            let newSqns = Lexel.extractSequences processed
-            let newDerived = Cache.deriveFromSource processed newSqns newExport m.Tree.ActiveLevel
-            FileManager.sync js processed m.ActivePanel
-            let translateCmd = if m.Language <> "en" then Cmd.ofMsg TranslateActiveTree else Cmd.none
+            let newSqns = Lexel.extractSequences finalSrc
+            let newDerived = Cache.deriveFromSource finalSrc newSqns newExport m.Tree.ActiveLevel
+            FileManager.sync js finalSrc m.ActivePanel
+            let translateCmd =
+                if m.Language <> "en" then
+                    Cmd.batch [
+                        ensureGroupsCmd m.Language [ "priority"; "chrome" ]
+                        Cmd.ofMsg TranslateActiveTree
+                    ]
+                else Cmd.none
             { m with
-                SrcOfTrth = processed
+                SrcOfTrth = finalSrc
                 LastValidTree = m.Tree
                 Derived = newDerived
                 PolygonEditor = newState
@@ -1101,6 +1343,8 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                 Sequences = newSqns
                 LayoutCache = Map.empty
                 NeedsHyweave = true
+                DescribePrompt = ""
+                ActivePanel = TreePanel
                 EditorMode = Interactive
             }, translateCmd
 
@@ -1218,12 +1462,8 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
 
         match content with
         | BlankString ->
-            // Fresh launch (no URL, no local backup): activate tutorial
-            match isFromUrl with
-            | false ->
-                let m = { updateTutorialStep modelWithPanel Basic 0 with TutorialAutoPlay = false }
-                m, TutorialState.translateActiveStepCmd js m
-            | true  -> modelWithPanel, Cmd.none
+            // Fresh launch: stay on Describe shopfront with no auto-tutorial
+            modelWithPanel, Cmd.none
         | ValidString cleanContent ->
             try
                 let newSqns = Lexel.extractSequences cleanContent
@@ -1244,6 +1484,9 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
                         Derived = Cache.deriveFromSource cleanContent newSqns newExport newTree.ActiveLevel
                         LayoutCache = Map.empty
                         NeedsHyweave = false
+                        ActivePanel = HomePanel
+                        EditorMode = Interactive
+                        HasSavedSession = true
                         IsWorkspaceCollapsed = true
                         IsTreeCollapsed = false
                         EditsCount = 0

@@ -8,6 +8,7 @@ open System
 
 /// <summary> Specifies the currently active main UI panel in the application shell. </summary>
 type ActivePanel =
+    | HomePanel
     | TreePanel
     | BoundaryPanel
     | LayoutPanel
@@ -337,6 +338,8 @@ type Model =
         TreeVoiceStatus : string option
         DescribeDownloadProgress : int option
         DescribeError : string option
+        BotReply : string option
+        HasSavedSession : bool
         PolygonExport: PolygonExportData
         BatchProgress: int
         ViewLocked: bool
@@ -516,6 +519,10 @@ type Message =
     | TreeVoiceCommandResult of string
     | GenerateSyntaxFromPrompt
     | GenerateSyntaxResult of ok: bool * syntax: string * error: string
+    | SubmitBotPrompt
+    | BotVoiceCapture
+    | BotVoiceResult of string
+    | BotResponseReceived of ok: bool * kind: string * syntax: string * answer: string * error: string
     | ApplyGeneratedSyntax of syntax: string
     | ToggleBoundary
     | ExportPdfRequested

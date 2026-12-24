@@ -9,6 +9,8 @@ type VoiceTreeResult =
     | TriggerUndo
     | TriggerRedo
     | TriggerWeave
+    | TriggerReset
+    | TriggerTutorial of string option
     | VoiceError of string
 
 /// Captures a single spoken command via the browser's Web Speech API.
@@ -157,6 +159,18 @@ let applyVoiceCommand (transcript: string) (model: SubModel) : VoiceTreeResult =
         TriggerRedo
     elif VoiceTreeVocabulary.weaveWords |> List.contains lower then
         TriggerWeave
+    elif List.contains lower [ "reset"; "reset graph"; "reset tree"; "reset layout"; "reset all"; "clear graph"; "clear tree"; "clear layout"; "clear all"; "delete graph"; "delete tree"; "delete layout"; "delete all"; "delete everything"; "start over" ] then
+        TriggerReset
+    elif List.contains lower [ "tutorial"; "start tutorial"; "open tutorial"; "show tutorial"; "help tutorial"; "onboarding"; "guide me" ] then
+        TriggerTutorial None
+    elif List.contains lower [ "basic tutorial"; "tutorial basic" ] then
+        TriggerTutorial (Some "basic")
+    elif List.contains lower [ "hierarchy tutorial"; "tutorial hierarchy" ] then
+        TriggerTutorial (Some "hierarchy")
+    elif List.contains lower [ "levels tutorial"; "level tutorial"; "tutorial levels" ] then
+        TriggerTutorial (Some "levels")
+    elif List.contains lower [ "nests tutorial"; "nest tutorial"; "tutorial nests" ] then
+        TriggerTutorial (Some "nests")
     elif VoiceTreeVocabulary.exitNestWords |> List.contains lower then
         let nextModel = { model with ActiveNest = None; ActiveMenuId = None; SelectedNodeId = None } |> Coloring.colorModel
         TreeUpdated (nextModel, sprintf "Switched to Level %d" model.ActiveLevel, false)
@@ -280,12 +294,16 @@ let applyVoiceCommand (transcript: string) (model: SubModel) : VoiceTreeResult =
         match tryMatch (sprintf @"^(?:%s)(?:\s+(.+))?$" delAlt) lower with
         | Some m ->
             let targetOpt = if m.Groups.[1].Success then Some m.Groups.[1].Value else None
-            match findNodeByNameOrSelected targetOpt model with
-            | Some node when Actions.deleteActionLogic.IsApplicable model node ->
-                let nextModel, _ = Actions.deleteActionLogic.Execute model node
-                TreeUpdated (nextModel, sprintf "Deleted \"%s\"" node.Name, true)
-            | Some node -> VoiceError (sprintf "Cannot delete \"%s\" (it may anchor a level or nest)." node.Name)
-            | None -> VoiceError "Select or name a room to delete."
+            match targetOpt |> Option.map normalizeName with
+            | Some ("graph" | "tree" | "layout" | "all" | "everything") ->
+                TriggerReset
+            | _ ->
+                match findNodeByNameOrSelected targetOpt model with
+                | Some node when Actions.deleteActionLogic.IsApplicable model node ->
+                    let nextModel, _ = Actions.deleteActionLogic.Execute model node
+                    TreeUpdated (nextModel, sprintf "Deleted \"%s\"" node.Name, true)
+                | Some node -> VoiceError (sprintf "Cannot delete \"%s\" (it may anchor a level or nest)." node.Name)
+                | None -> VoiceError "Select or name a room to delete."
         | None ->
 
         // 8. Rename node: "rename <old> to <new>" or "rename [to] <new>"

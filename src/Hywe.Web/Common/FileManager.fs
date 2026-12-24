@@ -185,25 +185,47 @@ let private processSegment multiplier (state: PolygonEditorModel) segment =
 let importFromHyw (content: string) (current: PolygonEditorModel) : EditorState =
     let multiplier = 10.0
     let parsedSegments = processFullString content |> List.truncate 1
+    let hasExplicitX1 =
+        System.Text.RegularExpressions.Regex.IsMatch(
+            content,
+            @"(?:^|[/(])X=1(?:\.0+)?(?=[/)])",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase
+        )
     
     let (baseState: PolygonEditorModel) = 
         match List.tryHead parsedSegments with
         | Some segment -> processSegment multiplier current segment
         | None -> current
     
+    let headAttrsOpt = parsedSegments |> List.tryHead |> Option.map extractSegmentAttributes
     let hasExplicitPolygons =
-        parsedSegments
-        |> List.tryHead
-        |> Option.map (extractSegmentAttributes >> (fun attrs -> not (String.IsNullOrWhiteSpace attrs.OuterBoundary) || not (String.IsNullOrWhiteSpace attrs.Islands)))
+        headAttrsOpt
+        |> Option.map (fun attrs -> not (String.IsNullOrWhiteSpace attrs.OuterBoundary) || not (String.IsNullOrWhiteSpace attrs.Islands))
+        |> Option.defaultValue false
+    let hasExplicitDims =
+        headAttrsOpt
+        |> Option.map (fun attrs -> attrs.Width.IsSome && attrs.Height.IsSome)
         |> Option.defaultValue false
 
-    let isZeroBoundary = baseState.LogicalWidth <= 0.0 || baseState.LogicalHeight <= 0.0
-    let isBoundary = (not baseState.UseAbsolute || hasExplicitPolygons) && not isZeroBoundary
+    let impliedBoundary = not hasExplicitPolygons && hasExplicitDims && not hasExplicitX1
+    let needsRectFromDims = not hasExplicitPolygons && (impliedBoundary || not baseState.UseAbsolute)
+    let baseWithImplied =
+        if needsRectFromDims then
+            let w = headAttrsOpt |> Option.bind (fun a -> a.Width) |> Option.defaultValue 30.0 |> max 10.0
+            let h = headAttrsOpt |> Option.bind (fun a -> a.Height) |> Option.defaultValue 30.0 |> max 10.0
+            let rectStr = sprintf "0,0,%g,0,%g,%g,0,%g" w h w h
+            { baseState with UseAbsolute = false; UseBoundary = true }
+            |> updateOuterBoundary multiplier rectStr
+        else
+            baseState
+
+    let isZeroBoundary = baseWithImplied.LogicalWidth <= 0.0 || baseWithImplied.LogicalHeight <= 0.0
+    let isBoundary = (not baseWithImplied.UseAbsolute || hasExplicitPolygons || impliedBoundary) && not isZeroBoundary
     
-    { baseState with 
-        Outer = if Array.isEmpty baseState.Outer then initOuter else baseState.Outer
-        LogicalWidth = if baseState.LogicalWidth <= 0.0 then 300.0 else baseState.LogicalWidth
-        LogicalHeight = if baseState.LogicalHeight <= 0.0 then 300.0 else baseState.LogicalHeight
+    { baseWithImplied with 
+        Outer = if Array.isEmpty baseWithImplied.Outer then initOuter else baseWithImplied.Outer
+        LogicalWidth = if baseWithImplied.LogicalWidth <= 0.0 then 300.0 else baseWithImplied.LogicalWidth
+        LogicalHeight = if baseWithImplied.LogicalHeight <= 0.0 then 300.0 else baseWithImplied.LogicalHeight
         UseBoundary = isBoundary
         PolygonEnabled = isBoundary }
     |> refreshCachedStrings
@@ -418,6 +440,7 @@ let private clearBackup (js: IJSRuntime) =
 /// <param name="panel">The active panel value.</param>
 /// <returns>String representation of the panel key (e.g. "boundary", "layout", "analyze", "3d", "batch", "teach", "report").</returns>
 let panelToString = function
+    | HomePanel -> "home"
     | TreePanel -> "tree"
     | BoundaryPanel -> "boundary"
     | LayoutPanel -> "layout"
@@ -434,6 +457,7 @@ let panelToString = function
 /// <returns><c>Some ActivePanel</c> if matched; otherwise <c>None</c>.</returns>
 let stringToPanel (s: string) = 
     match s.Trim().ToLower() with
+    | "home" | "describe" -> Some HomePanel
     | "tree" -> Some TreePanel
     | "boundary" -> Some BoundaryPanel
     | "layout" -> Some LayoutPanel
