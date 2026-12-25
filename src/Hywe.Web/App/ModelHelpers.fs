@@ -115,11 +115,11 @@ let viewNodeCodeButtons (model: Model) (dispatch: Message -> unit) (js: IJSRunti
                     button {
                         attr.``class`` "hywe-btn"
                         attr.title "Install as an App"
-                        attr.style "display: flex; align-items: center; justify-content: center; gap: 4px; padding: 2px 6px; height: 18px; border: 1px solid rgba(0,0,0,0.1); background: transparent; box-shadow: none; opacity: 0.7; transition: opacity 0.2s ease;"
+                        attr.style "display: flex; align-items: center; justify-content: center; gap: 2px; padding: 1px 4px; border: 1px solid rgba(0,0,0,0.1); background: transparent; box-shadow: none; opacity: 0.6; transition: opacity 0.2s ease;"
                         on.click (fun _ -> dispatch InstallRequested)
                         
-                        span { attr.style "font-size: 9px; font-weight: 600; color: #666; letter-spacing: 0.3px;"; text (I18n.t I18n.K.Common.Install) }
-                        rawHtml """<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#666" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>"""
+                        rawHtml """<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#666" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>"""
+                        span { attr.style "font-size: 8.5px; font-weight: 400; color: #666; letter-spacing: -0.3px;"; text (I18n.t I18n.K.Common.Install) }
                     }
             }
         }
@@ -292,21 +292,19 @@ let viewSessionMetadataBar (model: Model) (dispatch: Message -> unit) =
         
         div {
             attr.``class`` "workspace-meta-title-wrapper"
+            let hasName = not (System.String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription)
+            let isValidName = expWords >= 3 && enTitle.Trim().Length >= 8
             input {
                 attr.``class`` "workspace-meta-title"
+                attr.style (if hasName && not isValidName then "color: #d97706;" else "")
                 attr.placeholder (I18n.t I18n.K.Meta.WeaveName)
-                attr.title "Descriptive multi-word weave name (required before committing to dataset or generating report)"
+                attr.title "Descriptive multi-word weave name (at least 3 words and 8 characters, required before committing to dataset or generating report)"
                 attr.value model.TeachMetadata.ExplorationDescription
                 on.input (fun e -> dispatch (SetExplorationTitle (unbox<string> e.Value)))
                 on.blur (fun _ ->
                     if I18n.needsLabelTranslation model.Language model.TeachMetadata.ExplorationDescription then
                         dispatch TranslateActiveTree)
             }
-            if not (System.String.IsNullOrWhiteSpace model.TeachMetadata.ExplorationDescription) && expWords < 3 then
-                span {
-                    attr.style "font-size: 0.68rem; color: #d97706; background: #fff8eb; border: 1px solid #fbd38d; border-radius: 10px; padding: 1px 7px; white-space: nowrap; font-weight: 600; user-select: none; flex-shrink: 0;"
-                    text "descriptive multi-word name"
-                }
         }
 
         div {

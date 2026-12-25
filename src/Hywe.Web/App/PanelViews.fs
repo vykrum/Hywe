@@ -457,6 +457,18 @@ let view model dispatch (js: IJSRuntime) =
             | Some step -> Tutorial.viewTutorialBanner model.TutorialLevel step model.TutorialAutoPlay dispatch
             | None -> empty()
             viewHyweTabs model dispatch
+        elif model.InstallPromptAvailable then
+            div {
+                attr.style "display: flex; justify-content: flex-end; padding: 6px 10px 0 10px;"
+                button {
+                    attr.``class`` "hywe-btn"
+                    attr.title "Install as an App"
+                    attr.style "display: flex; align-items: center; justify-content: center; gap: 2px; padding: 1px 4px; border: 1px solid rgba(0,0,0,0.1); background: transparent; box-shadow: none; opacity: 0.6; transition: opacity 0.2s ease;"
+                    on.click (fun _ -> dispatch InstallRequested)
+                    rawHtml """<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#666" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>"""
+                    span { attr.style "font-size: 8.5px; font-weight: 400; color: #666; letter-spacing: -0.3px;"; text (I18n.t I18n.K.Common.Install) }
+                }
+            }
         viewHywePanels model dispatch js
         Overlays.viewConfirmOverlay model dispatch
         Overlays.viewLangModal model dispatch
