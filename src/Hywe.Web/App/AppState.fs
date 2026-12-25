@@ -1314,32 +1314,44 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
             prevLabels.IsEmpty ||
             (float (Set.intersect prevLabels nextLabels |> Set.count) / float prevLabels.Count) < 0.25
         let deriveWeaveName (suggestedOpt: string option) (prompt: string) (tree: SubModel) =
-            match suggestedOpt with
-            | Some t when not (String.IsNullOrWhiteSpace t) -> t.Trim()
-            | _ ->
-                let cleaned =
-                    System.Text.RegularExpressions.Regex.Replace(
-                        prompt.Trim(),
-                        @"^(?:how\s+about\s+(?:generating|creating|making|designing|building)?|put\s+together|sketch\s+out|generate|create|design|build|make|weave)\s+(?:an?\s+|the\s+)?",
-                        "",
-                        System.Text.RegularExpressions.RegexOptions.IgnoreCase
-                    )
-                let headClause =
-                    System.Text.RegularExpressions.Regex.Split(
-                        cleaned,
-                        @"(?:[:,.?!]|\s+(?:with|on\s+a|featuring|including|that\s+has)\b)",
-                        System.Text.RegularExpressions.RegexOptions.IgnoreCase
-                    ).[0].Trim()
-                let candidate =
-                    if String.IsNullOrWhiteSpace headClause then
-                        match tree.Levels |> Map.tryFind 0 with
-                        | Some root when not (String.IsNullOrWhiteSpace root.Name) -> root.Name
-                        | _ -> "Weave"
-                    else
-                        let words = headClause.Split([|' '|], StringSplitOptions.RemoveEmptyEntries)
-                        let shortPhrase = words |> Array.truncate 5 |> String.concat " "
-                        System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(shortPhrase.ToLowerInvariant())
-                candidate
+            let countWords (s: string) =
+                if String.IsNullOrWhiteSpace s then 0
+                else s.Split([|' '; '\t'; '\n'; '\r'|], StringSplitOptions.RemoveEmptyEntries).Length
+            let baseCandidate =
+                match suggestedOpt with
+                | Some t when countWords t >= 3 && t.Trim().Length >= 8 -> t.Trim()
+                | _ ->
+                    let cleaned =
+                        System.Text.RegularExpressions.Regex.Replace(
+                            prompt.Trim(),
+                            @"^(?:how\s+about\s+(?:generating|creating|making|designing|building)?|put\s+together|sketch\s+out|generate|create|design|build|make|weave)\s+(?:an?\s+|the\s+)?",
+                            "",
+                            System.Text.RegularExpressions.RegexOptions.IgnoreCase
+                        )
+                    let headClause =
+                        System.Text.RegularExpressions.Regex.Split(
+                            cleaned,
+                            @"(?:[:,.?!]|\s+(?:with|on\s+a|featuring|including|that\s+has)\b)",
+                            System.Text.RegularExpressions.RegexOptions.IgnoreCase
+                        ).[0].Trim()
+                    let rawPhrase =
+                        if countWords headClause >= 3 then headClause
+                        elif countWords cleaned >= 3 then cleaned
+                        elif not (String.IsNullOrWhiteSpace headClause) then headClause
+                        else
+                            match tree.Levels |> Map.tryFind 0 with
+                            | Some root when not (String.IsNullOrWhiteSpace root.Name) -> root.Name
+                            | _ -> "Spatial"
+                    let words = rawPhrase.Split([|' '; ','; '.'; '!'; '?'; ':'|], StringSplitOptions.RemoveEmptyEntries)
+                    let shortPhrase = words |> Array.truncate 5 |> String.concat " "
+                    System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(shortPhrase.ToLowerInvariant())
+            let rec ensureDescriptive (s: string) =
+                let trimmed = s.Trim()
+                if countWords trimmed >= 3 && trimmed.Length >= 8 then trimmed
+                elif countWords trimmed = 2 then ensureDescriptive (trimmed + " Layout")
+                elif countWords trimmed = 1 then ensureDescriptive (trimmed + " Spatial Layout")
+                else "Custom Spatial Layout"
+            ensureDescriptive baseCandidate
         let cleanModel =
             { model with
                 IsGeneratingSyntax = false
