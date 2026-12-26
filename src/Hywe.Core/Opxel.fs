@@ -1072,3 +1072,271 @@ module Opxel =
                     | true -> normalized
                     | false -> ensureContiguous sqn normalized
                 verified, carvedHxls
+
+    // --- 5. Joint Base-Selection Optimizer (Simulated Annealing) ---
+
+    /// <summary>
+    /// Options controlling simulated-annealing joint base-seed selection in <see cref="optimizeChildBases"/>.
+    /// </summary>
+    type BaseSelectionOptions = {
+        /// <summary>Maximum number of candidate seed-vector evaluations.</summary>
+        MaxEvaluations: int
+        /// <summary>Required sibling adjacency pairs as 0-based indices into the generated children array.</summary>
+        RequiredAdjacencies: (int * int)[]
+        /// <summary>
+        /// Optional custom layout-quality scorer <c>(host, children) -&gt; score</c> (0..100 scale recommended,
+        /// e.g. forwarding to <c>Mexel.scoreLayout</c>). When <c>None</c>, a fast built-in area, compactness,
+        /// and exposure heuristic is used.
+        /// </summary>
+        ScoreFn: (Cxl -> Cxl[] -> float) option
+        /// <summary>Initial simulated annealing temperature.</summary>
+        InitialTemperature: float
+        /// <summary>Geometric cooling factor applied after each evaluation step.</summary>
+        CoolingRate: float
+        /// <summary>Deterministic PRNG seed for reproducible search.</summary>
+        Seed: int
+    }
+
+    /// <summary>
+    /// Default options for <see cref="optimizeChildBases"/> (80 evaluations, no extra sibling adjacency constraints,
+    /// built-in lightweight quality heuristic).
+    /// </summary>
+    let defaultBaseSelectionOptions : BaseSelectionOptions = {
+        MaxEvaluations = 80
+        RequiredAdjacencies = [||]
+        ScoreFn = None
+        InitialTemperature = 15.0
+        CoolingRate = 0.94
+        Seed = 42
+    }
+
+    /// <summary>
+    /// Result of running <see cref="optimizeChildBases"/> over parent-boundary candidate seeds.
+    /// </summary>
+    type BaseSelectionResult = {
+        /// <summary>Updated parent host Coxel.</summary>
+        Host: Cxl
+        /// <summary>Synthesized child Coxels grown from <see cref="SelectedBases"/>.</summary>
+        Children: Cxl[]
+        /// <summary>Best parent-boundary base seeds discovered (aligned with child specs).</summary>
+        SelectedBases: Hxl[]
+        /// <summary>Number of requested sibling adjacency pairs physically realized.</summary>
+        RequiredAdjacenciesMet: int
+        /// <summary>Total number of requested sibling adjacency pairs.</summary>
+        RequiredAdjacenciesTotal: int
+        /// <summary>Total child hexels created across all children.</summary>
+        TotalChildCells: int
+        /// <summary>Total target child hexels requested in the branch specification.</summary>
+        TotalTargetChildCells: int
+        /// <summary>Quality score (from <c>ScoreFn</c> when provided, or built-in heuristic).</summary>
+        QualityScore: float
+        /// <summary>Scalar objective maximized by simulated annealing.</summary>
+        Objective: float
+        /// <summary>Number of candidate seed-vectors evaluated.</summary>
+        Evaluations: int
+    }
+
+    let private defaultQualityHeuristic (sqn: Sqn) (host: Cxl) (children: Cxl[]) (targets: int[]) : float =
+        let offsets = neighborOffsets sqn
+        let allRooms = Array.append [| host |] children
+        let allKeys = HashSet<int64>()
+        for r in allRooms do
+            for h in r.Hxls do
+                allKeys.Add(packHxl h) |> ignore
+        let totalCells = allKeys.Count
+        let totalPerim =
+            let mutable p = 0
+            for k in allKeys do
+                let x = unpackX k
+                let y = unpackY k
+                for dx, dy in offsets do
+                    if not (allKeys.Contains(packXY (x + dx) (y + dy))) then
+                        p <- p + 1
+            p
+        let compactness =
+            if totalPerim = 0 then 0.0
+            else min 100.0 (((4.0 * System.Math.PI * float totalCells) / float (totalPerim * totalPerim)) / 0.75 * 100.0)
+        let exposedRooms =
+            children
+            |> Array.filter (fun c ->
+                c.Hxls |> Array.exists (fun h ->
+                    let x, y, _ = hxlCrd h
+                    offsets |> Array.exists (fun (dx, dy) -> not (allKeys.Contains(packXY (x + dx) (y + dy))))))
+            |> Array.length
+        let exposurePct =
+            if children.Length = 0 then 100.0
+            else (float exposedRooms / float children.Length) * 100.0
+        let areaFit =
+            if children.Length = 0 then 100.0
+            else
+                children
+                |> Array.mapi (fun i c ->
+                    let t = if i < targets.Length then max 1 targets.[i] else 1
+                    min 1.0 (float c.Hxls.Length / float t))
+                |> Array.average
+                |> fun r -> r * 100.0
+        areaFit * 0.35 + compactness * 0.35 + exposurePct * 0.30
+
+    /// <summary>
+    /// Runs simulated annealing over parent-boundary base seeds (from <see cref="Coxel.hostBoundaryCells"/>)
+    /// to jointly place child Coxels, maximizing completeness, target cell fulfillment, required sibling adjacencies,
+    /// and an optional quality scoring function (<see cref="BaseSelectionOptions.ScoreFn"/>).
+    /// </summary>
+    /// <param name="sqn">Traversal sequence defining lattice adjacency.</param>
+    /// <param name="elv">Elevation layer.</param>
+    /// <param name="bsCx">Parent host Coxel.</param>
+    /// <param name="tre">Branch specification array: <c>[| parent; child0; child1; ... |]</c>.</param>
+    /// <param name="occ">Already occupied obstacle hexels.</param>
+    /// <param name="options">Simulated annealing configuration (see <see cref="defaultBaseSelectionOptions"/>).</param>
+    /// <returns>A <see cref="BaseSelectionResult"/> containing the best host, children, bases, and scores.</returns>
+    let optimizeChildBases
+        (sqn: Sqn)
+        (elv: int)
+        (bsCx: Cxl)
+        (tre: (Prp*Prp*Prp)[])
+        (occ: Hxl[])
+        (options: BaseSelectionOptions) : BaseSelectionResult =
+        let childSpecs = if tre.Length > 1 then Array.tail tre else [||]
+        let childCount = childSpecs.Length
+        let targets = childSpecs |> Array.map (fun (_, c, _) -> max 1 (int (prpVlu c)))
+        let targetChildCells = Array.sum targets
+        let occSet = hxlKeySet occ
+
+        // Normalize required adjacency pairs to valid distinct pairs within [0 .. childCount - 1]
+        let reqPairs =
+            options.RequiredAdjacencies
+            |> Array.choose (fun (a, b) ->
+                if a >= 0 && b >= 0 && a < childCount && b < childCount && a <> b then
+                    Some (min a b, max a b)
+                else
+                    None)
+            |> Array.distinct
+
+        let countAdjMet (children: Cxl[]) =
+            reqPairs
+            |> Array.sumBy (fun (a, b) ->
+                if a < children.Length && b < children.Length
+                   && not (Array.isEmpty children.[a].Hxls)
+                   && not (Array.isEmpty children.[b].Hxls)
+                   && areAdjacent sqn children.[a] children.[b] then 1 else 0)
+
+        let scoreCandidate (host: Cxl) (children: Cxl[]) =
+            match options.ScoreFn with
+            | Some fn -> fn host children
+            | None -> defaultQualityHeuristic sqn host children targets
+
+        let evaluate (host: Cxl) (children: Cxl[]) (bases: Hxl[]) =
+            let quality = scoreCandidate host children
+            let adjMet = countAdjMet children
+            let totalCells = children |> Array.sumBy (fun c -> c.Hxls.Length)
+            let nonEmpty = children |> Array.filter (fun c -> not (Array.isEmpty c.Hxls)) |> Array.length
+            let createdRatio = if childCount = 0 then 1.0 else float nonEmpty / float childCount
+            let cellRatio = if targetChildCells = 0 then 1.0 else min 1.0 (float totalCells / float targetChildCells)
+            let adjRatio = if reqPairs.Length = 0 then 1.0 else float adjMet / float reqPairs.Length
+            let objective =
+                createdRatio * 200.0
+                + cellRatio * 150.0
+                + adjRatio * 150.0
+                + quality
+            {
+                Host = host
+                Children = children
+                SelectedBases = bases
+                RequiredAdjacenciesMet = adjMet
+                RequiredAdjacenciesTotal = reqPairs.Length
+                TotalChildCells = totalCells
+                TotalTargetChildCells = targetChildCells
+                QualityScore = quality
+                Objective = objective
+                Evaluations = 1
+            }
+
+        if childCount = 0 then
+            evaluate bsCx [||] [||]
+        else
+            let baseHost =
+                let initialBoundary = hostBoundaryCells sqn bsCx.Hxls occSet
+                if initialBoundary.Length >= childCount then
+                    bsCx
+                else
+                    let expanded, _ = coxelChildrenWithKeys sqn elv bsCx tre (HashSet<int64>(occSet))
+                    expanded
+
+            let boundary = hostBoundaryCells sqn baseHost.Hxls occSet
+            if boundary.Length <= childCount then
+                let host, children = coxelChildrenFromSeedsWithKeys sqn elv baseHost tre boundary (HashSet<int64>(occSet))
+                evaluate host children boundary
+            else
+                let m = boundary.Length
+                let maxEvals = max 1 options.MaxEvaluations
+                let rng = System.Random(options.Seed)
+
+                let initialIdx =
+                    Array.init childCount (fun i ->
+                        let raw = (i * m) / childCount
+                        raw % m)
+
+                let pickNeighbor (state: int[]) =
+                    let next = Array.copy state
+                    let move = rng.Next(3)
+                    if move = 0 && childCount >= 2 then
+                        let i = rng.Next(childCount)
+                        let mutable j = rng.Next(childCount - 1)
+                        if j >= i then j <- j + 1
+                        let tmp = next.[i]
+                        next.[i] <- next.[j]
+                        next.[j] <- tmp
+                    else
+                        let i = rng.Next(childCount)
+                        let used = HashSet<int>(next)
+                        used.Remove(next.[i]) |> ignore
+                        if move = 1 then
+                            let dir = if rng.Next(2) = 0 then 1 else -1
+                            let step = 1 + rng.Next(max 1 (min 3 (m / max 2 childCount)))
+                            let mutable cand = (next.[i] + dir * step + m * 2) % m
+                            let mutable tries = 0
+                            while used.Contains(cand) && tries < m do
+                                cand <- (cand + dir + m) % m
+                                tries <- tries + 1
+                            if not (used.Contains(cand)) then
+                                next.[i] <- cand
+                        else
+                            let free =
+                                [| 0 .. m - 1 |]
+                                |> Array.filter (fun idx -> not (used.Contains(idx)))
+                            if free.Length > 0 then
+                                next.[i] <- free.[rng.Next(free.Length)]
+                    next
+
+                let evalIndices (idxs: int[]) =
+                    let seeds = idxs |> Array.map (fun i -> boundary.[i])
+                    let host, children =
+                        coxelChildrenFromSeedsWithKeys
+                            sqn elv baseHost tre seeds
+                            (HashSet<int64>(occSet))
+                    evaluate host children seeds
+
+                let initRes = evalIndices initialIdx
+                let mutable curIdx = initialIdx
+                let mutable curObj = initRes.Objective
+                let mutable best = initRes
+                let mutable temp = max 1e-6 options.InitialTemperature
+                let mutable evals = 1
+
+                while evals < maxEvals do
+                    let candIdx = pickNeighbor curIdx
+                    let candRes = evalIndices candIdx
+                    evals <- evals + 1
+
+                    let delta = candRes.Objective - curObj
+                    let accept =
+                        delta >= 0.0 || rng.NextDouble() < System.Math.Exp(delta / temp)
+                    if accept then
+                        curIdx <- candIdx
+                        curObj <- candRes.Objective
+                    if candRes.Objective > best.Objective then
+                        best <- candRes
+
+                    temp <- max 1e-6 (temp * options.CoolingRate)
+
+                { best with Evaluations = evals }

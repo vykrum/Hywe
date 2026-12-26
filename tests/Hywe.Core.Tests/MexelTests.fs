@@ -87,6 +87,29 @@ module MexelTests =
         Assert.Equal(0.0, emptyScore.Total)
 
     [<Fact>]
+    let ``coxelChildren with angular seed selection creates all 4x25 children`` () =
+        let sqn = Hexel.Sqn.VRCCEE
+        let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
+        let parent = (Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 23, Coxel.Label "Core") |] [||]).[0]
+        let branch = [|
+            (Coxel.Refid "1", Coxel.Count 24, Coxel.Label "Core")
+            (Coxel.Refid "1.1", Coxel.Count 25, Coxel.Label "C0")
+            (Coxel.Refid "1.2", Coxel.Count 25, Coxel.Label "C1")
+            (Coxel.Refid "1.3", Coxel.Count 25, Coxel.Label "C2")
+            (Coxel.Refid "1.4", Coxel.Count 25, Coxel.Label "C3")
+        |]
+
+        let updatedHost, children, _ = Coxel.coxelChildren sqn 0 parent branch [||]
+        Assert.Equal(4, children.Length)
+        Assert.True(Opxel.isConnected sqn updatedHost)
+        Assert.Equal(100, children |> Array.sumBy (fun c -> c.Hxls.Length))
+        children
+        |> Array.iter (fun c ->
+            Assert.Equal(25, c.Hxls.Length)
+            Assert.True(Opxel.isConnected sqn c)
+            Assert.True(Opxel.areAdjacent sqn updatedHost c))
+
+    [<Fact>]
     let ``optimizeChildBases hits 100/100 cells and 4/4 ring adjacencies within 80 evaluations`` () =
         let sqn = Hexel.Sqn.VRCCEE
         let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
@@ -99,14 +122,19 @@ module MexelTests =
             (Coxel.Refid "1.4", Coxel.Count 25, Coxel.Label "C3")
         |]
         let ring = [| (0, 1); (1, 2); (2, 3); (0, 3) |]
+        let mexelScorer (host: Coxel.Cxl) (children: Coxel.Cxl[]) =
+            let all = Array.append [| host |] children
+            let exposures = Coxel.cxlExp all sqn 0
+            (Mexel.scoreLayout Mexel.defaultScoringWeights (Mexel.analyzeLayout all exposures 0) all).Total
         let options = {
-            Mexel.defaultBaseSelectionOptions with
+            Opxel.defaultBaseSelectionOptions with
                 MaxEvaluations = 80
                 RequiredAdjacencies = ring
+                ScoreFn = Some mexelScorer
                 Seed = 42
         }
 
-        let res = Mexel.optimizeChildBases sqn 0 parent branch [||] options
+        let res = Opxel.optimizeChildBases sqn 0 parent branch [||] options
 
         Assert.Equal(4, res.Children.Length)
         Assert.Equal(100, res.TotalTargetChildCells)
@@ -121,8 +149,15 @@ module MexelTests =
             Assert.True(Opxel.isConnected sqn c)
             Assert.True(Opxel.areAdjacent sqn res.Host c))
 
+        // Verify built-in heuristic (ScoreFn = None) also hits 100/100 and 4/4
+        let fastRes =
+            Opxel.optimizeChildBases sqn 0 parent branch [||]
+                { Opxel.defaultBaseSelectionOptions with MaxEvaluations = 80; RequiredAdjacencies = ring; Seed = 42 }
+        Assert.Equal(100, fastRes.TotalChildCells)
+        Assert.Equal(4, fastRes.RequiredAdjacenciesMet)
+
         // Verify deterministic reproducibility with the same seed
-        let res2 = Mexel.optimizeChildBases sqn 0 parent branch [||] options
+        let res2 = Opxel.optimizeChildBases sqn 0 parent branch [||] options
         Assert.Equal(res.TotalChildCells, res2.TotalChildCells)
         Assert.Equal(res.RequiredAdjacenciesMet, res2.RequiredAdjacenciesMet)
         Assert.Equal(res.Objective, res2.Objective)
@@ -142,7 +177,7 @@ module MexelTests =
         }
 
         let emptyBranch = [| (Coxel.Refid "1", Coxel.Count 1, Coxel.Label "Entry") |]
-        let emptyRes = Mexel.optimizeChildBases sqn 0 singleHost emptyBranch [||] Mexel.defaultBaseSelectionOptions
+        let emptyRes = Opxel.optimizeChildBases sqn 0 singleHost emptyBranch [||] Opxel.defaultBaseSelectionOptions
         Assert.Empty(emptyRes.Children)
         Assert.Equal(0, emptyRes.TotalChildCells)
 
@@ -152,7 +187,7 @@ module MexelTests =
             (Coxel.Refid "1.2", Coxel.Count 4, Coxel.Label "B")
             (Coxel.Refid "1.3", Coxel.Count 4, Coxel.Label "C")
         |]
-        let res = Mexel.optimizeChildBases sqn 0 singleHost branch [||] Mexel.defaultBaseSelectionOptions
+        let res = Opxel.optimizeChildBases sqn 0 singleHost branch [||] Opxel.defaultBaseSelectionOptions
         Assert.Equal(3, res.Children.Length)
         res.Children |> Array.iter (fun c -> Assert.NotEmpty(c.Hxls))
         Assert.True(Opxel.isConnected sqn res.Host)
