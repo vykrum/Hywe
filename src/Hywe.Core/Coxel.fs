@@ -336,19 +336,45 @@ module Coxel =
 
         grow initial maxSteps
 
-    let private selectChildSeeds (offsets: (int * int)[]) (viableSeeds: Hxl[]) (needed: int) (occSet: System.Collections.Generic.HashSet<int64>) =
-        let emptyLocal = System.Collections.Generic.HashSet<int64>()
+    let private sortAngularly (cells: Hxl[]) =
+        match cells.Length <= 1 with
+        | true -> cells
+        | false ->
+            let coords = cells |> Array.map hxlCrd
+            let cx = (coords |> Array.sumBy (fun (x, _, _) -> float x)) / float coords.Length
+            let cy = (coords |> Array.sumBy (fun (_, y, _) -> float y)) / float coords.Length
+            cells
+            |> Array.sortBy (fun h ->
+                let x, y, _ = hxlCrd h
+                System.Math.Atan2(float y - cy, float x - cx))
+
+    let private selectChildSeeds
+        (offsets: (int * int)[])
+        (hostHxls: Hxl[])
+        (viableSeeds: Hxl[])
+        (needed: int)
+        (occSet: System.Collections.Generic.HashSet<int64>) =
         match needed <= 0 || Array.isEmpty viableSeeds with
         | true -> [||]
         | false ->
-            match viableSeeds.Length <= needed with
-            | true -> viableSeeds
+            let hostSet = hxlKeySet hostHxls
+            let ordered = sortAngularly viableSeeds
+            match ordered.Length <= needed with
+            | true -> ordered
             | false ->
-                let divs = viableSeeds.Length / needed
-                viableSeeds
-                |> Array.chunkBySize divs
-                |> Array.take needed
-                |> Array.map (fun chunk -> chunk |> Array.maxBy (fun h -> openNeighborCountKey offsets occSet emptyLocal (packHxl h)))
+                let m = ordered.Length
+                Array.init needed (fun i ->
+                    let startIdx = (i * m) / needed
+                    let endIdx = ((i + 1) * m) / needed
+                    let mutable best = ordered.[startIdx]
+                    let mutable bestOpen = openNeighborCountKey offsets occSet hostSet (packHxl best)
+                    for idx = startIdx + 1 to endIdx - 1 do
+                        let cand = ordered.[idx]
+                        let openCnt = openNeighborCountKey offsets occSet hostSet (packHxl cand)
+                        if openCnt > bestOpen then
+                            bestOpen <- openCnt
+                            best <- cand
+                    best)
 
     /// <summary>
     /// Returns viable parent-boundary cells on <paramref name="hostHxls"/> that have at least one open
@@ -356,17 +382,7 @@ module Coxel =
     /// </summary>
     let hostBoundaryCells (sqn : Sqn) (hostHxls : Hxl[]) (occSet : System.Collections.Generic.HashSet<int64>) : Hxl[] =
         let offsets = neighborOffsets sqn
-        let viable = viableHostCells offsets hostHxls occSet
-        match viable.Length <= 1 with
-        | true -> viable
-        | false ->
-            let coords = viable |> Array.map hxlCrd
-            let cx = (coords |> Array.sumBy (fun (x, _, _) -> float x)) / float coords.Length
-            let cy = (coords |> Array.sumBy (fun (_, y, _) -> float y)) / float coords.Length
-            viable
-            |> Array.sortBy (fun h ->
-                let x, y, _ = hxlCrd h
-                System.Math.Atan2(float y - cy, float x - cx))
+        viableHostCells offsets hostHxls occSet |> sortAngularly
 
     let private synthesizeChildrenWithSeeds
         (sqn : Sqn)
@@ -448,7 +464,7 @@ module Coxel =
         let cnt = (Array.length tre) - 1
         let finalParentHxls, chHx = expandHostForChildren offsets elv bsCx cnt occSet
         let initialHost = { bsCx with Hxls = finalParentHxls }
-        let chBs = selectChildSeeds offsets chHx cnt occSet
+        let chBs = selectChildSeeds offsets finalParentHxls chHx cnt occSet
         synthesizeChildrenWithSeeds sqn elv initialHost tre occSet chBs
 
     /// <summary>
