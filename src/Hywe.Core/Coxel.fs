@@ -351,20 +351,36 @@ module Coxel =
                 |> Array.map (fun chunk -> chunk |> Array.maxBy (fun h -> openNeighborCountKey offsets occSet emptyLocal (packHxl h)))
 
     /// <summary>
-    /// High-performance variant of <see cref="coxelChildren"/> that threads a caller-owned <c>HashSet&lt;int64&gt;</c>
-    /// of occupied keys, expanding the host if needed, selecting child seeds, and synthesizing child Coxels.
+    /// Returns viable parent-boundary cells on <paramref name="hostHxls"/> that have at least one open
+    /// (unoccupied) neighbor on the lattice, ordered angularly around the host centroid for clean perimeter indexing.
     /// </summary>
-    let coxelChildrenWithKeys (sqn : Sqn) (elv : int) (bsCx : Cxl) (tre : (Prp*Prp*Prp)[]) (occSet : System.Collections.Generic.HashSet<int64>) =
+    let hostBoundaryCells (sqn : Sqn) (hostHxls : Hxl[]) (occSet : System.Collections.Generic.HashSet<int64>) : Hxl[] =
         let offsets = neighborOffsets sqn
+        let viable = viableHostCells offsets hostHxls occSet
+        match viable.Length <= 1 with
+        | true -> viable
+        | false ->
+            let coords = viable |> Array.map hxlCrd
+            let cx = (coords |> Array.sumBy (fun (x, _, _) -> float x)) / float coords.Length
+            let cy = (coords |> Array.sumBy (fun (_, y, _) -> float y)) / float coords.Length
+            viable
+            |> Array.sortBy (fun h ->
+                let x, y, _ = hxlCrd h
+                System.Math.Atan2(float y - cy, float x - cx))
+
+    let private synthesizeChildrenWithSeeds
+        (sqn : Sqn)
+        (elv : int)
+        (initialHost : Cxl)
+        (tre : (Prp*Prp*Prp)[])
+        (occSet : System.Collections.Generic.HashSet<int64>)
+        (chBs : Hxl[]) =
         let cnt = (Array.length tre) - 1
         let desiredHostCount = int (prpVlu (let (_, c, _) = tre.[0] in c))
         let desiredChildCounts = Array.tail tre |> Array.map (fun (_, c, _) -> max 1 (int (prpVlu c)))
         let desiredChildrenTotal = desiredChildCounts |> Array.sum
 
-        let finalParentHxls, chHx = expandHostForChildren offsets elv bsCx cnt occSet
-        let initialHost = { bsCx with Hxls = finalParentHxls }
-
-        let hostExtra = max 0 (finalParentHxls.Length - desiredHostCount)
+        let hostExtra = max 0 (initialHost.Hxls.Length - desiredHostCount)
         let preTargets = computeProportionalTargets desiredChildCounts (max cnt (desiredChildrenTotal - hostExtra))
         let adjustedTre =
             tre
@@ -373,8 +389,8 @@ module Coxel =
                 | true -> (r, c, l)
                 | false -> (r, Count preTargets.[i - 1], l))
 
-        let chBs = selectChildSeeds offsets chHx cnt occSet
-        let ini = Array.map2 (fun a (b, c, d) -> a, b, c, d) chBs (Array.tail adjustedTre |> Array.take chBs.Length)
+        let seedCount = min chBs.Length (Array.length tre - 1)
+        let ini = Array.map2 (fun a (b, c, d) -> a, b, c, d) (chBs |> Array.take seedCount) (Array.tail adjustedTre |> Array.take seedCount)
         let childOccSet = System.Collections.Generic.HashSet<int64>(occSet)
         childOccSet.Add(packHxl initialHost.Base) |> ignore
         initialHost.Hxls |> Array.iter (fun h -> childOccSet.Add(packHxl h) |> ignore)
@@ -386,6 +402,54 @@ module Coxel =
                 | [||] -> { cx with Size = origSizes.[i]; Base = identity elv; Hxls = [||] }
                 | hs -> { cx with Size = origSizes.[i]; Base = hs.[0] })
         initialHost, cxc1
+
+    /// <summary>
+    /// High-performance variant of <see cref="coxelChildrenFromSeeds"/> that grows child Coxels from caller-supplied
+    /// parent-boundary base seeds using a pre-built <c>HashSet&lt;int64&gt;</c> of occupied keys.
+    /// </summary>
+    let coxelChildrenFromSeedsWithKeys
+        (sqn : Sqn)
+        (elv : int)
+        (bsCx : Cxl)
+        (tre : (Prp*Prp*Prp)[])
+        (childSeeds : Hxl[])
+        (occSet : System.Collections.Generic.HashSet<int64>) =
+        synthesizeChildrenWithSeeds sqn elv bsCx tre occSet childSeeds
+
+    /// <summary>
+    /// Generates child Coxels around a parent host Coxel using explicitly chosen parent-boundary base seeds.
+    /// Useful for joint base-selection optimizers that search over seed placements.
+    /// </summary>
+    let coxelChildrenFromSeeds
+        (sqn : Sqn)
+        (elv : int)
+        (bsCx : Cxl)
+        (tre : (Prp*Prp*Prp)[])
+        (childSeeds : Hxl[])
+        (occ : Hxl[]) =
+        let occSet = hxlKeySet occ
+        let updatedHost, children = coxelChildrenFromSeedsWithKeys sqn elv bsCx tre childSeeds occSet
+        let verifiedOcc =
+            Array.concat [|
+                occ
+                [| updatedHost.Base |]
+                updatedHost.Hxls
+                children |> Array.collect (fun cx -> Array.append [| cx.Base |] cx.Hxls)
+            |]
+            |> hxlUni 2
+        updatedHost, children, verifiedOcc
+
+    /// <summary>
+    /// High-performance variant of <see cref="coxelChildren"/> that threads a caller-owned <c>HashSet&lt;int64&gt;</c>
+    /// of occupied keys, expanding the host if needed, selecting child seeds, and synthesizing child Coxels.
+    /// </summary>
+    let coxelChildrenWithKeys (sqn : Sqn) (elv : int) (bsCx : Cxl) (tre : (Prp*Prp*Prp)[]) (occSet : System.Collections.Generic.HashSet<int64>) =
+        let offsets = neighborOffsets sqn
+        let cnt = (Array.length tre) - 1
+        let finalParentHxls, chHx = expandHostForChildren offsets elv bsCx cnt occSet
+        let initialHost = { bsCx with Hxls = finalParentHxls }
+        let chBs = selectChildSeeds offsets chHx cnt occSet
+        synthesizeChildrenWithSeeds sqn elv initialHost tre occSet chBs
 
     /// <summary>
     /// Generates child Coxels hierarchically grown around a parent Coxel host according to a branch specification.
