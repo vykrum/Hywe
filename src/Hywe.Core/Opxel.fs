@@ -1340,3 +1340,283 @@ module Opxel =
                     temp <- max 1e-6 (temp * options.CoolingRate)
 
                 { best with Evaluations = evals }
+
+    /// <summary>
+    /// Deterministic, quantum-inspired joint base-seed selector (zero RNG, bit-identical across runs).
+    /// </summary>
+    /// <remarks>
+    /// Combines two deterministic phases inspired by the <c>Hyquan</c> <c>BaseSelector</c> formulation:
+    /// <list type="number">
+    /// <item>Continuous mean-field coupling relaxation over <c>K × M</c> child-to-boundary assignment amplitudes,
+    /// balancing cyclic separation repulsion, required sibling adjacency attraction, and host open-neighbor exposure.</item>
+    /// <item>Fixed-order deterministic candidate rotations plus greedy pair-swap and cyclic perimeter-shift polish
+    /// within <see cref="BaseSelectionOptions.MaxEvaluations"/>.</item>
+    /// </list>
+    /// </remarks>
+    let selectChildBasesQuantumInspired
+        (sqn: Sqn)
+        (elv: int)
+        (bsCx: Cxl)
+        (tre: (Prp*Prp*Prp)[])
+        (occ: Hxl[])
+        (options: BaseSelectionOptions) : BaseSelectionResult =
+        let offsets = neighborOffsets sqn
+        let childSpecs = if tre.Length > 1 then Array.tail tre else [||]
+        let childCount = childSpecs.Length
+        let targets = childSpecs |> Array.map (fun (_, c, _) -> max 1 (int (prpVlu c)))
+        let targetChildCells = Array.sum targets
+        let occSet = hxlKeySet occ
+
+        let reqPairs =
+            options.RequiredAdjacencies
+            |> Array.choose (fun (a, b) ->
+                if a >= 0 && b >= 0 && a < childCount && b < childCount && a <> b then
+                    Some (min a b, max a b)
+                else
+                    None)
+            |> Array.distinct
+
+        let countAdjMet (children: Cxl[]) =
+            reqPairs
+            |> Array.sumBy (fun (a, b) ->
+                if a < children.Length && b < children.Length
+                   && not (Array.isEmpty children.[a].Hxls)
+                   && not (Array.isEmpty children.[b].Hxls)
+                   && areAdjacent sqn children.[a] children.[b] then 1 else 0)
+
+        let scoreCandidate (host: Cxl) (children: Cxl[]) =
+            match options.ScoreFn with
+            | Some fn -> fn host children
+            | None -> defaultQualityHeuristic sqn host children targets
+
+        let evaluate (host: Cxl) (children: Cxl[]) (bases: Hxl[]) =
+            let quality = scoreCandidate host children
+            let adjMet = countAdjMet children
+            let totalCells = children |> Array.sumBy (fun c -> c.Hxls.Length)
+            let nonEmpty = children |> Array.filter (fun c -> not (Array.isEmpty c.Hxls)) |> Array.length
+            let createdRatio = if childCount = 0 then 1.0 else float nonEmpty / float childCount
+            let cellRatio = if targetChildCells = 0 then 1.0 else min 1.0 (float totalCells / float targetChildCells)
+            let adjRatio = if reqPairs.Length = 0 then 1.0 else float adjMet / float reqPairs.Length
+            let objective =
+                createdRatio * 200.0
+                + cellRatio * 150.0
+                + adjRatio * 150.0
+                + quality
+            {
+                Host = host
+                Children = children
+                SelectedBases = bases
+                RequiredAdjacenciesMet = adjMet
+                RequiredAdjacenciesTotal = reqPairs.Length
+                TotalChildCells = totalCells
+                TotalTargetChildCells = targetChildCells
+                QualityScore = quality
+                Objective = objective
+                Evaluations = 1
+            }
+
+        if childCount = 0 then
+            evaluate bsCx [||] [||]
+        else
+            let baseHost =
+                let initialBoundary = hostBoundaryCells sqn bsCx.Hxls occSet
+                if initialBoundary.Length >= childCount then
+                    bsCx
+                else
+                    let expanded, _ = coxelChildrenWithKeys sqn elv bsCx tre (HashSet<int64>(occSet))
+                    expanded
+
+            let boundary = hostBoundaryCells sqn baseHost.Hxls occSet
+            if boundary.Length <= childCount then
+                let host, children = coxelChildrenFromSeedsWithKeys sqn elv baseHost tre boundary (HashSet<int64>(occSet))
+                evaluate host children boundary
+            else
+                let m = boundary.Length
+                let maxEvals = max 1 options.MaxEvaluations
+                let hostSet = hxlKeySet baseHost.Hxls
+                let openCounts =
+                    boundary |> Array.map (fun h -> float (openNeighborCountKey offsets occSet hostSet (packHxl h)))
+                let maxOpen = openCounts |> Array.max |> max 1.0
+                let idealGap = float m / float childCount
+                let minGap = max 1 (m / max 2 (childCount * 2))
+
+                let cyclicDist a b =
+                    let d = abs (a - b)
+                    min d (m - d)
+
+                // Phase 1: Deterministic mean-field coupling relaxation over K × M assignment weights
+                let adjLists = Array.init childCount (fun _ -> ResizeArray<int>())
+                for a, b in reqPairs do
+                    adjLists.[a].Add(b)
+                    adjLists.[b].Add(a)
+
+                let weights =
+                    Array.init childCount (fun i ->
+                        let center = (float i * float m) / float childCount
+                        Array.init m (fun slot ->
+                            let raw = abs (float slot - center)
+                            let d = min raw (float m - raw)
+                            // Smooth deterministic bias around equidistant sector + host exposure
+                            0.2 + System.Math.Exp(-0.18 * d * d) + 0.12 * (openCounts.[slot] / maxOpen)))
+
+                let normalizeRows () =
+                    for i = 0 to childCount - 1 do
+                        let row = weights.[i]
+                        let mutable s = 0.0
+                        for slot = 0 to m - 1 do s <- s + row.[slot]
+                        let inv = if s > 1e-12 then 1.0 / s else 1.0 / float m
+                        for slot = 0 to m - 1 do row.[slot] <- row.[slot] * inv
+
+                normalizeRows ()
+                for step = 0 to 15 do
+                    let beta = 1.2 + float step * 0.25
+                    let nextW = Array.init childCount (fun _ -> Array.zeroCreate<float> m)
+                    for i = 0 to childCount - 1 do
+                        let nbrs = adjLists.[i]
+                        for slot = 0 to m - 1 do
+                            let mutable field = 0.35 * (openCounts.[slot] / maxOpen)
+                            for j = 0 to childCount - 1 do
+                                if j <> i then
+                                    let isReqAdj = nbrs.Contains(j)
+                                    let wj = weights.[j]
+                                    for other = 0 to m - 1 do
+                                        let d = cyclicDist slot other
+                                        let coupling =
+                                            if d = 0 then -3.5
+                                            elif d < minGap then -1.2 * (1.0 - float d / float minGap)
+                                            elif isReqAdj then
+                                                // Pull required siblings toward ideal-sector separation along the ring
+                                                let dev = abs (float d - idealGap)
+                                                0.9 * System.Math.Exp(-0.25 * dev * dev)
+                                            else
+                                                0.25 * (float d / (float m * 0.5))
+                                        field <- field + coupling * wj.[other]
+                            nextW.[i].[slot] <- System.Math.Exp(max -20.0 (min 20.0 (beta * field)))
+                        let row = nextW.[i]
+                        let mutable rowSum = 0.0
+                        for slot = 0 to m - 1 do rowSum <- rowSum + row.[slot]
+                        let inv = if rowSum > 1e-12 then 1.0 / rowSum else 1.0 / float m
+                        for slot = 0 to m - 1 do row.[slot] <- row.[slot] * inv
+                    for i = 0 to childCount - 1 do
+                        Array.blit nextW.[i] 0 weights.[i] 0 m
+
+                // Greedy deterministic decoding of mean-field amplitudes into distinct slots
+                let meanFieldIdx = Array.create childCount -1
+                let usedMf = HashSet<int>()
+                for _ = 0 to childCount - 1 do
+                    let mutable bestI = -1
+                    let mutable bestSlot = -1
+                    let mutable bestVal = -1.0
+                    for i = 0 to childCount - 1 do
+                        if meanFieldIdx.[i] = -1 then
+                            for slot = 0 to m - 1 do
+                                if not (usedMf.Contains(slot)) && weights.[i].[slot] > bestVal then
+                                    bestVal <- weights.[i].[slot]
+                                    bestI <- i
+                                    bestSlot <- slot
+                    if bestI >= 0 then
+                        meanFieldIdx.[bestI] <- bestSlot
+                        usedMf.Add(bestSlot) |> ignore
+
+                // Phase 2: Fixed-order evaluation with budget tracking
+                let evalCache = HashSet<string>()
+                let mutable evals = 0
+                let mutable bestOpt : BaseSelectionResult option = None
+
+                let tryEval (idxs: int[]) =
+                    if evals >= maxEvals then
+                        None
+                    else
+                        let key = idxs |> Array.map string |> String.concat ","
+                        if not (evalCache.Add(key)) then
+                            None
+                        else
+                            let seeds = idxs |> Array.map (fun i -> boundary.[i])
+                            let host, children =
+                                coxelChildrenFromSeedsWithKeys
+                                    sqn elv baseHost tre seeds
+                                    (HashSet<int64>(occSet))
+                            let res = evaluate host children seeds
+                            evals <- evals + 1
+                            match bestOpt with
+                            | None -> bestOpt <- Some res
+                            | Some b when res.Objective > b.Objective -> bestOpt <- Some res
+                            | _ -> ()
+                            Some res
+
+                let mutable curIdx = Array.copy meanFieldIdx
+                let mutable curRes = tryEval curIdx
+
+                // Seed candidates: equidistant angular rotations + shifted asymmetric spacing
+                let seedCandidates = ResizeArray<int[]>()
+                let rotationStep = max 1 (m / max 1 (min m 8))
+                for rot = 0 to m - 1 do
+                    if rot % rotationStep = 0 then
+                        seedCandidates.Add(Array.init childCount (fun i -> (rot + (i * m) / childCount) % m))
+                // Asymmetric contraction/expansion pattern around ring (captures non-equidistant gains like [7;0;3])
+                if childCount >= 3 && m >= childCount * 2 then
+                    let tightStep = max 2 ((m / (childCount + 1)))
+                    for rot = 0 to min 3 (m - 1) do
+                        let baseShift = (rot * max 1 (m / 4)) % m
+                        let cand = Array.init childCount (fun i -> (baseShift + i * tightStep) % m)
+                        if (cand |> Array.distinct |> Array.length) = childCount then
+                            seedCandidates.Add(cand)
+
+                for cand in seedCandidates do
+                    if evals < maxEvals then
+                        match tryEval cand, curRes with
+                        | Some r, Some cr when r.Objective > cr.Objective ->
+                            curIdx <- Array.copy cand
+                            curRes <- Some r
+                        | Some r, None ->
+                            curIdx <- Array.copy cand
+                            curRes <- Some r
+                        | _ -> ()
+
+                // Phase 3: Deterministic fixed-order polish (pair swaps, then ±1/±2 perimeter shifts)
+                let mutable improved = true
+                while improved && evals < maxEvals do
+                    improved <- false
+                    // Pair swaps
+                    for i = 0 to childCount - 2 do
+                        for j = i + 1 to childCount - 1 do
+                            if evals < maxEvals then
+                                let cand = Array.copy curIdx
+                                let tmp = cand.[i]
+                                cand.[i] <- cand.[j]
+                                cand.[j] <- tmp
+                                match tryEval cand, curRes with
+                                | Some r, Some cr when r.Objective > cr.Objective ->
+                                    curIdx <- cand
+                                    curRes <- Some r
+                                    improved <- true
+                                | _ -> ()
+                    // Perimeter shifts
+                    let used = HashSet<int>(curIdx)
+                    for i = 0 to childCount - 1 do
+                        for delta in [| 1; -1; 2; -2 |] do
+                            if evals < maxEvals then
+                                let targetSlot = (curIdx.[i] + delta + m * 2) % m
+                                if not (used.Contains(targetSlot)) then
+                                    let cand = Array.copy curIdx
+                                    cand.[i] <- targetSlot
+                                    match tryEval cand, curRes with
+                                    | Some r, Some cr when r.Objective > cr.Objective ->
+                                        used.Remove(curIdx.[i]) |> ignore
+                                        used.Add(targetSlot) |> ignore
+                                        curIdx <- cand
+                                        curRes <- Some r
+                                        improved <- true
+                                    | _ -> ()
+
+                let finalBest =
+                    match bestOpt with
+                    | Some b -> b
+                    | None ->
+                        let seeds = meanFieldIdx |> Array.map (fun i -> boundary.[i])
+                        let host, children =
+                            coxelChildrenFromSeedsWithKeys
+                                sqn elv baseHost tre seeds
+                                (HashSet<int64>(occSet))
+                        evaluate host children seeds
+                { finalBest with Evaluations = evals }

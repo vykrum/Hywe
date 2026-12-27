@@ -191,3 +191,66 @@ module MexelTests =
         Assert.Equal(3, res.Children.Length)
         res.Children |> Array.iter (fun c -> Assert.NotEmpty(c.Hxls))
         Assert.True(Opxel.isConnected sqn res.Host)
+
+    [<Fact>]
+    let ``selectChildBasesQuantumInspired hits 100/100 and 4/4 ring adjacencies deterministically`` () =
+        let sqn = Hexel.Sqn.VRCCEE
+        let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
+        let parent = (Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 23, Coxel.Label "Core") |] [||]).[0]
+        let branch = [|
+            (Coxel.Refid "1", Coxel.Count 24, Coxel.Label "Core")
+            (Coxel.Refid "1.1", Coxel.Count 25, Coxel.Label "C0")
+            (Coxel.Refid "1.2", Coxel.Count 25, Coxel.Label "C1")
+            (Coxel.Refid "1.3", Coxel.Count 25, Coxel.Label "C2")
+            (Coxel.Refid "1.4", Coxel.Count 25, Coxel.Label "C3")
+        |]
+        let ring = [| (0, 1); (1, 2); (2, 3); (0, 3) |]
+        let options = {
+            Opxel.defaultBaseSelectionOptions with
+                MaxEvaluations = 80
+                RequiredAdjacencies = ring
+        }
+
+        let res1 = Opxel.selectChildBasesQuantumInspired sqn 0 parent branch [||] options
+        let res2 =
+            Opxel.selectChildBasesQuantumInspired sqn 0 parent branch [||]
+                { options with Seed = 999 } // Zero RNG: seed must not alter output
+
+        Assert.Equal(4, res1.Children.Length)
+        Assert.Equal(100, res1.TotalChildCells)
+        Assert.Equal(4, res1.RequiredAdjacenciesMet)
+        Assert.True(res1.Evaluations <= 80)
+        Assert.True(Opxel.isConnected sqn res1.Host)
+        res1.Children
+        |> Array.iter (fun c ->
+            Assert.Equal(25, c.Hxls.Length)
+            Assert.True(Opxel.isConnected sqn c)
+            Assert.True(Opxel.areAdjacent sqn res1.Host c))
+
+        Assert.Equal(res1.Objective, res2.Objective)
+        Assert.Equal<Hexel.Hxl[]>(res1.SelectedBases, res2.SelectedBases)
+
+    [<Fact>]
+    let ``selectChildBasesQuantumInspired beats equidistant perimeter on 20-hexel parent with 3x50 children`` () =
+        let sqn = Hexel.Sqn.VRCCEE
+        let seed = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
+        let parent = (Coxel.coxel sqn 0 [| (seed, Coxel.Refid "1", Coxel.Count 19, Coxel.Label "Core") |] [||]).[0]
+        let branch = [|
+            (Coxel.Refid "1", Coxel.Count 20, Coxel.Label "Core")
+            (Coxel.Refid "1.1", Coxel.Count 50, Coxel.Label "C0")
+            (Coxel.Refid "1.2", Coxel.Count 50, Coxel.Label "C1")
+            (Coxel.Refid "1.3", Coxel.Count 50, Coxel.Label "C2")
+        |]
+        let tri = [| (0, 1); (1, 2); (0, 2) |]
+
+        let eqHost, eqChildren, _ = Coxel.coxelChildren sqn 0 parent branch [||]
+        let eqCi, _, eqPerim = Mexel.computeCompactness (Array.append [| eqHost |] eqChildren)
+
+        let qiRes =
+            Opxel.selectChildBasesQuantumInspired sqn 0 parent branch [||]
+                { Opxel.defaultBaseSelectionOptions with MaxEvaluations = 80; RequiredAdjacencies = tri }
+        let qiCi, _, qiPerim = Mexel.computeCompactness (Array.append [| qiRes.Host |] qiRes.Children)
+
+        Assert.Equal(150, qiRes.TotalChildCells)
+        Assert.Equal(3, qiRes.RequiredAdjacenciesMet)
+        Assert.True(qiPerim <= eqPerim && qiCi >= eqCi)
