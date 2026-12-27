@@ -1224,7 +1224,7 @@ module Opxel =
         Evaluations: int
     }
 
-    let private defaultQualityHeuristic (sqn: Sqn) (host: Cxl) (children: Cxl[]) (targets: int[]) : float =
+    let defaultQualityHeuristic (sqn: Sqn) (host: Cxl) (children: Cxl[]) (targets: int[]) : float =
         let offsets = neighborOffsets sqn
         let allRooms = Array.append [| host |] children
         let allKeys = HashSet<int64>()
@@ -1447,19 +1447,18 @@ module Opxel =
     /// within <see cref="BaseSelectionOptions.MaxEvaluations"/>.</item>
     /// </list>
     /// </remarks>
-    let selectChildBasesQuantumInspired
+    let selectChildBasesQuantumInspiredWithKeys
         (sqn: Sqn)
         (elv: int)
         (bsCx: Cxl)
         (tre: (Prp*Prp*Prp)[])
-        (occ: Hxl[])
+        (occSet: HashSet<int64>)
         (options: BaseSelectionOptions) : BaseSelectionResult =
         let offsets = neighborOffsets sqn
         let childSpecs = if tre.Length > 1 then Array.tail tre else [||]
         let childCount = childSpecs.Length
         let targets = childSpecs |> Array.map (fun (_, c, _) -> max 1 (int (prpVlu c)))
         let targetChildCells = Array.sum targets
-        let occSet = hxlKeySet occ
 
         let reqPairs =
             options.RequiredAdjacencies
@@ -1720,3 +1719,33 @@ module Opxel =
                                 (HashSet<int64>(occSet))
                         evaluate host children seeds
                 { finalBest with Evaluations = evals }
+
+    /// <summary>
+    /// Deterministic quantum-inspired base selector accepting an occupied-hexel array.
+    /// </summary>
+    let selectChildBasesQuantumInspired
+        (sqn: Sqn)
+        (elv: int)
+        (bsCx: Cxl)
+        (tre: (Prp*Prp*Prp)[])
+        (occ: Hxl[])
+        (options: BaseSelectionOptions) : BaseSelectionResult =
+        selectChildBasesQuantumInspiredWithKeys sqn elv bsCx tre (hxlKeySet occ) options
+
+    /// <summary>
+    /// Refines a parent-children branch using <see cref="selectChildBasesQuantumInspiredWithKeys"/>
+    /// followed by <see cref="optimizeBranchWithKeys"/>, mutating <paramref name="occSet"/> with the final cells.
+    /// </summary>
+    let refineBranchWithKeys
+        (sqn: Sqn)
+        (elv: int)
+        (host: Cxl)
+        (tre: (Prp*Prp*Prp)[])
+        (occSet: HashSet<int64>)
+        (maxEvals: int) =
+        let res =
+            selectChildBasesQuantumInspiredWithKeys
+                sqn elv host tre
+                (HashSet<int64>(occSet))
+                { defaultBaseSelectionOptions with MaxEvaluations = maxEvals }
+        optimizeBranchWithKeys sqn elv res.Host res.Children tre occSet

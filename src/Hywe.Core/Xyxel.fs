@@ -373,9 +373,30 @@ module Xyxel =
                 match acc |> Array.tryFindIndex (fun x -> x.Rfid = parentId) with
                 | Some idx ->
                     let host = acc.[idx]
+                    let expectedChildren = group.Length - 1
+                    let occSnapshot = System.Collections.Generic.HashSet<int64>(occKeys)
                     let rawHost, rawChildren = Coxel.coxelChildrenWithKeys seq elv host group occKeys
                     let updatedHost, newCxls = Opxel.optimizeBranchWithKeys seq elv rawHost rawChildren group occKeys
-                    let expectedChildren = group.Length - 1
+                    let hasShortfall (cxls: Cxl[]) =
+                        cxls.Length < expectedChildren || (cxls |> Array.exists (fun c -> Array.isEmpty c.Hxls))
+                    let updatedHost, newCxls =
+                        if hasShortfall newCxls && expectedChildren > 1 then
+                            let qOcc = System.Collections.Generic.HashSet<int64>(occSnapshot)
+                            let qHost, qCxls = Opxel.refineBranchWithKeys seq elv host group qOcc 24
+                            let scoreSet (cxls: Cxl[]) =
+                                let nonEmpty = cxls |> Array.filter (fun c -> not (Array.isEmpty c.Hxls)) |> Array.length
+                                let cells = cxls |> Array.sumBy (fun c -> c.Hxls.Length)
+                                nonEmpty, cells
+                            let dNonEmpty, dCells = scoreSet newCxls
+                            let qNonEmpty, qCells = scoreSet qCxls
+                            if qNonEmpty > dNonEmpty || (qNonEmpty = dNonEmpty && qCells > dCells) then
+                                occKeys.Clear()
+                                qOcc |> Seq.iter (fun k -> occKeys.Add(k) |> ignore)
+                                qHost, qCxls
+                            else
+                                updatedHost, newCxls
+                        else
+                            updatedHost, newCxls
                     let finalHost, finalNewCxls, finalOccKeys, finalAcc =
                         match newCxls.Length < expectedChildren && acc.Length > 1 with
                         | false -> updatedHost, newCxls, occKeys, acc
