@@ -48,12 +48,25 @@ module MexelTests =
         let rooms, _, _, _ = Zaxel.generateMultiLevelLayout spec "0,0" [||] None None None
         let exposures = Coxel.cxlExp rooms Hexel.Sqn.VRCCEE 0
         let metrics = Mexel.analyzeLayout rooms exposures 0
+        let score = Mexel.scoreLayout Mexel.defaultScoringWeights metrics rooms
         Assert.True(metrics.ConfigScore.AllSpacesCreated)
+        Assert.True(score.AllRequiredAdjacenciesMet)
         Assert.Equal(15, metrics.TotalRooms)
         Assert.Equal(15, metrics.SpaceSyntax.Rooms.Length)
         Assert.True(metrics.CompactnessIndex > 0.0)
         Assert.True(metrics.SpaceSyntax.MeanIntegration > 0.0)
         metrics.SpaceSyntax.Rooms |> Array.iter (fun r -> Assert.True(r.StepDepth >= 0))
+        // Every non-root room must remain physically adjacent to its tree parent.
+        let stripPrefix (id: string) =
+            if (id.StartsWith("L") || id.StartsWith("N")) && id.Contains(".") then id.Substring(id.IndexOf('.') + 1) else id
+        rooms
+        |> Array.iter (fun r ->
+            let rid = stripPrefix (Coxel.prpVlu r.Rfid)
+            let parts = rid.Split('.')
+            if parts.Length > 1 then
+                let pid = String.concat "." parts.[0 .. parts.Length - 2]
+                let parent = rooms |> Array.find (fun p -> stripPrefix (Coxel.prpVlu p.Rfid) = pid)
+                Assert.True(Opxel.areAdjacent Hexel.Sqn.VRCCEE parent r, $"Room {rid} ({Coxel.prpVlu r.Name}) is disconnected from parent {pid}."))
 
     [<Fact>]
     let ``scoreLayout produces bounded 0..100 scores and penalizes unplaced rooms`` () =

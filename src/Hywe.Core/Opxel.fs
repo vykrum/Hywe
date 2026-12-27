@@ -214,11 +214,55 @@ module Opxel =
 
     // --- 3. Pure Functional SpatialLedger ---
 
+    let private stripMarkerPrefix (id: string) =
+        match (id.StartsWith("L") || id.StartsWith("N")) && id.Contains(".") with
+        | true -> id.Substring(id.IndexOf('.') + 1)
+        | false -> id
+
+    let private getParentRfid (id: string) =
+        match id.Split('.') with
+        | parts when parts.Length > 1 -> Some (String.concat "." parts.[0 .. parts.Length - 2])
+        | _ -> None
+
+    let private buildTreeLinks (cxls: Cxl[]) : int[][] =
+        let n = cxls.Length
+        let ids = cxls |> Array.map (fun c -> stripMarkerPrefix (prpVlu c.Rfid))
+        let idToIdx = Dictionary<string, int>(n)
+        for i = 0 to n - 1 do
+            idToIdx.[ids.[i]] <- i
+        let lists = Array.init n (fun _ -> ResizeArray<int>())
+        for i = 0 to n - 1 do
+            match getParentRfid ids.[i] with
+            | Some pid ->
+                let mutable pIdx = -1
+                if idToIdx.TryGetValue(pid, &pIdx) && pIdx <> i then
+                    lists.[i].Add(pIdx)
+                    lists.[pIdx].Add(i)
+            | None -> ()
+        lists |> Array.map (fun l -> l.ToArray())
+
+    let private bucketsAdjacent (offsets: (int * int)[]) (a: HashSet<int64>) (b: HashSet<int64>) : bool =
+        let small, large = if a.Count <= b.Count then a, b else b, a
+        let mutable found = false
+        let mutable e = small.GetEnumerator()
+        while not found && e.MoveNext() do
+            let k = e.Current
+            let x = unpackX k
+            let y = unpackY k
+            let mutable d = 0
+            while not found && d < offsets.Length do
+                let dx, dy = offsets.[d]
+                if large.Contains(packXY (x + dx) (y + dy)) then
+                    found <- true
+                d <- d + 1
+        found
+
     type private SpatialLedger = {
         OccSet: HashSet<int64>
         Owners: Dictionary<int64, int>
         Buckets: HashSet<int64>[]
         Bases: int64[]
+        TreeLinks: int[][]
     }
 
     let private ledgerOfCxls (occSet: HashSet<int64>) (cxls: Cxl[]) : SpatialLedger =
@@ -240,7 +284,7 @@ module Opxel =
                 match bucket.Contains(baseKey) with
                 | true -> baseKey
                 | false -> bucket |> Seq.tryHead |> Option.defaultValue baseKey)
-        { OccSet = occSet; Owners = owners; Buckets = buckets; Bases = bases }
+        { OccSet = occSet; Owners = owners; Buckets = buckets; Bases = bases; TreeLinks = buildTreeLinks cxls }
 
     let private ledgerCellCount (ledger: SpatialLedger) (idx: int) =
         ledger.Buckets.[idx].Count
@@ -286,10 +330,49 @@ module Opxel =
                 match fromSafe && toSafe with
                 | false -> false
                 | true ->
-                    ledger.Owners.[key] <- toIdx
-                    fromBucket.Remove(key) |> ignore
-                    toBucket.Add(key) |> ignore
-                    true
+                    // Snapshot which parent-child links touching fromIdx are currently adjacent so we never sever them.
+                    let links = ledger.TreeLinks.[fromIdx]
+                    let mutable brokeLink = false
+                    if links.Length > 0 then
+                        let x = unpackX key
+                        let y = unpackY key
+                        // Fast check: only inspect links where `key` is actually adjacent to the linked neighbor.
+                        let wasTouching = ResizeArray<int>()
+                        for i = 0 to links.Length - 1 do
+                            let other = links.[i]
+                            if other <> toIdx then
+                                let otherBucket = ledger.Buckets.[other]
+                                let mutable adjKey = false
+                                let mutable d = 0
+                                while not adjKey && d < offsets.Length do
+                                    let dx, dy = offsets.[d]
+                                    if otherBucket.Contains(packXY (x + dx) (y + dy)) then
+                                        adjKey <- true
+                                    d <- d + 1
+                                if adjKey then
+                                    wasTouching.Add(other)
+                        ledger.Owners.[key] <- toIdx
+                        fromBucket.Remove(key) |> ignore
+                        toBucket.Add(key) |> ignore
+                        let mutable wi = 0
+                        while not brokeLink && wi < wasTouching.Count do
+                            let other = wasTouching.[wi]
+                            if not (bucketsAdjacent offsets fromBucket ledger.Buckets.[other]) then
+                                brokeLink <- true
+                            wi <- wi + 1
+                        if brokeLink then
+                            // Roll back transfer to preserve parent-child connectivity.
+                            ledger.Owners.[key] <- fromIdx
+                            toBucket.Remove(key) |> ignore
+                            fromBucket.Add(key) |> ignore
+                            false
+                        else
+                            true
+                    else
+                        ledger.Owners.[key] <- toIdx
+                        fromBucket.Remove(key) |> ignore
+                        toBucket.Add(key) |> ignore
+                        true
 
     let private ledgerToCxls (elv: int) (template: Cxl[]) (ledger: SpatialLedger) : Cxl[] =
         template
@@ -486,8 +569,13 @@ module Opxel =
                 if canTransfer then
                     if key = ledger.Bases.[fromIdx] then
                         if ownCnt = 1 && toCnt >= 3 then
+                            let oldBase = ledger.Bases.[fromIdx]
                             ledger.Bases.[fromIdx] <- ownNbr
-                            transferLedgerCell offsets ledger fromIdx toIdx key
+                            if transferLedgerCell offsets ledger fromIdx toIdx key then
+                                true
+                            else
+                                ledger.Bases.[fromIdx] <- oldBase
+                                false
                         else
                             false
                     else
@@ -1230,11 +1318,17 @@ module Opxel =
             let adjMet = countAdjMet children
             let totalCells = children |> Array.sumBy (fun c -> c.Hxls.Length)
             let nonEmpty = children |> Array.filter (fun c -> not (Array.isEmpty c.Hxls)) |> Array.length
+            let parentAdjCount =
+                children
+                |> Array.filter (fun c -> not (Array.isEmpty c.Hxls) && areAdjacent sqn host c)
+                |> Array.length
             let createdRatio = if childCount = 0 then 1.0 else float nonEmpty / float childCount
+            let parentAdjRatio = if childCount = 0 then 1.0 else float parentAdjCount / float childCount
             let cellRatio = if targetChildCells = 0 then 1.0 else min 1.0 (float totalCells / float targetChildCells)
             let adjRatio = if reqPairs.Length = 0 then 1.0 else float adjMet / float reqPairs.Length
             let objective =
                 createdRatio * 200.0
+                + parentAdjRatio * 200.0
                 + cellRatio * 150.0
                 + adjRatio * 150.0
                 + quality
@@ -1394,11 +1488,17 @@ module Opxel =
             let adjMet = countAdjMet children
             let totalCells = children |> Array.sumBy (fun c -> c.Hxls.Length)
             let nonEmpty = children |> Array.filter (fun c -> not (Array.isEmpty c.Hxls)) |> Array.length
+            let parentAdjCount =
+                children
+                |> Array.filter (fun c -> not (Array.isEmpty c.Hxls) && areAdjacent sqn host c)
+                |> Array.length
             let createdRatio = if childCount = 0 then 1.0 else float nonEmpty / float childCount
+            let parentAdjRatio = if childCount = 0 then 1.0 else float parentAdjCount / float childCount
             let cellRatio = if targetChildCells = 0 then 1.0 else min 1.0 (float totalCells / float targetChildCells)
             let adjRatio = if reqPairs.Length = 0 then 1.0 else float adjMet / float reqPairs.Length
             let objective =
                 createdRatio * 200.0
+                + parentAdjRatio * 200.0
                 + cellRatio * 150.0
                 + adjRatio * 150.0
                 + quality
