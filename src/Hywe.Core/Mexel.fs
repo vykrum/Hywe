@@ -724,3 +724,244 @@ module Mexel =
                 AllSpacesCreated = allCreated
                 AllRequiredAdjacenciesMet = allReqAdjMet
             }
+
+    /// <summary>Deterministic 3D volumetric &amp; environmental metrics distilled from Hyquan's Massing3D and DaylightAndWind modules.</summary>
+    type MassingMetrics = {
+        /// <summary>Total occupied hex voxels across all levels.</summary>
+        TotalVoxels: int
+        /// <summary>Number of occupied hex cells on the lowest floor level.</summary>
+        FootprintCells: int
+        /// <summary>Count of distinct floor levels containing at least one voxel.</summary>
+        ActiveLevels: int
+        /// <summary>Count of upper-floor voxels lacking a directly supporting voxel below them.</summary>
+        StructuralOverhangs: int
+        /// <summary>Count of exposed vertical side faces across all voxels.</summary>
+        ExposedSideFaces: int
+        /// <summary>Count of exposed horizontal roof/terrace faces with no voxel directly above.</summary>
+        ExposedRoofFaces: int
+        /// <summary>Total exposed surface area divided by total volume (lower = more compact massing).</summary>
+        SurfaceToVolumeRatio: float
+        /// <summary>Count of voxels shaded by a voxel one level higher along the configured sun offset.</summary>
+        ShadedVoxels: int
+        /// <summary>Count of voxels with at least one pair of opposite unoccupied side neighbors (cross-ventilation potential).</summary>
+        DualAspectVoxels: int
+    }
+
+    let private isOccupiedCell (h: Hxl) =
+        match h with
+        | AV _ -> true
+        | RV _ | EX _ -> false
+
+    let private shiftCell (sqn: Sqn) (dx: int) (dy: int) (h: Hxl) =
+        match h with
+        | AV(x, y, z) -> Hxl.AV(x + dx, y + dy, z) |> hxlVld sqn
+        | RV _ | EX _ -> h
+
+    /// <summary>Groups a flat array of Coxels into elevation-ordered level buckets using each Coxel's occupied cell Z coordinate.</summary>
+    let groupByElevation (rooms: Cxl[]) : Cxl[][] =
+        if Array.isEmpty rooms then [||]
+        else
+            rooms
+            |> Array.choose (fun c ->
+                let firstOcc =
+                    if isOccupiedCell c.Base then Some c.Base
+                    else c.Hxls |> Array.tryFind isOccupiedCell
+                firstOcc |> Option.map (fun h -> let _, _, z = hxlCrd h in z, c))
+            |> Array.groupBy fst
+            |> Array.sortBy fst
+            |> Array.map (snd >> Array.map snd)
+
+    /// <summary>Analyzes a multi-level array of Coxels for 3D structural overhangs, surface-to-volume compactness, solar self-shading, and dual-aspect exposure.</summary>
+    /// <remarks>Combines each Coxel's <c>Base</c> and <c>Hxls</c> (matching <see cref="Coxel.Cxl.CellCount"/>), ignores <c>RV</c>/<c>EX</c> placeholder cells, and indexes levels by array position <c>zIdx</c>.</remarks>
+    let analyzeMassing (sqn: Sqn) (sunOffset: int * int) (levels: Cxl[][]) : MassingMetrics =
+        let offsets = neighborOffsets sqn
+        let occ = System.Collections.Generic.HashSet<int * int * int>()
+        let mutable minZ = System.Int32.MaxValue
+        let addIfValid zIdx h =
+            if isOccupiedCell h then
+                let x, y, _ = hxlCrd h
+                occ.Add((x, y, zIdx)) |> ignore
+                if zIdx < minZ then minZ <- zIdx
+        for zIdx = 0 to levels.Length - 1 do
+            for r in levels.[zIdx] do
+                addIfValid zIdx r.Base
+                for h in r.Hxls do
+                    addIfValid zIdx h
+        if occ.Count = 0 then
+            { TotalVoxels = 0; FootprintCells = 0; ActiveLevels = 0; StructuralOverhangs = 0
+              ExposedSideFaces = 0; ExposedRoofFaces = 0; SurfaceToVolumeRatio = 0.0
+              ShadedVoxels = 0; DualAspectVoxels = 0 }
+        else
+            let activeSet = System.Collections.Generic.HashSet<int>()
+            let mutable footprint = 0
+            let mutable overhangs = 0
+            let mutable sideFaces = 0
+            let mutable roofFaces = 0
+            let mutable shaded = 0
+            let mutable dualAspect = 0
+            let sx, sy = sunOffset
+            for x, y, z in occ do
+                activeSet.Add(z) |> ignore
+                if z = minZ then footprint <- footprint + 1
+                if z > minZ && not (occ.Contains((x, y, z - 1))) then overhangs <- overhangs + 1
+                if not (occ.Contains((x, y, z + 1))) then roofFaces <- roofFaces + 1
+                if occ.Contains((x + sx, y + sy, z + 1)) then shaded <- shaded + 1
+                let mutable openSides = 0
+                for dx, dy in offsets do
+                    if not (occ.Contains((x + dx, y + dy, z))) then
+                        openSides <- openSides + 1
+                sideFaces <- sideFaces + openSides
+                let mutable hasDual = false
+                for d = 0 to 2 do
+                    let dx1, dy1 = offsets.[d]
+                    let dx2, dy2 = offsets.[d + 3]
+                    if not (occ.Contains((x + dx1, y + dy1, z))) && not (occ.Contains((x + dx2, y + dy2, z))) then
+                        hasDual <- true
+                if hasDual then dualAspect <- dualAspect + 1
+            let sv = float (sideFaces + roofFaces) / float occ.Count
+            { TotalVoxels = occ.Count
+              FootprintCells = footprint
+              ActiveLevels = activeSet.Count
+              StructuralOverhangs = overhangs
+              ExposedSideFaces = sideFaces
+              ExposedRoofFaces = roofFaces
+              SurfaceToVolumeRatio = sv
+              ShadedVoxels = shaded
+              DualAspectVoxels = dualAspect }
+
+    /// <summary>Objective weights for deterministic 3D massing stack optimization.</summary>
+    type MassingWeights = {
+        /// <summary>Penalty per unsupported upper-floor overhang voxel.</summary>
+        OverhangPenalty: float
+        /// <summary>Penalty per voxel shaded from the configured sun offset.</summary>
+        ShadingPenalty: float
+        /// <summary>Penalty per unit of surface-to-volume ratio.</summary>
+        SurfaceToVolumePenalty: float
+        /// <summary>Bonus (negative cost) per voxel with opposite open side faces.</summary>
+        DualAspectBonus: float
+    }
+
+    /// <summary>Default weights strongly prioritizing structural support over shading, compactness, and cross-ventilation.</summary>
+    let defaultMassingWeights : MassingWeights = {
+        OverhangPenalty = 100.0
+        ShadingPenalty = 10.0
+        SurfaceToVolumePenalty = 5.0
+        DualAspectBonus = 1.0
+    }
+
+    /// <summary>Result of deterministic 3D massing stack optimization powered by <see cref="analyzeMassing"/>.</summary>
+    type MassingOptimizationResult = {
+        /// <summary>Optimized per-level Coxel arrays (exact room areas, shapes, and intra-level links preserved).</summary>
+        Levels: Cxl[][]
+        /// <summary>3D volumetric &amp; environmental metrics before optimization.</summary>
+        MetricsBefore: MassingMetrics
+        /// <summary>3D volumetric &amp; environmental metrics after optimization.</summary>
+        MetricsAfter: MassingMetrics
+        /// <summary>Number of accepted upper-floor horizontal shifts.</summary>
+        AcceptedShifts: int
+    }
+
+    /// <summary>
+    /// Configurable variant of <see cref="optimizeMassingStack"/> accepting explicit <see cref="MassingWeights"/>
+    /// and optional per-level blocked-cell key sets (e.g., site boundaries or courtyard void islands).
+    /// Zero RNG: identical inputs always produce bit-identical outputs.
+    /// </summary>
+    let optimizeMassingStackWith
+        (sqn: Sqn)
+        (sunOffset: int * int)
+        (weights: MassingWeights)
+        (blockedKeysByLevel: (System.Collections.Generic.HashSet<int64> option)[] option)
+        (levels: Cxl[][])
+        (maxPasses: int)
+        : MassingOptimizationResult =
+        let costOf (m: MassingMetrics) =
+            float m.StructuralOverhangs * weights.OverhangPenalty
+            + float m.ShadedVoxels * weights.ShadingPenalty
+            + m.SurfaceToVolumeRatio * weights.SurfaceToVolumePenalty
+            - float m.DualAspectVoxels * weights.DualAspectBonus
+
+        let shiftLevel (dx: int) (dy: int) (cxls: Cxl[]) : Cxl[] =
+            cxls |> Array.map (fun c ->
+                let shiftedHxls = c.Hxls |> Array.map (shiftCell sqn dx dy)
+                let shiftedBase = shiftCell sqn dx dy c.Base
+                { c with Base = shiftedBase; Hxls = shiftedHxls })
+
+        let isLevelValid (z: int) (cxls: Cxl[]) =
+            match blockedKeysByLevel |> Option.bind (Array.tryItem z) |> Option.flatten with
+            | None -> true
+            | Some blocked ->
+                let cellOk h =
+                    if isOccupiedCell h then
+                        not (blocked.Contains(packHxl h))
+                    else true
+                cxls |> Array.forall (fun c -> cellOk c.Base && (c.Hxls |> Array.forall cellOk))
+
+        let offsets = neighborOffsets sqn
+        let metricsBefore = analyzeMassing sqn sunOffset levels
+        let mutable current = levels |> Array.map Array.copy
+        let mutable curMetrics = metricsBefore
+        let mutable curCost = costOf curMetrics
+        let mutable shifts = 0
+
+        if levels.Length >= 2 && maxPasses > 0 then
+            let mutable improved = true
+            let mutable pass = 0
+            while improved && pass < maxPasses do
+                improved <- false
+                pass <- pass + 1
+                for z = 1 to current.Length - 1 do
+                    let mutable bestCandidate = current
+                    let mutable bestMetrics = curMetrics
+                    let mutable bestCost = curCost
+                    for dx, dy in offsets do
+                        // Try moving just level z
+                        let shifted = shiftLevel dx dy current.[z]
+                        if isLevelValid z shifted then
+                            let candidate = Array.copy current
+                            candidate.[z] <- shifted
+                            let m = analyzeMassing sqn sunOffset candidate
+                            let c = costOf m
+                            if c < bestCost - 1e-9 then
+                                bestCost <- c
+                                bestMetrics <- m
+                                bestCandidate <- candidate
+                        // Also try moving the sub-stack [z .. top] together so stacked upper floors
+                        // don't trap greedy descent in an overhang local minimum
+                        if z < current.Length - 1 then
+                            let candidate = Array.copy current
+                            let mutable allValid = true
+                            let mutable k = z
+                            while allValid && k < current.Length do
+                                let sk = shiftLevel dx dy current.[k]
+                                if isLevelValid k sk then
+                                    candidate.[k] <- sk
+                                    k <- k + 1
+                                else
+                                    allValid <- false
+                            if allValid then
+                                let m = analyzeMassing sqn sunOffset candidate
+                                let c = costOf m
+                                if c < bestCost - 1e-9 then
+                                    bestCost <- c
+                                    bestMetrics <- m
+                                    bestCandidate <- candidate
+                    if bestCost < curCost - 1e-9 then
+                        current <- bestCandidate
+                        curMetrics <- bestMetrics
+                        curCost <- bestCost
+                        shifts <- shifts + 1
+                        improved <- true
+
+        { Levels = current
+          MetricsBefore = metricsBefore
+          MetricsAfter = curMetrics
+          AcceptedShifts = shifts }
+
+    /// <summary>
+    /// Deterministically optimizes upper-floor alignment in a multi-level massing stack using
+    /// <see cref="analyzeMassing"/> and <see cref="defaultMassingWeights"/> to minimize unsupported overhangs,
+    /// solar self-shading, and surface-to-volume ratio while preserving exact room areas, shapes, and intra-level connectivity.
+    /// Zero RNG: identical inputs always produce bit-identical outputs.
+    /// </summary>
+    let optimizeMassingStack (sqn: Sqn) (sunOffset: int * int) (levels: Cxl[][]) (maxPasses: int) : MassingOptimizationResult =
+        optimizeMassingStackWith sqn sunOffset defaultMassingWeights None levels maxPasses
