@@ -418,27 +418,46 @@ module Opxel =
                     | false ->
                         candidates.Clear()
                         let bucket = ledger.Buckets.[i]
-                        let rec collectCells (cells: int64 list) =
-                            match cells with
-                            | [] -> ()
-                            | k :: rest ->
-                                let x = unpackX k
-                                let y = unpackY k
-                                offsets
-                                |> Array.iter (fun (dx, dy) ->
-                                    match candidates.Count < need with
-                                    | false -> ()
-                                    | true ->
-                                        let nk = packXY (x + dx) (y + dy)
-                                        match isCellFreeInLedger ledger hostSet nk with
-                                        | true ->
-                                            claimLedgerCell ledger i nk |> ignore
-                                            candidates.Add(nk)
-                                        | false -> ())
-                                match candidates.Count >= need with
-                                | true -> ()
-                                | false -> collectCells rest
-                        collectCells (Seq.toList bucket))
+                        let scored = ResizeArray<int64 * int>()
+                        let seenCand = HashSet<int64>()
+                        for k in bucket do
+                            let x = unpackX k
+                            let y = unpackY k
+                            for d = 0 to offsets.Length - 1 do
+                                let dx, dy = offsets.[d]
+                                let nk = packXY (x + dx) (y + dy)
+                                if isCellFreeInLedger ledger hostSet nk && seenCand.Add(nk) then
+                                    let nx = unpackX nk
+                                    let ny = unpackY nk
+                                    let mutable ownNbrs = 0
+                                    let mutable otherNbrs = 0
+                                    let mutable prevOwn = false
+                                    let mutable firstOwn = false
+                                    let mutable triangles = 0
+                                    for d2 = 0 to offsets.Length - 1 do
+                                        let dx2, dy2 = offsets.[d2]
+                                        let adj = packXY (nx + dx2) (ny + dy2)
+                                        let isOwn = bucket.Contains(adj)
+                                        if d2 = 0 then firstOwn <- isOwn
+                                        if isOwn then
+                                            ownNbrs <- ownNbrs + 1
+                                            if prevOwn then triangles <- triangles + 1
+                                        elif ledger.Owners.ContainsKey(adj) then
+                                            otherNbrs <- otherNbrs + 1
+                                        prevOwn <- isOwn
+                                    if prevOwn && firstOwn then triangles <- triangles + 1
+                                    // Compactness + triangle bias (from Hyquan MultiRoomPartition.qs ApplyTriangleCompactnessReward)
+                                    let sc = ownNbrs * 10 + triangles * 6 - otherNbrs
+                                    scored.Add(nk, sc)
+                        if scored.Count > 0 then
+                            scored.Sort(fun (k1, s1) (k2, s2) ->
+                                let c = compare s2 s1
+                                if c <> 0 then c else compare k1 k2)
+                            let take = min need scored.Count
+                            for t = 0 to take - 1 do
+                                let nk, _ = scored.[t]
+                                if claimLedgerCell ledger i nk then
+                                    candidates.Add(nk))
 
                 match ledgerTotalCount ledger = beforeCount with
                 | true -> ()
