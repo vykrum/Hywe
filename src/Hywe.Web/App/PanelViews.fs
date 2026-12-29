@@ -337,20 +337,54 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                         let ohBg, ohClr =
                             if m.StructuralOverhangs = 0 then "#ecfdf5", "#047857"
                             else "#fff7ed", "#c2410c"
+                        let svBg, svClr =
+                            if m.SurfaceToVolumeRatio <= 2.5 then "#ecfdf5", "#047857"
+                            elif m.SurfaceToVolumeRatio <= 4.0 then "#f8fafc", "#475569"
+                            else "#fff7ed", "#c2410c"
+                        let shadedPct = float m.ShadedVoxels * 100.0 / float m.TotalVoxels
+                        let shBg, shClr =
+                            if shadedPct <= 15.0 then "#ecfdf5", "#047857"
+                            elif shadedPct <= 35.0 then "#f1f5f9", "#334155"
+                            else "#fff7ed", "#c2410c"
                         let dualPct = float m.DualAspectVoxels * 100.0 / float m.TotalVoxels
-                        let card (title: string) (value: string) (bg: string) (clr: string) (sub: string) =
-                            div {
-                                attr.style $"flex: 1 1 140px; min-width: 120px; background: {bg}; border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px 10px; box-sizing: border-box;"
-                                div { attr.style "font-size: 9px; text-transform: uppercase; letter-spacing: 0.6px; color: #64748b;"; text title }
-                                div { attr.style $"font-size: 16px; font-weight: 700; color: {clr}; margin: 2px 0;"; text value }
-                                div { attr.style "font-size: 9px; color: #64748b;"; text sub }
-                            }
+                        let daBg, daClr =
+                            if dualPct >= 50.0 then "#ecfdf5", "#047857"
+                            elif dualPct >= 25.0 then "#f1f5f9", "#334155"
+                            else "#fff7ed", "#c2410c"
+                        let gGood = "#bbf7d0"
+                        let gMid  = "#cbd5e1"
+                        let gBad  = "#fed7aa"
+                        let ohMax = max 4 (m.TotalVoxels / 4)
+                        let ohGauge : Analyze.KpiGauge = {
+                            Position = min 1.0 (float m.StructuralOverhangs / float ohMax)
+                            TrackGradient = $"linear-gradient(to right, {gGood} 0%%, {gGood} 8%%, {gBad} 8%%, {gBad} 100%%)"
+                            MinLabel = "0"
+                            MaxLabel = sprintf "%d+" ohMax
+                        }
+                        let svGauge : Analyze.KpiGauge = {
+                            Position = (m.SurfaceToVolumeRatio - 1.0) / 6.0
+                            TrackGradient = $"linear-gradient(to right, {gGood} 0%%, {gGood} 25%%, {gMid} 25%%, {gMid} 50%%, {gBad} 50%%, {gBad} 100%%)"
+                            MinLabel = "1.0"
+                            MaxLabel = "7.0"
+                        }
+                        let shGauge : Analyze.KpiGauge = {
+                            Position = shadedPct / 100.0
+                            TrackGradient = $"linear-gradient(to right, {gGood} 0%%, {gGood} 15%%, {gMid} 15%%, {gMid} 35%%, {gBad} 35%%, {gBad} 100%%)"
+                            MinLabel = "0%"
+                            MaxLabel = "100%"
+                        }
+                        let daGauge : Analyze.KpiGauge = {
+                            Position = dualPct / 100.0
+                            TrackGradient = $"linear-gradient(to right, {gBad} 0%%, {gBad} 25%%, {gMid} 25%%, {gMid} 50%%, {gGood} 50%%, {gGood} 100%%)"
+                            MinLabel = "0%"
+                            MaxLabel = "100%"
+                        }
                         div {
-                            attr.style "width: 95%; max-width: 100%; display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px;"
-                            card "Overhangs" (sprintf "%d" m.StructuralOverhangs) ohBg ohClr (sprintf "%d levels / %d footprint" m.ActiveLevels m.FootprintCells)
-                            card "S/V Ratio" (sprintf "%.2f" m.SurfaceToVolumeRatio) "#f8fafc" "#475569" (sprintf "%d side / %d roof" m.ExposedSideFaces m.ExposedRoofFaces)
-                            card "Self-Shaded" (sprintf "%d" m.ShadedVoxels) "#f1f5f9" "#334155" (sprintf "of %d voxels" m.TotalVoxels)
-                            card "Dual-Aspect" (sprintf "%.0f%%" dualPct) "#ecfdf5" "#047857" (sprintf "%d of %d voxels" m.DualAspectVoxels m.TotalVoxels)
+                            attr.style "width: 95%; max-width: 100%; display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 4px;"
+                            Analyze.renderKpiCardWithGauge "Overhangs" (sprintf "%d" m.StructuralOverhangs) ohBg ohClr (sprintf "%d / %d" m.ActiveLevels m.FootprintCells) (Some ohGauge)
+                            Analyze.renderKpiCardWithGauge "S/V Ratio" (sprintf "%.2f" m.SurfaceToVolumeRatio) svBg svClr (sprintf "%d / %d" m.ExposedSideFaces m.ExposedRoofFaces) (Some svGauge)
+                            Analyze.renderKpiCardWithGauge "Self-Shaded" (sprintf "%.0f%%" shadedPct) shBg shClr (sprintf "%d / %d" m.ShadedVoxels m.TotalVoxels) (Some shGauge)
+                            Analyze.renderKpiCardWithGauge "Dual-Aspect" (sprintf "%.0f%%" dualPct) daBg daClr (sprintf "%d / %d" m.DualAspectVoxels m.TotalVoxels) (Some daGauge)
                         }
 
                 div {
