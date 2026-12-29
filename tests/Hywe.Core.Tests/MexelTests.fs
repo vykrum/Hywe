@@ -307,3 +307,22 @@ module MexelTests =
                     $"{Coxel.prpVlu r.Rfid}|{cells}")
                 |> String.concat "\n"
             Assert.Equal(canon rooms1, canon rooms2)
+
+    [<Fact>]
+    let ``AutoCourts with max-cut selection remains connected and deterministic`` () =
+        let sqn = Hexel.Sqn.VRCCEE
+        let spec = "L0(Q=VRCCEE/L=0/W=30/H=30/X=0/E=0/B=0/C=1/O=0,0,30,0,30,30,0,30/I=/T=3)(1/12/Foyer)(1.1/16/Living)(1.1.1/18/Dining)(1.1.1.1/15/Kitchen)(1.1.1.2/14/Bed-1)(1.1.1.3/18/Bed-2)(1.1.1.4/18/Bed-3)(1.1.2/12/Staircase)(1.2/12/Study)"
+        let rooms1, _, _, _ = Zaxel.generateMultiLevelLayout spec "0,0" [||] None None None
+        let rooms2, _, _, _ = Zaxel.generateMultiLevelLayout spec "0,0" [||] None None None
+
+        Assert.All(rooms1, fun r ->
+            Assert.True(r.Hxls.Length > 0)
+            Assert.True(Opxel.isConnected sqn r))
+
+        let canon (rs: Coxel.Cxl[]) =
+            rs
+            |> Array.map (fun r ->
+                let cells = r.Hxls |> Array.map Hexel.hxlCrd |> Array.sort |> Array.map string |> String.concat ";"
+                $"{Coxel.prpVlu r.Rfid}|{cells}")
+            |> String.concat "\n"
+        Assert.Equal(canon rooms1, canon rooms2)
