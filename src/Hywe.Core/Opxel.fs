@@ -1229,14 +1229,62 @@ module Opxel =
                                                 bridged <- true
                     bridged
 
+            let canCarveSafely (owner: int) (k: int64) =
+                let bucket = ledger.Buckets.[owner]
+                if k = ledger.Bases.[owner] || bucket.Count <= 2 || not (isConnectedWithout offsets ledger.Bases.[owner] bucket k) then
+                    false
+                else
+                    let links = ledger.TreeLinks.[owner]
+                    if links.Length = 0 then
+                        true
+                    else
+                        let x = unpackX k
+                        let y = unpackY k
+                        let wasTouching = ResizeArray<int>()
+                        for t = 0 to links.Length - 1 do
+                            let other = links.[t]
+                            let otherBucket = ledger.Buckets.[other]
+                            let mutable adj = false
+                            let mutable d = 0
+                            while not adj && d < offsets.Length do
+                                let dx, dy = offsets.[d]
+                                if otherBucket.Contains(packXY (x + dx) (y + dy)) then
+                                    adj <- true
+                                d <- d + 1
+                            if adj then
+                                wasTouching.Add(other)
+                        if wasTouching.Count = 0 then
+                            true
+                        else
+                            let mutable ok = true
+                            let mutable wi = 0
+                            while ok && wi < wasTouching.Count do
+                                let otherBucket = ledger.Buckets.[wasTouching.[wi]]
+                                let mutable foundEdge = false
+                                let mutable e = bucket.GetEnumerator()
+                                while not foundEdge && e.MoveNext() do
+                                    let bk = e.Current
+                                    if bk <> k then
+                                        let bx = unpackX bk
+                                        let by = unpackY bk
+                                        let mutable d = 0
+                                        while not foundEdge && d < offsets.Length do
+                                            let dx, dy = offsets.[d]
+                                            if otherBucket.Contains(packXY (bx + dx) (by + dy)) then
+                                                foundEdge <- true
+                                            d <- d + 1
+                                if not foundEdge then
+                                    ok <- false
+                                wi <- wi + 1
+                            ok
+
             for idx = 0 to cxls.Length - 1 do
                 if isLandlocked idx && not (tryBridgeToExistingCourt idx) then
                     let tryFindCarveSeed () =
                         let mutable bestKey = 0L
                         let mutable bestScore = -1
                         for k in ledger.Buckets.[idx] do
-                            if k <> ledger.Bases.[idx] && ledger.Buckets.[idx].Count > 2 then
-                                if isConnectedWithout offsets ledger.Bases.[idx] ledger.Buckets.[idx] k then
+                            if canCarveSafely idx k then
                                     let x = unpackX k
                                     let y = unpackY k
                                     let mutable otherRooms = 0
@@ -1279,29 +1327,50 @@ module Opxel =
                         let maxCells = max 1 (min (maxServedCells / 3) (totalLevelCells / 10))
                         let targetCourt = min rawCells maxCells
 
+                        // Max-cut courtyard growth inspired by Hyquan's antiferromagnetic ApplyCourtyardCutCost:
+                        // score each adjacent candidate by net daylighting cut edges (solidNbrs - courtNbrs)
+                        // plus bonuses for serving other rooms and landlocked rooms, breaking ties deterministically.
                         let mutable growing = true
                         while localCarved.Count < targetCourt && growing do
                             growing <- false
                             let mutable nextCand = 0L
                             let mutable nextOwner = -1
+                            let mutable bestGain = System.Int32.MinValue
                             let mutable found = false
-                            let mutable li = 0
-                            while li < localCarved.Count && not found do
+                            for li = 0 to localCarved.Count - 1 do
                                 let ck = localCarved.[li]
-                                li <- li + 1
                                 let cx = unpackX ck
                                 let cy = unpackY ck
-                                let mutable oi = 0
-                                while oi < offsets.Length && not found do
+                                for oi = 0 to offsets.Length - 1 do
                                     let dx, dy = offsets.[oi]
-                                    oi <- oi + 1
                                     let nk = packXY (cx + dx) (cy + dy)
                                     let mutable owner = -1
                                     if ledger.Owners.TryGetValue(nk, &owner) && owner = idx then
-                                        if nk <> ledger.Bases.[owner] && ledger.Buckets.[owner].Count > 2 && isConnectedWithout offsets ledger.Bases.[owner] ledger.Buckets.[owner] nk then
-                                            nextCand <- nk
-                                            nextOwner <- owner
-                                            found <- true
+                                        if canCarveSafely owner nk then
+                                            let nx = unpackX nk
+                                            let ny = unpackY nk
+                                            let mutable solidNbrs = 0
+                                            let mutable courtNbrs = 0
+                                            let mutable otherNbrs = 0
+                                            let mutable landlockedNbrs = 0
+                                            for d2 = 0 to offsets.Length - 1 do
+                                                let dx2, dy2 = offsets.[d2]
+                                                let adj = packXY (nx + dx2) (ny + dy2)
+                                                let mutable nOwner = -1
+                                                if carvedSet.Contains(adj) then
+                                                    courtNbrs <- courtNbrs + 1
+                                                elif ledger.Owners.TryGetValue(adj, &nOwner) then
+                                                    solidNbrs <- solidNbrs + 1
+                                                    if nOwner <> idx then
+                                                        otherNbrs <- otherNbrs + 1
+                                                        if isLandlocked nOwner then
+                                                            landlockedNbrs <- landlockedNbrs + 1
+                                            let gain = (solidNbrs - courtNbrs) + otherNbrs * 2 + landlockedNbrs * 10
+                                            if not found || gain > bestGain || (gain = bestGain && nk < nextCand) then
+                                                bestGain <- gain
+                                                nextCand <- nk
+                                                nextOwner <- owner
+                                                found <- true
                             if found then
                                 carveCell nextCand nextOwner
                                 localCarved.Add(nextCand)
