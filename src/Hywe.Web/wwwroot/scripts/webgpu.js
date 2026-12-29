@@ -10,6 +10,8 @@ window.registerWebGPUShaders = (c, r, p) => {
 let _gpuCache = { 
     adapter: null, 
     device: null,
+    pipelines: null,
+    pipelinesKey: null,
     lastCamera: {
         ry: 0,
         rx: Math.PI / 6,
@@ -106,6 +108,8 @@ window.initWebGPUExtrudedPolygons = async (canvasId, meshes, colors, heights, ba
                 console.warn(`WebGPU device was lost: ${info.message}`);
                 _gpuCache.device = null;
                 _gpuCache.adapter = null;
+                _gpuCache.pipelines = null;
+                _gpuCache.pipelinesKey = null;
             });
         }
         const device = _gpuCache.device;
@@ -226,18 +230,89 @@ window.initWebGPUExtrudedPolygons = async (canvasId, meshes, colors, heights, ba
     const edgePosBuffer = device.createBuffer({ size: Math.max(16, totalEdgeVertices * 3 * 4), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.STORAGE });
     const edgeColBuffer = device.createBuffer({ size: Math.max(16, totalEdgeVertices * 4 * 4), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.STORAGE });
 
-    const computeModule = device.createShaderModule({ code: computeWgsl });
-    const computeBindGroupLayout = device.createBindGroupLayout({
-        entries: [
-            { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },
-            { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
-            { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
-            { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
-            { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
-            { binding: 5, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
-            { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
-        ]
-    });
+    const shaderKey = `${presentationFormat}|${computeWgsl.length}|${wgslShaders.length}|${postProcessWgsl.length}`;
+    if (!_gpuCache.pipelines || _gpuCache.pipelinesKey !== shaderKey) {
+        const computeModule = device.createShaderModule({ code: computeWgsl });
+        const computeBindGroupLayout = device.createBindGroupLayout({
+            entries: [
+                { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },
+                { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
+                { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
+                { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
+                { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
+                { binding: 5, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
+                { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
+            ]
+        });
+        const computeLayout = device.createPipelineLayout({ bindGroupLayouts: [computeBindGroupLayout] });
+        const computePipelineTris = device.createComputePipeline({
+            layout: computeLayout,
+            compute: { module: computeModule, entryPoint: 'computeTris' },
+        });
+        const computePipelineWalls = device.createComputePipeline({
+            layout: computeLayout,
+            compute: { module: computeModule, entryPoint: 'computeWalls' },
+        });
+
+        const shaderModule = device.createShaderModule({ code: wgslShaders });
+        const bindGroupLayout = device.createBindGroupLayout({
+            entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }]
+        });
+        const renderLayout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] });
+        const vertexBuffers = [
+            { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
+            { arrayStride: 16, attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x4' }] }
+        ];
+        const blend = {
+            color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+            alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+        };
+        const facePipeline = device.createRenderPipeline({
+            layout: renderLayout,
+            vertex: { module: shaderModule, entryPoint: 'vs_main', buffers: vertexBuffers },
+            fragment: { module: shaderModule, entryPoint: 'fs_main', targets: [{ format: presentationFormat, blend }] },
+            primitive: { topology: 'triangle-list' },
+            depthStencil: { depthWriteEnabled: true, depthCompare: 'less', format: 'depth32float', depthBias: 2, depthBiasSlopeScale: 2.0 },
+            multisample: { count: 4 },
+        });
+        const edgePipeline = device.createRenderPipeline({
+            layout: renderLayout,
+            vertex: { module: shaderModule, entryPoint: 'vs_main', buffers: vertexBuffers },
+            fragment: { module: shaderModule, entryPoint: 'fs_main', targets: [{ format: presentationFormat, blend }] },
+            primitive: { topology: 'line-list' },
+            depthStencil: { depthWriteEnabled: true, depthCompare: 'less', format: 'depth32float' },
+            multisample: { count: 4 },
+        });
+
+        const postModule = device.createShaderModule({ code: postProcessWgsl });
+        const postBindGroupLayout = device.createBindGroupLayout({
+            entries: [
+                { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } },
+                { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth', viewDimension: '2d', multisampled: true } },
+                { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+            ]
+        });
+        const postPipeline = device.createRenderPipeline({
+            layout: device.createPipelineLayout({ bindGroupLayouts: [postBindGroupLayout] }),
+            vertex: { module: postModule, entryPoint: 'vs_post' },
+            fragment: { module: postModule, entryPoint: 'fs_post', targets: [{ format: presentationFormat }] },
+            primitive: { topology: 'triangle-list' }
+        });
+        const linearSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+
+        _gpuCache.pipelines = {
+            computeBindGroupLayout, computePipelineTris, computePipelineWalls,
+            bindGroupLayout, facePipeline, edgePipeline,
+            postBindGroupLayout, postPipeline, linearSampler
+        };
+        _gpuCache.pipelinesKey = shaderKey;
+    }
+
+    const {
+        computeBindGroupLayout, computePipelineTris, computePipelineWalls,
+        bindGroupLayout, facePipeline, edgePipeline,
+        postBindGroupLayout, postPipeline, linearSampler
+    } = _gpuCache.pipelines;
 
     const computeBindGroup = device.createBindGroup({
         layout: computeBindGroupLayout,
@@ -250,15 +325,6 @@ window.initWebGPUExtrudedPolygons = async (canvasId, meshes, colors, heights, ba
             { binding: 5, resource: { buffer: edgePosBuffer } },
             { binding: 6, resource: { buffer: edgeColBuffer } },
         ]
-    });
-
-    const computePipelineTris = device.createComputePipeline({
-        layout: device.createPipelineLayout({ bindGroupLayouts: [computeBindGroupLayout] }),
-        compute: { module: computeModule, entryPoint: 'computeTris' },
-    });
-    const computePipelineWalls = device.createComputePipeline({
-        layout: device.createPipelineLayout({ bindGroupLayouts: [computeBindGroupLayout] }),
-        compute: { module: computeModule, entryPoint: 'computeWalls' },
     });
 
     const computeEncoder = device.createCommandEncoder();
@@ -275,83 +341,38 @@ window.initWebGPUExtrudedPolygons = async (canvasId, meshes, colors, heights, ba
     computePass.end();
     device.queue.submit([computeEncoder.finish()]);
 
-    const shaderModule = device.createShaderModule({ code: wgslShaders });
     const uniformBuffer = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const bindGroupLayout = device.createBindGroupLayout({
-        entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }]
-    });
     const bindGroup = device.createBindGroup({
         layout: bindGroupLayout,
         entries: [{ binding: 0, resource: { buffer: uniformBuffer } }]
     });
 
-    const vertexBuffers = [
-        { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
-        { arrayStride: 16, attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x4' }] }
-    ];
-
-    const facePipeline = device.createRenderPipeline({
-        layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] }),
-        vertex: { module: shaderModule, entryPoint: 'vs_main', buffers: vertexBuffers },
-        fragment: {
-            module: shaderModule, entryPoint: 'fs_main',
-            targets: [{
-                format: presentationFormat,
-                blend: {
-                    color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-                    alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-                }
-            }]
-        },
-        primitive: { topology: 'triangle-list' },
-        depthStencil: { depthWriteEnabled: true, depthCompare: 'less', format: 'depth32float', depthBias: 2, depthBiasSlopeScale: 2.0 },
-        multisample: { count: 4 },
-    });
-
-    const edgePipeline = device.createRenderPipeline({
-        layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] }),
-        vertex: { module: shaderModule, entryPoint: 'vs_main', buffers: vertexBuffers },
-        fragment: {
-            module: shaderModule, entryPoint: 'fs_main',
-            targets: [{
-                format: presentationFormat,
-                blend: {
-                    color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-                    alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-                }
-            }]
-        },
-        primitive: { topology: 'line-list' },
-        depthStencil: { depthWriteEnabled: true, depthCompare: 'less', format: 'depth32float' },
-        multisample: { count: 4 },
-    });
-
-    const postModule = device.createShaderModule({ code: postProcessWgsl });
-    const postBindGroupLayout = device.createBindGroupLayout({
-        entries: [
-            { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } },
-            { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth', viewDimension: '2d', multisampled: true } },
-            { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-        ]
-    });
-    const postPipeline = device.createRenderPipeline({
-        layout: device.createPipelineLayout({ bindGroupLayouts: [postBindGroupLayout] }),
-        vertex: { module: postModule, entryPoint: 'vs_post' },
-        fragment: {
-            module: postModule, entryPoint: 'fs_post',
-            targets: [{ format: presentationFormat }]
-        },
-        primitive: { topology: 'triangle-list' }
-    });
-    const linearSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+    // Pre-record static face draw commands into a GPURenderBundle to cut per-frame CPU overhead.
+    let faceBundle = null;
+    if (totalFaceVertices > 0) {
+        const bundleEncoder = device.createRenderBundleEncoder({
+            colorFormats: [presentationFormat],
+            depthStencilFormat: 'depth32float',
+            sampleCount: 4,
+        });
+        bundleEncoder.setBindGroup(0, bindGroup);
+        bundleEncoder.setPipeline(facePipeline);
+        bundleEncoder.setVertexBuffer(0, facePosBuffer);
+        bundleEncoder.setVertexBuffer(1, faceColBuffer);
+        bundleEncoder.draw(totalFaceVertices);
+        faceBundle = bundleEncoder.finish();
+    }
 
     canvas._wgpuState = {
         device, context, presentationFormat,
-        facePosBuffer, faceColBuffer, edgePosBuffer, edgeColBuffer, 
-        uniformBuffer, facePipeline, edgePipeline, bindGroup,
+        facePosBuffer, faceColBuffer, edgePosBuffer, edgeColBuffer,
+        triInputBuffer, wallInputBuffer, computeUniformBuffer,
+        uniformBuffer, facePipeline, edgePipeline, bindGroup, faceBundle,
         postPipeline, postBindGroupLayout, linearSampler,
         totalFaceVertices, totalEdgeVertices, lastW: 0, lastH: 0
     };
+
+    canvas._needsRedraw = true;
 
     canvas._cam_ry = _gpuCache.lastCamera.ry; 
     canvas._cam_rx = _gpuCache.lastCamera.rx; 
@@ -417,6 +438,7 @@ window.initWebGPUExtrudedPolygons = async (canvasId, meshes, colors, heights, ba
                 const delta = lastPinchDist - dist;
                 canvas._cam_zoom = Math.min(Math.max(canvas._cam_zoom + delta * 0.01, 1.5), 10);
                 _gpuCache.lastCamera.zoom = canvas._cam_zoom;
+                canvas._needsRedraw = true;
                 lastPinchDist = dist;
             } else if (activePointers.length === 1 && dragging) {
                 canvas._cam_ry -= (e.clientX - lx) * 0.01;
@@ -425,6 +447,7 @@ window.initWebGPUExtrudedPolygons = async (canvasId, meshes, colors, heights, ba
                 ly = e.clientY;
                 _gpuCache.lastCamera.ry = canvas._cam_ry;
                 _gpuCache.lastCamera.rx = canvas._cam_rx;
+                canvas._needsRedraw = true;
             }
         });
         
@@ -433,6 +456,7 @@ window.initWebGPUExtrudedPolygons = async (canvasId, meshes, colors, heights, ba
                 e.preventDefault(); 
                 canvas._cam_zoom = Math.min(Math.max(canvas._cam_zoom + e.deltaY * 0.005, 1.5), 10); 
                 _gpuCache.lastCamera.zoom = canvas._cam_zoom;
+                canvas._needsRedraw = true;
             } 
         }, { passive: false });
         
@@ -464,7 +488,14 @@ window.initWebGPUExtrudedPolygons = async (canvasId, meshes, colors, heights, ba
         const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
         const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
         
-        if (canvas.width !== w || canvas.height !== h || !state.msaaDepthTexture) { 
+        const sizeChanged = canvas.width !== w || canvas.height !== h || !state.msaaDepthTexture;
+        if (!sizeChanged && !canvas._needsRedraw) {
+            canvas._drawLoopId = requestAnimationFrame(draw);
+            return;
+        }
+        canvas._needsRedraw = false;
+
+        if (sizeChanged) { 
             canvas.width = w; canvas.height = h;
             if (state.msaaDepthTexture) state.msaaDepthTexture.destroy();
             state.msaaDepthTexture = device.createTexture({ size: [w, h], format: 'depth32float', sampleCount: 4, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
@@ -503,23 +534,12 @@ window.initWebGPUExtrudedPolygons = async (canvasId, meshes, colors, heights, ba
         const commandEncoder = device.createCommandEncoder();
         const passEncoder = commandEncoder.beginRenderPass({
             colorAttachments: [{ view: state.msaaColorTexture.createView(), resolveTarget: state.resolvedColorTexture.createView(), clearValue: { r: 1, g: 1, b: 1, a: 1 }, loadOp: 'clear', storeOp: 'discard' }],
+            // depthStoreOp must stay 'store' because postBindGroup binding 1 samples msaaDepthTexture.
             depthStencilAttachment: { view: state.msaaDepthTexture.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
         });
-        passEncoder.setBindGroup(0, state.bindGroup);
-        if (state.totalFaceVertices > 0) {
-            passEncoder.setPipeline(state.facePipeline);
-            passEncoder.setVertexBuffer(0, state.facePosBuffer);
-            passEncoder.setVertexBuffer(1, state.faceColBuffer);
-            passEncoder.draw(state.totalFaceVertices);
+        if (state.faceBundle) {
+            passEncoder.executeBundles([state.faceBundle]);
         }
-        /*
-        if (state.totalEdgeVertices > 0) {
-            passEncoder.setPipeline(state.edgePipeline);
-            passEncoder.setVertexBuffer(0, state.edgePosBuffer);
-            passEncoder.setVertexBuffer(1, state.edgeColBuffer);
-            passEncoder.draw(state.totalEdgeVertices);
-        }
-        */
         passEncoder.end();
 
         const postEncoder = commandEncoder.beginRenderPass({

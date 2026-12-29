@@ -43,7 +43,36 @@ let isRootLevel0 (rfid: string) (name: string) (elv: int) =
             else rfid
         stripped = "1" || name = "Root"
 
-let renderKpiCard (title: string) (value: string) (badgeBg: string) (badgeClr: string) (subtext: string) =
+type KpiGauge = {
+    /// Marker position clamped to [0.0, 1.0].
+    Position: float
+    /// CSS linear-gradient describing good / balanced / watch zones left-to-right.
+    TrackGradient: string
+    /// Short left-edge label.
+    MinLabel: string
+    /// Short right-edge label.
+    MaxLabel: string
+}
+
+let renderGaugeBar (g: KpiGauge) =
+    let pct = max 0.0 (min 1.0 g.Position) * 100.0
+    let leftCss = sprintf "%.1f%%" pct
+    div {
+        attr.``style`` "margin-top: 6px; width: 100%;"
+        div {
+            attr.``style`` $"position: relative; height: 6px; width: 100%%; border-radius: 3px; background: {g.TrackGradient}; overflow: visible;"
+            div {
+                attr.``style`` $"position: absolute; top: -2px; left: calc({leftCss} - 3px); width: 6px; height: 10px; border-radius: 3px; background: #0f172a; border: 1.5px solid #ffffff; box-shadow: 0 1px 2px rgba(0,0,0,0.28); box-sizing: border-box;"
+            }
+        }
+        div {
+            attr.``style`` "display: flex; justify-content: space-between; font-size: 8.5px; color: #94a3b8; margin-top: 2px; line-height: 1;"
+            span { text g.MinLabel }
+            span { text g.MaxLabel }
+        }
+    }
+
+let renderKpiCardWithGauge (title: string) (value: string) (badgeBg: string) (badgeClr: string) (subtext: string) (gauge: KpiGauge option) =
     div {
         attr.``class`` "hywe-card"
         attr.``style`` "flex: 1 1 calc(20% - 10px); min-width: 155px; padding: 12px 14px;"
@@ -62,7 +91,13 @@ let renderKpiCard (title: string) (value: string) (badgeBg: string) (badgeClr: s
             attr.``style`` "font-size: 11px; color: #666; line-height: 1.3;"
             text subtext
         }
+        match gauge with
+        | Some g -> renderGaugeBar g
+        | None -> ()
     }
+
+let renderKpiCard (title: string) (value: string) (badgeBg: string) (badgeClr: string) (subtext: string) =
+    renderKpiCardWithGauge title value badgeBg badgeClr subtext None
 
 // --- ROW RENDERERS ---
 
@@ -271,15 +306,79 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
         attr.``style`` "width: 100%; padding: 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px;"
 
         // --- TOP QUALITATIVE ARCHITECTURAL KPIS ---
+        let expBg, expClr =
+            if metrics.ExposedPct >= 85.0 then "#ecfdf5", "#047857"
+            elif metrics.ExposedPct >= 60.0 then "#f1f5f9", "#334155"
+            else "#fff7ed", "#c2410c"
+
+        let gGood = "#bbf7d0"
+        let gMid  = "#cbd5e1"
+        let gBad  = "#fed7aa"
+
+        let compGauge : KpiGauge = {
+            Position = metrics.CompactnessIndex
+            TrackGradient = $"linear-gradient(to right, {gBad} 0%%, {gBad} 55%%, {gMid} 55%%, {gMid} 75%%, {gGood} 75%%, {gGood} 100%%)"
+            MinLabel = "0.0"
+            MaxLabel = "1.0"
+        }
+        let expGauge : KpiGauge = {
+            Position = metrics.ExposedPct / 100.0
+            TrackGradient = $"linear-gradient(to right, {gBad} 0%%, {gBad} 60%%, {gMid} 60%%, {gMid} 85%%, {gGood} 85%%, {gGood} 100%%)"
+            MinLabel = "0%"
+            MaxLabel = "100%"
+        }
+        let tierGauge : KpiGauge = {
+            Position = float (max 0 (metrics.MaxTreeDepth - 1)) / 5.0
+            TrackGradient = $"linear-gradient(to right, {gGood} 0%%, {gGood} 45%%, {gMid} 45%%, {gMid} 70%%, {gBad} 70%%, {gBad} 100%%)"
+            MinLabel = "1"
+            MaxLabel = "6+"
+        }
+        let adjGauge : KpiGauge = {
+            Position = deltaJ
+            TrackGradient = $"linear-gradient(to right, {gGood} 0%%, {gGood} 35%%, {gMid} 35%%, {gMid} 55%%, {gBad} 55%%, {gBad} 100%%)"
+            MinLabel = "0.0"
+            MaxLabel = "1.0"
+        }
+        let areaGauge : KpiGauge = {
+            Position = min 1.0 (abs deltaA / 40.0)
+            TrackGradient = $"linear-gradient(to right, {gGood} 0%%, {gGood} 10%%, {gMid} 10%%, {gMid} 50%%, {gBad} 50%%, {gBad} 100%%)"
+            MinLabel = "0"
+            MaxLabel = "±40+"
+        }
+        let synGauge : KpiGauge = {
+            Position = min 1.0 (syntax.MaxBetweenness / 0.8)
+            TrackGradient = $"linear-gradient(to right, {gGood} 0%%, {gGood} 31%%, {gMid} 31%%, {gMid} 50%%, {gBad} 50%%, {gBad} 100%%)"
+            MinLabel = "0.0"
+            MaxLabel = "0.8+"
+        }
+
         div {
             attr.``style`` "width: 100%; display: flex; flex-wrap: wrap; gap: 12px;"
 
-            renderKpiCard (I18n.t I18n.K.Analyze.KpiCompact) compactnessBadge compBg compClr (I18n.fmt I18n.K.Analyze.CiSubFmt [| metrics.CompactnessIndex |])
-            renderKpiCard (I18n.t I18n.K.Analyze.KpiExposed) exposedPctStr "#ecfdf5" "#047857" exposedDescStr
-            renderKpiCard (I18n.t I18n.K.Analyze.KpiHierarchy) depthStr "#f8fafc" "#475569" (I18n.t I18n.K.Analyze.HierarchySub)
-            renderKpiCard (I18n.t I18n.K.Analyze.KpiAdjDelta) deltaJStr deltaJBg deltaJClr (I18n.fmt I18n.K.Analyze.AdjSubFmt [| metrics.SharedEdges; metrics.UnionEdges |])
-            renderKpiCard (I18n.t I18n.K.Analyze.KpiAreaDelta) deltaAStr deltaABg deltaAClr (I18n.fmt I18n.K.Analyze.AreaSubFmt [| totalAch; totalReq |])
-            renderKpiCard (I18n.t I18n.K.Analyze.KpiSyntax) syntaxValStr syntaxBg syntaxClr syntaxSubtext
+            renderKpiCardWithGauge
+                (I18n.t I18n.K.Analyze.KpiCompact) compactnessBadge compBg compClr
+                (I18n.fmt I18n.K.Analyze.CiSubFmt [| metrics.CompactnessIndex |])
+                (Some compGauge)
+            renderKpiCardWithGauge
+                (I18n.t I18n.K.Analyze.KpiExposed) exposedPctStr expBg expClr
+                exposedDescStr
+                (Some expGauge)
+            renderKpiCardWithGauge
+                (I18n.t I18n.K.Analyze.KpiHierarchy) depthStr "#f8fafc" "#475569"
+                (I18n.t I18n.K.Analyze.HierarchySub)
+                (Some tierGauge)
+            renderKpiCardWithGauge
+                (I18n.t I18n.K.Analyze.KpiAdjDelta) deltaJStr deltaJBg deltaJClr
+                (I18n.fmt I18n.K.Analyze.AdjSubFmt [| metrics.SharedEdges; metrics.UnionEdges |])
+                (Some adjGauge)
+            renderKpiCardWithGauge
+                (I18n.t I18n.K.Analyze.KpiAreaDelta) deltaAStr deltaABg deltaAClr
+                (I18n.fmt I18n.K.Analyze.AreaSubFmt [| totalAch; totalReq |])
+                (Some areaGauge)
+            renderKpiCardWithGauge
+                (I18n.t I18n.K.Analyze.KpiSyntax) syntaxValStr syntaxBg syntaxClr
+                syntaxSubtext
+                (Some synGauge)
         }
 
         // --- MAIN ANALYTICS TABLES ---
