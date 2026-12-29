@@ -1229,14 +1229,62 @@ module Opxel =
                                                 bridged <- true
                     bridged
 
+            let canCarveSafely (owner: int) (k: int64) =
+                let bucket = ledger.Buckets.[owner]
+                if k = ledger.Bases.[owner] || bucket.Count <= 2 || not (isConnectedWithout offsets ledger.Bases.[owner] bucket k) then
+                    false
+                else
+                    let links = ledger.TreeLinks.[owner]
+                    if links.Length = 0 then
+                        true
+                    else
+                        let x = unpackX k
+                        let y = unpackY k
+                        let wasTouching = ResizeArray<int>()
+                        for t = 0 to links.Length - 1 do
+                            let other = links.[t]
+                            let otherBucket = ledger.Buckets.[other]
+                            let mutable adj = false
+                            let mutable d = 0
+                            while not adj && d < offsets.Length do
+                                let dx, dy = offsets.[d]
+                                if otherBucket.Contains(packXY (x + dx) (y + dy)) then
+                                    adj <- true
+                                d <- d + 1
+                            if adj then
+                                wasTouching.Add(other)
+                        if wasTouching.Count = 0 then
+                            true
+                        else
+                            let mutable ok = true
+                            let mutable wi = 0
+                            while ok && wi < wasTouching.Count do
+                                let otherBucket = ledger.Buckets.[wasTouching.[wi]]
+                                let mutable foundEdge = false
+                                let mutable e = bucket.GetEnumerator()
+                                while not foundEdge && e.MoveNext() do
+                                    let bk = e.Current
+                                    if bk <> k then
+                                        let bx = unpackX bk
+                                        let by = unpackY bk
+                                        let mutable d = 0
+                                        while not foundEdge && d < offsets.Length do
+                                            let dx, dy = offsets.[d]
+                                            if otherBucket.Contains(packXY (bx + dx) (by + dy)) then
+                                                foundEdge <- true
+                                            d <- d + 1
+                                if not foundEdge then
+                                    ok <- false
+                                wi <- wi + 1
+                            ok
+
             for idx = 0 to cxls.Length - 1 do
                 if isLandlocked idx && not (tryBridgeToExistingCourt idx) then
                     let tryFindCarveSeed () =
                         let mutable bestKey = 0L
                         let mutable bestScore = -1
                         for k in ledger.Buckets.[idx] do
-                            if k <> ledger.Bases.[idx] && ledger.Buckets.[idx].Count > 2 then
-                                if isConnectedWithout offsets ledger.Bases.[idx] ledger.Buckets.[idx] k then
+                            if canCarveSafely idx k then
                                     let x = unpackX k
                                     let y = unpackY k
                                     let mutable otherRooms = 0
@@ -1298,7 +1346,7 @@ module Opxel =
                                     let nk = packXY (cx + dx) (cy + dy)
                                     let mutable owner = -1
                                     if ledger.Owners.TryGetValue(nk, &owner) && owner = idx then
-                                        if nk <> ledger.Bases.[owner] && ledger.Buckets.[owner].Count > 2 && isConnectedWithout offsets ledger.Bases.[owner] ledger.Buckets.[owner] nk then
+                                        if canCarveSafely owner nk then
                                             let nx = unpackX nk
                                             let ny = unpackY nk
                                             let mutable solidNbrs = 0
