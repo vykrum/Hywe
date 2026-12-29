@@ -345,3 +345,22 @@ module MexelTests =
         Assert.Equal(1, m.ShadedVoxels)        // L0 (0,0) shaded by L1 (1,2)
         Assert.Equal(4, m.DualAspectVoxels)    // all 4 cells have at least one opposite open pair
         Assert.True(m.SurfaceToVolumeRatio > 0.0)
+
+    [<Fact>]
+    let ``optimizeMassingStack eliminates upper-floor overhang deterministically`` () =
+        let sqn = Hexel.Sqn.VRCCEE
+        let mkCxl rid cells =
+            let hs = cells |> Array.map (fun (x, y) -> Hexel.Hxl.AV(x, y, 0) |> Hexel.hxlVld sqn)
+            { Coxel.Seqn = sqn; Coxel.Rfid = Coxel.Refid rid; Coxel.Name = Coxel.Label rid; Coxel.Size = Coxel.Count cells.Length; Coxel.Base = hs.[0]; Coxel.Hxls = hs }
+        // Level 0 occupies (0,0) and (2,0); Level 1 starts shifted off-center at (2,0) + (4,0) -> 1 overhang!
+        let l0 = [| mkCxl "L0.1" [| (0, 0); (2, 0) |] |]
+        let l1 = [| mkCxl "L1.1" [| (2, 0); (4, 0) |] |]
+        let res1 = Mexel.optimizeMassingStack sqn (1, 2) [| l0; l1 |] 8
+        let res2 = Mexel.optimizeMassingStack sqn (1, 2) [| l0; l1 |] 8
+        Assert.Equal(1, res1.MetricsBefore.StructuralOverhangs)
+        Assert.Equal(0, res1.MetricsAfter.StructuralOverhangs) // snapped directly over L0 (0,0) + (2,0)!
+        Assert.True(res1.AcceptedShifts >= 1)
+        Assert.Equal(res1.MetricsAfter, res2.MetricsAfter)
+        Assert.Equal(res1.AcceptedShifts, res2.AcceptedShifts)
+        // Exact voxel count preserved
+        Assert.Equal(res1.MetricsBefore.TotalVoxels, res1.MetricsAfter.TotalVoxels)

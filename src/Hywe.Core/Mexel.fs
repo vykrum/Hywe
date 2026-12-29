@@ -799,3 +799,76 @@ module Mexel =
               SurfaceToVolumeRatio = sv
               ShadedVoxels = shaded
               DualAspectVoxels = dualAspect }
+
+    /// <summary>Result of deterministic 3D massing stack optimization powered by <see cref="analyzeMassing"/>.</summary>
+    type MassingOptimizationResult = {
+        /// <summary>Optimized per-level Coxel arrays (exact room areas, shapes, and intra-level links preserved).</summary>
+        Levels: Cxl[][]
+        /// <summary>3D volumetric &amp; environmental metrics before optimization.</summary>
+        MetricsBefore: MassingMetrics
+        /// <summary>3D volumetric &amp; environmental metrics after optimization.</summary>
+        MetricsAfter: MassingMetrics
+        /// <summary>Number of accepted upper-floor horizontal shifts.</summary>
+        AcceptedShifts: int
+    }
+
+    /// <summary>
+    /// Deterministically optimizes upper-floor alignment in a multi-level massing stack using
+    /// <see cref="analyzeMassing"/> to minimize unsupported overhangs, solar self-shading,
+    /// and surface-to-volume ratio while preserving exact room areas, shapes, and intra-level connectivity.
+    /// Zero RNG: identical inputs always produce bit-identical outputs.
+    /// </summary>
+    let optimizeMassingStack (sqn: Sqn) (sunOffset: int * int) (levels: Cxl[][]) (maxPasses: int) : MassingOptimizationResult =
+        let costOf (m: MassingMetrics) =
+            float m.StructuralOverhangs * 100.0
+            + float m.ShadedVoxels * 10.0
+            + m.SurfaceToVolumeRatio * 5.0
+            - float m.DualAspectVoxels * 1.0
+
+        let shiftLevel (dx: int) (dy: int) (cxls: Cxl[]) : Cxl[] =
+            cxls |> Array.map (fun c ->
+                let shiftedHxls =
+                    c.Hxls |> Array.map (fun h ->
+                        let x, y, z = hxlCrd h
+                        Hxl.AV(x + dx, y + dy, z) |> hxlVld sqn)
+                let bx, by, bz = hxlCrd c.Base
+                let shiftedBase = Hxl.AV(bx + dx, by + dy, bz) |> hxlVld sqn
+                { c with Base = shiftedBase; Hxls = shiftedHxls })
+
+        let offsets = neighborOffsets sqn
+        let metricsBefore = analyzeMassing sqn sunOffset levels
+        let mutable current = levels |> Array.map Array.copy
+        let mutable curMetrics = metricsBefore
+        let mutable curCost = costOf curMetrics
+        let mutable shifts = 0
+
+        if levels.Length >= 2 && maxPasses > 0 then
+            let mutable improved = true
+            let mutable pass = 0
+            while improved && pass < maxPasses do
+                improved <- false
+                pass <- pass + 1
+                for z = 1 to current.Length - 1 do
+                    let mutable bestLevel = current.[z]
+                    let mutable bestMetrics = curMetrics
+                    let mutable bestCost = curCost
+                    for dx, dy in offsets do
+                        let candidate = Array.copy current
+                        candidate.[z] <- shiftLevel dx dy current.[z]
+                        let m = analyzeMassing sqn sunOffset candidate
+                        let c = costOf m
+                        if c < bestCost - 1e-9 then
+                            bestCost <- c
+                            bestMetrics <- m
+                            bestLevel <- candidate.[z]
+                    if bestCost < curCost - 1e-9 then
+                        current.[z] <- bestLevel
+                        curMetrics <- bestMetrics
+                        curCost <- bestCost
+                        shifts <- shifts + 1
+                        improved <- true
+
+        { Levels = current
+          MetricsBefore = metricsBefore
+          MetricsAfter = curMetrics
+          AcceptedShifts = shifts }
