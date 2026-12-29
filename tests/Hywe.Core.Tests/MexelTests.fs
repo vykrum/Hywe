@@ -267,3 +267,43 @@ module MexelTests =
         Assert.Equal(150, qiRes.TotalChildCells)
         Assert.Equal(3, qiRes.RequiredAdjacenciesMet)
         Assert.True(qiPerim <= eqPerim && qiCi >= eqCi)
+
+    [<Fact>]
+    let ``multi-spec VR and HR layouts preserve parent-child connectivity, self-connectivity, and determinism`` () =
+        let stripPrefix (id: string) =
+            if (id.StartsWith("L") || id.StartsWith("N")) && id.Contains(".") then id.Substring(id.IndexOf('.') + 1) else id
+
+        let cases = [|
+            ("VR-5room", Hexel.Sqn.VRCCEE, "L0(Q=VRCCEE/L=0/W=30/H=30/X=0/E=0/B=0/O=0,0,30,0,30,30,0,30/I=/T=3)(1/12/Core)(1.1/14/A)(1.2/14/B)(1.3/14/C)(1.4/14/D)")
+            ("HR-5room", Hexel.Sqn.HRCCNN, "L0(Q=HRCCNN/L=0/W=30/H=30/X=0/E=0/B=0/O=0,0,30,0,30,30,0,30/I=/T=3)(1/12/Core)(1.1/14/A)(1.2/14/B)(1.3/14/C)(1.4/14/D)")
+            ("VR-nested-10room", Hexel.Sqn.VRCWEE, "L0(Q=VRCWEE/L=0/W=34/H=34/X=0/E=0/B=0/O=0,0,34,0,34,34,0,34/I=/T=3)(1/14/Foyer)(1.1/16/Living)(1.1.1/14/Dining)(1.1.1.1/12/Kitchen)(1.1.2/12/Study)(1.2/14/Bed1)(1.2.1/8/Bath1)(1.3/14/Bed2)(1.3.1/8/Bath2)(1.4/10/Core)")
+            ("HR-nested-10room", Hexel.Sqn.HRCWNN, "L0(Q=HRCWNN/L=0/W=34/H=34/X=0/E=0/B=0/O=0,0,34,0,34,34,0,34/I=/T=3)(1/14/Foyer)(1.1/16/Living)(1.1.1/14/Dining)(1.1.1.1/12/Kitchen)(1.1.2/12/Study)(1.2/14/Bed1)(1.2.1/8/Bath1)(1.3/14/Bed2)(1.3.1/8/Bath2)(1.4/10/Core)")
+        |]
+
+        for label, sqn, spec in cases do
+            let rooms1, _, _, _ = Zaxel.generateMultiLevelLayout spec "0,0" [||] None None None
+            let rooms2, _, _, _ = Zaxel.generateMultiLevelLayout spec "0,0" [||] None None None
+
+            // 1. All spaces created and internally connected
+            Assert.All(rooms1, fun r ->
+                Assert.True(r.Hxls.Length > 0, $"{label}: room {Coxel.prpVlu r.Rfid} is empty.")
+                Assert.True(Opxel.isConnected sqn r, $"{label}: room {Coxel.prpVlu r.Rfid} is disconnected."))
+
+            // 2. Every non-root room physically adjacent to its tree parent
+            rooms1
+            |> Array.iter (fun r ->
+                let rid = stripPrefix (Coxel.prpVlu r.Rfid)
+                let parts = rid.Split('.')
+                if parts.Length > 1 then
+                    let pid = String.concat "." parts.[0 .. parts.Length - 2]
+                    let parent = rooms1 |> Array.find (fun p -> stripPrefix (Coxel.prpVlu p.Rfid) = pid)
+                    Assert.True(Opxel.areAdjacent sqn parent r, $"{label}: room {rid} lost adjacency to parent {pid}."))
+
+            // 3. Bit-identical determinism across runs
+            let canon (rs: Coxel.Cxl[]) =
+                rs
+                |> Array.map (fun r ->
+                    let cells = r.Hxls |> Array.map Hexel.hxlCrd |> Array.sort |> Array.map string |> String.concat ";"
+                    $"{Coxel.prpVlu r.Rfid}|{cells}")
+                |> String.concat "\n"
+            Assert.Equal(canon rooms1, canon rooms2)
