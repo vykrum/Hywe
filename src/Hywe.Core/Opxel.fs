@@ -685,6 +685,169 @@ module Opxel =
 
         pass maxPasses false
 
+    /// Deterministic, exact-area-preserving pairwise boundary swap pass inspired by the
+    /// Hamming-weight-preserving XY mixer in Hyquan (UnboundCoxel.qs).
+    /// Swaps a frontier cell of room `i` with a frontier cell of adjacent room `j` only when:
+    ///   1. Total intra-room shared edges strictly increases (better compactness),
+    ///   2. Both rooms remain internally connected, and
+    ///   3. All previously adjacent parent-child TreeLinks remain adjacent.
+    let private xySwapCompactifyLedger (offsets: (int * int)[]) (ledger: SpatialLedger) (maxPasses: int) : bool =
+        let n = ledger.Buckets.Length
+        let countOwnerNbrs (ownerIdx: int) (key: int64) =
+            let x = unpackX key
+            let y = unpackY key
+            let bucket = ledger.Buckets.[ownerIdx]
+            let mutable cnt = 0
+            for i = 0 to offsets.Length - 1 do
+                let dx, dy = offsets.[i]
+                if bucket.Contains(packXY (x + dx) (y + dy)) then
+                    cnt <- cnt + 1
+            cnt
+
+        let areKeysAdjacent (a: int64) (b: int64) =
+            let ax = unpackX a
+            let ay = unpackY a
+            let bx = unpackX b
+            let by = unpackY b
+            let mutable adj = false
+            let mutable i = 0
+            while not adj && i < offsets.Length do
+                let dx, dy = offsets.[i]
+                if ax + dx = bx && ay + dy = by then
+                    adj <- true
+                i <- i + 1
+            adj
+
+        let collectFrontier (fromIdx: int) (toIdx: int) (out: ResizeArray<int64>) =
+            out.Clear()
+            let fromBucket = ledger.Buckets.[fromIdx]
+            let toBucket = ledger.Buckets.[toIdx]
+            let fromBase = ledger.Bases.[fromIdx]
+            for k in fromBucket do
+                if k <> fromBase then
+                    let x = unpackX k
+                    let y = unpackY k
+                    let mutable touches = false
+                    let mutable d = 0
+                    while not touches && d < offsets.Length do
+                        let dx, dy = offsets.[d]
+                        if toBucket.Contains(packXY (x + dx) (y + dy)) then
+                            touches <- true
+                        d <- d + 1
+                    if touches then
+                        out.Add(k)
+            out.Sort()
+
+        let bucketHasExterior (bucket: HashSet<int64>) =
+            let mutable exposed = false
+            let mutable e = bucket.GetEnumerator()
+            while not exposed && e.MoveNext() do
+                let k = e.Current
+                let x = unpackX k
+                let y = unpackY k
+                let mutable d = 0
+                while not exposed && d < offsets.Length do
+                    let dx, dy = offsets.[d]
+                    if not (ledger.Owners.ContainsKey(packXY (x + dx) (y + dy))) then
+                        exposed <- true
+                    d <- d + 1
+            exposed
+
+        let trySwapPair (i: int) (j: int) (ki: int64) (kj: int64) : bool =
+            let bi = ledger.Buckets.[i]
+            let bj = ledger.Buckets.[j]
+            let ownIi = countOwnerNbrs i ki
+            let ownIj = countOwnerNbrs j ki
+            let ownJi = countOwnerNbrs i kj
+            let ownJj = countOwnerNbrs j kj
+            let crossPenalty = if areKeysAdjacent ki kj then 2 else 0
+            let delta = (ownJi + ownIj) - (ownIi + ownJj) - crossPenalty
+            if delta <= 0 then
+                false
+            else
+                let iWasExposed = bucketHasExterior bi
+                let jWasExposed = bucketHasExterior bj
+                // Snapshot currently adjacent TreeLinks touching i or j
+                let linkedPairs = ResizeArray<int * int>()
+                let snapshotLinks a =
+                    let links = ledger.TreeLinks.[a]
+                    for t = 0 to links.Length - 1 do
+                        let b = links.[t]
+                        let pA, pB = if a < b then a, b else b, a
+                        if not (linkedPairs.Contains(pA, pB)) && bucketsAdjacent offsets ledger.Buckets.[pA] ledger.Buckets.[pB] then
+                            linkedPairs.Add(pA, pB)
+                snapshotLinks i
+                snapshotLinks j
+
+                // Tentative swap
+                bi.Remove(ki) |> ignore
+                bj.Remove(kj) |> ignore
+                bi.Add(kj) |> ignore
+                bj.Add(ki) |> ignore
+                ledger.Owners.[ki] <- j
+                ledger.Owners.[kj] <- i
+
+                let exposureOk =
+                    (not iWasExposed || bucketHasExterior bi) &&
+                    (not jWasExposed || bucketHasExterior bj)
+                let connOk =
+                    exposureOk &&
+                    isConnectedSet offsets ledger.Bases.[i] bi &&
+                    isConnectedSet offsets ledger.Bases.[j] bj
+                let mutable linksOk = connOk
+                let mutable li = 0
+                while linksOk && li < linkedPairs.Count do
+                    let pA, pB = linkedPairs.[li]
+                    if not (bucketsAdjacent offsets ledger.Buckets.[pA] ledger.Buckets.[pB]) then
+                        linksOk <- false
+                    li <- li + 1
+
+                if linksOk then
+                    true
+                else
+                    // Roll back swap to preserve connectivity and parent-child invariants
+                    bi.Remove(kj) |> ignore
+                    bj.Remove(ki) |> ignore
+                    bi.Add(ki) |> ignore
+                    bj.Add(kj) |> ignore
+                    ledger.Owners.[ki] <- i
+                    ledger.Owners.[kj] <- j
+                    false
+
+        let frontierI = ResizeArray<int64>()
+        let frontierJ = ResizeArray<int64>()
+        let rec runPass (passesLeft: int) (everSwapped: bool) =
+            if passesLeft <= 0 then
+                everSwapped
+            else
+                let mutable swappedInPass = false
+                for i = 0 to n - 2 do
+                    if ledger.Buckets.[i].Count > 1 then
+                        for j = i + 1 to n - 1 do
+                            if ledger.Buckets.[j].Count > 1 && bucketsAdjacent offsets ledger.Buckets.[i] ledger.Buckets.[j] then
+                                collectFrontier i j frontierI
+                                collectFrontier j i frontierJ
+                                let limitI = min frontierI.Count 12
+                                let limitJ = min frontierJ.Count 12
+                                let mutable a = 0
+                                let mutable pairMoved = false
+                                while a < limitI && not pairMoved do
+                                    let ki = frontierI.[a]
+                                    let mutable b = 0
+                                    while b < limitJ && not pairMoved do
+                                        let kj = frontierJ.[b]
+                                        if trySwapPair i j ki kj then
+                                            pairMoved <- true
+                                            swappedInPass <- true
+                                        b <- b + 1
+                                    a <- a + 1
+                if swappedInPass then
+                    runPass (passesLeft - 1) true
+                else
+                    everSwapped
+
+        runPass maxPasses false
+
     // --- 4. Public Ledger & Branch Operations ---
 
     /// <summary>
@@ -945,11 +1108,13 @@ module Opxel =
                 | true ->
                     let filled = fillEnclosedGaps offsets emptyHost ledger targets 3
                     let compacted = compactifyLedger offsets occSet ledger targets 10
-                    filled || compacted
+                    let swapped = xySwapCompactifyLedger offsets ledger 4
+                    filled || compacted || swapped
                 | false ->
                     runRebalanceCycles offsets emptyHost ledger targets true (max (cxls.Length * 8) (ledgerTotalCount ledger / 16)) 2
                     fillEnclosedGaps offsets emptyHost ledger targets 3 |> ignore
                     compactifyLedger offsets occSet ledger targets 10 |> ignore
+                    xySwapCompactifyLedger offsets ledger 4 |> ignore
                     true
             match changed with
             | false -> cxls
@@ -1263,7 +1428,7 @@ module Opxel =
                     min 1.0 (float c.Hxls.Length / float t))
                 |> Array.average
                 |> fun r -> r * 100.0
-        areaFit * 0.35 + compactness * 0.35 + exposurePct * 0.30
+        areaFit * 0.30 + compactness * 0.25 + exposurePct * 0.45
 
     /// <summary>
     /// Runs simulated annealing over parent-boundary base seeds (from <see cref="Coxel.hostBoundaryCells"/>)
@@ -1556,7 +1721,7 @@ module Opxel =
                             let raw = abs (float slot - center)
                             let d = min raw (float m - raw)
                             // Smooth deterministic bias around equidistant sector + host exposure
-                            0.2 + System.Math.Exp(-0.18 * d * d) + 0.12 * (openCounts.[slot] / maxOpen)))
+                            0.2 + System.Math.Exp(-0.18 * d * d) + 0.20 * (openCounts.[slot] / maxOpen)))
 
                 let normalizeRows () =
                     for i = 0 to childCount - 1 do
@@ -1573,7 +1738,7 @@ module Opxel =
                     for i = 0 to childCount - 1 do
                         let nbrs = adjLists.[i]
                         for slot = 0 to m - 1 do
-                            let mutable field = 0.35 * (openCounts.[slot] / maxOpen)
+                            let mutable field = 0.55 * (openCounts.[slot] / maxOpen)
                             for j = 0 to childCount - 1 do
                                 if j <> i then
                                     let isReqAdj = nbrs.Contains(j)

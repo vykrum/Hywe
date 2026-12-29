@@ -377,19 +377,23 @@ module Xyxel =
                     let occSnapshot = System.Collections.Generic.HashSet<int64>(occKeys)
                     let rawHost, rawChildren = Coxel.coxelChildrenWithKeys seq elv host group occKeys
                     let updatedHost, newCxls = Opxel.optimizeBranchWithKeys seq elv rawHost rawChildren group occKeys
-                    let hasShortfall (cxls: Cxl[]) =
-                        cxls.Length < expectedChildren || (cxls |> Array.exists (fun c -> Array.isEmpty c.Hxls))
+                    let hasShortfall (h: Cxl) (cxls: Cxl[]) =
+                        cxls.Length < expectedChildren
+                        || (cxls |> Array.exists (fun c -> Array.isEmpty c.Hxls || not (Opxel.areAdjacent seq h c)))
                     let updatedHost, newCxls =
-                        if hasShortfall newCxls && expectedChildren > 1 then
+                        if hasShortfall updatedHost newCxls && expectedChildren > 1 then
                             let qOcc = System.Collections.Generic.HashSet<int64>(occSnapshot)
                             let qHost, qCxls = Opxel.refineBranchWithKeys seq elv host group qOcc 24
-                            let scoreSet (cxls: Cxl[]) =
+                            let scoreSet (h: Cxl) (cxls: Cxl[]) =
                                 let nonEmpty = cxls |> Array.filter (fun c -> not (Array.isEmpty c.Hxls)) |> Array.length
+                                let parentAdj = cxls |> Array.filter (fun c -> not (Array.isEmpty c.Hxls) && Opxel.areAdjacent seq h c) |> Array.length
                                 let cells = cxls |> Array.sumBy (fun c -> c.Hxls.Length)
-                                nonEmpty, cells
-                            let dNonEmpty, dCells = scoreSet newCxls
-                            let qNonEmpty, qCells = scoreSet qCxls
-                            if qNonEmpty > dNonEmpty || (qNonEmpty = dNonEmpty && qCells > dCells) then
+                                nonEmpty, parentAdj, cells
+                            let dNonEmpty, dAdj, dCells = scoreSet updatedHost newCxls
+                            let qNonEmpty, qAdj, qCells = scoreSet qHost qCxls
+                            if qNonEmpty > dNonEmpty
+                               || (qNonEmpty = dNonEmpty && qAdj > dAdj)
+                               || (qNonEmpty = dNonEmpty && qAdj = dAdj && qCells > dCells) then
                                 occKeys.Clear()
                                 qOcc |> Seq.iter (fun k -> occKeys.Add(k) |> ignore)
                                 qHost, qCxls
