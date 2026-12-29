@@ -4,6 +4,17 @@ All notable changes to the `Hywe.Core` NuGet package and engine are documented i
 
 ---
 
+## [Unreleased]
+
+### Added
+- **`Hywe.Core.Mexel`**: Added deterministic 3D volumetric and environmental massing analysis and optimization:
+  - `MassingMetrics` & `analyzeMassing`: computes total voxels, footprint cells, active levels, structural overhangs, exposed side/roof faces, surface-to-volume ratio, solar self-shading, and dual-aspect exposure (combining `Base` and `Hxls`, ignoring `RV`/`EX` placeholders).
+  - `groupByElevation`: groups flat `Cxl[]` outputs into elevation-ordered level buckets.
+  - `MassingWeights`, `defaultMassingWeights`, `MassingOptimizationResult`, `optimizeMassingStack`, and `optimizeMassingStackWith`: deterministic coordinate-descent upper-floor alignment minimizing overhangs, shading, and S/V ratio with optional per-level blocked-cell masks.
+- **`Hywe.Web`**: Wired `Mexel.groupByElevation` and `Mexel.analyzeMassing` into the **3D** panel (`ViewPanel`) to display building-wide massing KPI cards (Overhangs, S/V Ratio, Self-Shaded, Dual-Aspect) from host-filtered `viewCxls`, keeping the **Analyze** panel strictly per-level.
+
+---
+
 ## [2026.11.24] — 2026-11-24
 
 ### Highlights

@@ -364,3 +364,100 @@ module MexelTests =
         Assert.Equal(res1.AcceptedShifts, res2.AcceptedShifts)
         // Exact voxel count preserved
         Assert.Equal(res1.MetricsBefore.TotalVoxels, res1.MetricsAfter.TotalVoxels)
+
+    [<Fact>]
+    let ``analyzeMassing includes distinct Base cell and ignores RV/EX placeholders`` () =
+        let sqn = Hexel.Sqn.VRCCEE
+        let b = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
+        let h1 = Hexel.Hxl.AV(2, 0, 0) |> Hexel.hxlVld sqn
+        let placeholder = Hexel.Hxl.RV(99, 99, 0)
+        let excluded = Hexel.Hxl.EX(10, 10, 0)
+        let cxl =
+            { Coxel.Seqn = sqn
+              Coxel.Rfid = Coxel.Refid "L0.1"
+              Coxel.Name = Coxel.Label "Room"
+              Coxel.Size = Coxel.Count 2
+              Coxel.Base = b
+              Coxel.Hxls = [| h1; placeholder; excluded |] }
+        let m = Mexel.analyzeMassing sqn (2, 0) [| [| cxl |] |]
+        Assert.Equal(2, m.TotalVoxels)
+        Assert.Equal(2, m.FootprintCells)
+        Assert.Equal(1, m.ActiveLevels)
+        Assert.Equal(0, m.StructuralOverhangs)
+        Assert.Equal(2, m.ExposedRoofFaces)
+
+    [<Fact>]
+    let ``analyzeMassing handles empty inputs and fully enclosed interior voxel`` () =
+        let sqn = Hexel.Sqn.HRCWNN
+        let empty = Mexel.analyzeMassing sqn (0, 2) [||]
+        Assert.Equal(0, empty.TotalVoxels)
+        Assert.Equal(0.0, empty.SurfaceToVolumeRatio)
+
+        let emptyLvl = Mexel.analyzeMassing sqn (0, 2) [| [||] |]
+        Assert.Equal(0, emptyLvl.TotalVoxels)
+
+        // Center (0,0) plus all 6 HR neighbors: in a tight 7-hex flower, NO voxel has an opposite open pair.
+        // Adding one protruding wing cell creates exactly 1 dual-aspect voxel (1 < 8).
+        let offsets = Hexel.neighborOffsets sqn
+        let ring = offsets |> Array.map (fun (dx, dy) -> Hexel.Hxl.AV(dx, dy, 0) |> Hexel.hxlVld sqn)
+        let center = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
+        let wing = Hexel.Hxl.AV(0, 4, 0) |> Hexel.hxlVld sqn
+        let cxl =
+            { Coxel.Seqn = sqn
+              Coxel.Rfid = Coxel.Refid "L0.1"
+              Coxel.Name = Coxel.Label "Court"
+              Coxel.Size = Coxel.Count 7
+              Coxel.Base = center
+              Coxel.Hxls = ring }
+        let mFlower = Mexel.analyzeMassing sqn (0, 2) [| [| cxl |] |]
+        Assert.Equal(7, mFlower.TotalVoxels)
+        Assert.Equal(0, mFlower.DualAspectVoxels)
+
+        let cxlWing = { cxl with Size = Coxel.Count 8; Hxls = Array.append ring [| wing |] }
+        let mWing = Mexel.analyzeMassing sqn (0, 2) [| [| cxlWing |] |]
+        Assert.Equal(8, mWing.TotalVoxels)
+        Assert.Equal(1, mWing.DualAspectVoxels) // only the protruding wing cell has opposite open pairs
+
+    [<Fact>]
+    let ``optimizeMassingStack handles single level and zero maxPasses`` () =
+        let sqn = Hexel.Sqn.VRCCEE
+        let mkCxl rid cells =
+            let hs = cells |> Array.map (fun (x, y) -> Hexel.Hxl.AV(x, y, 0) |> Hexel.hxlVld sqn)
+            { Coxel.Seqn = sqn; Coxel.Rfid = Coxel.Refid rid; Coxel.Name = Coxel.Label rid; Coxel.Size = Coxel.Count cells.Length; Coxel.Base = hs.[0]; Coxel.Hxls = hs.[1..] }
+        let l0 = [| mkCxl "L0.1" [| (0, 0); (2, 0) |] |]
+        let l1 = [| mkCxl "L1.1" [| (2, 0); (4, 0) |] |]
+
+        let single = Mexel.optimizeMassingStack sqn (1, 2) [| l0 |] 4
+        Assert.Equal(0, single.AcceptedShifts)
+        Assert.Equal(single.MetricsBefore, single.MetricsAfter)
+
+        let zeroPass = Mexel.optimizeMassingStack sqn (1, 2) [| l0; l1 |] 0
+        Assert.Equal(0, zeroPass.AcceptedShifts)
+        Assert.Equal(1, zeroPass.MetricsAfter.StructuralOverhangs)
+
+    [<Fact>]
+    let ``optimizeMassingStackWith respects blocked cell masks and handles 3-level stack`` () =
+        let sqn = Hexel.Sqn.VRCCEE
+        let mkCxl rid cells =
+            let hs = cells |> Array.map (fun (x, y) -> Hexel.Hxl.AV(x, y, 0) |> Hexel.hxlVld sqn)
+            { Coxel.Seqn = sqn; Coxel.Rfid = Coxel.Refid rid; Coxel.Name = Coxel.Label rid; Coxel.Size = Coxel.Count cells.Length; Coxel.Base = hs.[0]; Coxel.Hxls = hs.[1..] }
+        let l0 = [| mkCxl "L0.1" [| (0, 0); (2, 0) |] |]
+        let l1 = [| mkCxl "L1.1" [| (2, 0); (4, 0) |] |]
+        let l2 = [| mkCxl "L2.1" [| (2, 0); (4, 0) |] |]
+
+        // Block (0,0) on L1 so L1 cannot shift onto (0,0)+(2,0)
+        let blockedL1 = System.Collections.Generic.HashSet<int64>()
+        blockedL1.Add(Hexel.packXY 0 0) |> ignore
+        let masks : (System.Collections.Generic.HashSet<int64> option)[] = [| None; Some blockedL1; None |]
+
+        let resBlocked = Mexel.optimizeMassingStackWith sqn (1, 2) Mexel.defaultMassingWeights (Some masks) [| l0; l1; l2 |] 8
+        let l1HasBlocked =
+            resBlocked.Levels.[1]
+            |> Array.collect (fun c -> Array.append [| c.Base |] c.Hxls)
+            |> Array.exists (fun h -> blockedL1.Contains(Hexel.packHxl h))
+        Assert.False(l1HasBlocked)
+
+        let resFree = Mexel.optimizeMassingStackWith sqn (1, 2) Mexel.defaultMassingWeights None [| l0; l1; l2 |] 8
+        Assert.Equal(0, resFree.MetricsAfter.StructuralOverhangs)
+        Assert.Equal(3, resFree.MetricsAfter.ActiveLevels)
+        Assert.Equal(6, resFree.MetricsAfter.TotalVoxels)
