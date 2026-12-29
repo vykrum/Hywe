@@ -724,3 +724,78 @@ module Mexel =
                 AllSpacesCreated = allCreated
                 AllRequiredAdjacenciesMet = allReqAdjMet
             }
+
+    /// <summary>Deterministic 3D volumetric &amp; environmental metrics distilled from Hyquan's Massing3D and DaylightAndWind modules.</summary>
+    type MassingMetrics = {
+        /// <summary>Total occupied hex voxels across all levels.</summary>
+        TotalVoxels: int
+        /// <summary>Number of occupied hex cells on the lowest floor level.</summary>
+        FootprintCells: int
+        /// <summary>Count of distinct floor levels containing at least one voxel.</summary>
+        ActiveLevels: int
+        /// <summary>Count of upper-floor voxels lacking a directly supporting voxel below them.</summary>
+        StructuralOverhangs: int
+        /// <summary>Count of exposed vertical side faces across all voxels.</summary>
+        ExposedSideFaces: int
+        /// <summary>Count of exposed horizontal roof/terrace faces with no voxel directly above.</summary>
+        ExposedRoofFaces: int
+        /// <summary>Total exposed surface area divided by total volume (lower = more compact massing).</summary>
+        SurfaceToVolumeRatio: float
+        /// <summary>Count of voxels shaded by a voxel one level higher along the configured sun offset.</summary>
+        ShadedVoxels: int
+        /// <summary>Count of voxels with at least one pair of opposite unoccupied side neighbors (cross-ventilation potential).</summary>
+        DualAspectVoxels: int
+    }
+
+    /// <summary>Analyzes a multi-level array of Coxels for 3D structural overhangs, surface-to-volume compactness, solar self-shading, and dual-aspect exposure.</summary>
+    let analyzeMassing (sqn: Sqn) (sunOffset: int * int) (levels: Cxl[][]) : MassingMetrics =
+        let offsets = neighborOffsets sqn
+        let occ = System.Collections.Generic.HashSet<int * int * int>()
+        let mutable minZ = System.Int32.MaxValue
+        for zIdx = 0 to levels.Length - 1 do
+            for r in levels.[zIdx] do
+                for h in r.Hxls do
+                    let x, y, _ = hxlCrd h
+                    occ.Add((x, y, zIdx)) |> ignore
+                    if zIdx < minZ then minZ <- zIdx
+        if occ.Count = 0 then
+            { TotalVoxels = 0; FootprintCells = 0; ActiveLevels = 0; StructuralOverhangs = 0
+              ExposedSideFaces = 0; ExposedRoofFaces = 0; SurfaceToVolumeRatio = 0.0
+              ShadedVoxels = 0; DualAspectVoxels = 0 }
+        else
+            let activeSet = System.Collections.Generic.HashSet<int>()
+            let mutable footprint = 0
+            let mutable overhangs = 0
+            let mutable sideFaces = 0
+            let mutable roofFaces = 0
+            let mutable shaded = 0
+            let mutable dualAspect = 0
+            let sx, sy = sunOffset
+            for x, y, z in occ do
+                activeSet.Add(z) |> ignore
+                if z = minZ then footprint <- footprint + 1
+                if z > minZ && not (occ.Contains((x, y, z - 1))) then overhangs <- overhangs + 1
+                if not (occ.Contains((x, y, z + 1))) then roofFaces <- roofFaces + 1
+                if occ.Contains((x + sx, y + sy, z + 1)) then shaded <- shaded + 1
+                let mutable openSides = 0
+                for dx, dy in offsets do
+                    if not (occ.Contains((x + dx, y + dy, z))) then
+                        openSides <- openSides + 1
+                sideFaces <- sideFaces + openSides
+                let mutable hasDual = false
+                for d = 0 to 2 do
+                    let dx1, dy1 = offsets.[d]
+                    let dx2, dy2 = offsets.[d + 3]
+                    if not (occ.Contains((x + dx1, y + dy1, z))) && not (occ.Contains((x + dx2, y + dy2, z))) then
+                        hasDual <- true
+                if hasDual then dualAspect <- dualAspect + 1
+            let sv = float (sideFaces + roofFaces) / float occ.Count
+            { TotalVoxels = occ.Count
+              FootprintCells = footprint
+              ActiveLevels = activeSet.Count
+              StructuralOverhangs = overhangs
+              ExposedSideFaces = sideFaces
+              ExposedRoofFaces = roofFaces
+              SurfaceToVolumeRatio = sv
+              ShadedVoxels = shaded
+              DualAspectVoxels = dualAspect }

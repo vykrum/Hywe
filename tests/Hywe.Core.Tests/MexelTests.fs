@@ -326,3 +326,22 @@ module MexelTests =
                 $"{Coxel.prpVlu r.Rfid}|{cells}")
             |> String.concat "\n"
         Assert.Equal(canon rooms1, canon rooms2)
+
+    [<Fact>]
+    let ``analyzeMassing computes overhangs, S/V ratio, shading, and dual-aspect exposure`` () =
+        let sqn = Hexel.Sqn.VRCCEE
+        let mkCxl rid cells =
+            let hs = cells |> Array.map (fun (x, y) -> Hexel.Hxl.AV(x, y, 0) |> Hexel.hxlVld sqn)
+            { Coxel.Seqn = sqn; Coxel.Rfid = Coxel.Refid rid; Coxel.Name = Coxel.Label rid; Coxel.Size = Coxel.Count cells.Length; Coxel.Base = hs.[0]; Coxel.Hxls = hs }
+        // Level 0: (0,0) + (2,0); Level 1: (0,0) supported + (1,2) unsupported overhang (which also shades L0 (0,0) from sun offset (1,2))
+        let l0 = [| mkCxl "L0.1" [| (0, 0); (2, 0) |] |]
+        let l1 = [| mkCxl "L1.1" [| (0, 0); (1, 2) |] |]
+        let m = Mexel.analyzeMassing sqn (1, 2) [| l0; l1 |]
+        Assert.Equal(4, m.TotalVoxels)
+        Assert.Equal(2, m.FootprintCells)
+        Assert.Equal(2, m.ActiveLevels)
+        Assert.Equal(1, m.StructuralOverhangs) // (1,2) on L1 has no support below
+        Assert.Equal(3, m.ExposedRoofFaces)    // L0 (2,0) + both L1 voxels
+        Assert.Equal(1, m.ShadedVoxels)        // L0 (0,0) shaded by L1 (1,2)
+        Assert.Equal(4, m.DualAspectVoxels)    // all 4 cells have at least one opposite open pair
+        Assert.True(m.SurfaceToVolumeRatio > 0.0)
