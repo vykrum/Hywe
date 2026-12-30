@@ -89,6 +89,7 @@ let svgCoxels
     (elv : int)
     (clr : string[])
     (scl : int)
+    (strategy : Asxel.Strategy)
     (svgId : string option)
     (js : IJSRuntime option) = 
     
@@ -99,20 +100,36 @@ let svgCoxels
             rawHtml """<svg width="160" height="160" viewBox="0 0 1200 1200" xmlns="http://www.w3.org/2000/svg"><path fill="#64748b" opacity="0.12" d="M 167 836 Q 167 850 179 857 L 279 915 Q 317 937 317 893 L 317 600 Q 317 575 342 575 L 500 575 Q 525 575 525 600 L 525 738 Q 525 788 575 788 L 748 788 Q 841 788 760 834 L 488 992 Q 450 1013 488 1035 L 588 1093 Q 600 1100 613 1093 L 1021 857 Q 1033 850 1033 364 Q 1033 350 1021 343 L 921 285 Q 883 263 883 307 L 883 613 Q 883 638 858 638 L 700 638 Q 675 638 675 613 L 675 450 Q 675 425 650 425 L 430 425 Q 337 425 418 378 L 713 208 Q 750 187 713 165 L 613 104 Q 600 100 588 104 L 179 343 Q 167 350 167 364 L 167 836 Z"/></svg>"""
         }
     | _ ->
-        // Vertices (outer perimeter + any interior island holes)
-        let sqn = cxl |> Array.map (fun x ->x.Seqn)
-        let cr1 = cxl |> Array.map (fun x -> Coxel.cxlPrmLoops2x x elv) 
-        let crd = Array.map2 (fun a loops -> loops |> Array.map (Goxel.cleanPolygon2x a) |> Array.filter (fun p -> p.Length >= 3)) sqn cr1
-
-        // Shift and Scale Vertices
         let padd = float (5*scl)
-        let crd1 = 
-            Array.map2 (fun s loops -> 
-                loops |> Array.map (fun pts ->
-                    pts |> Array.map (fun (x, y) -> 
-                        let (cx, cy) = svgToCartesian s (float x * 0.5, float y * 0.5)
-                        cx * float scl, cy * float scl))
-            ) sqn crd
+        let projectLoop (s: Sqn) (pts: (int * int)[]) =
+            pts |> Array.map (fun (x, y) ->
+                let (cx, cy) = svgToCartesian s (float x * 0.5, float y * 0.5)
+                cx * float scl, cy * float scl)
+
+        // Direct 2x lattice -> Cartesian mapping (no modulo shear) for discrete Asxel cells/dissolved loops
+        let projectLattice2x (pts: (int * int)[]) =
+            pts |> Array.map (fun (x, y) ->
+                float x * 0.5 * float scl, float y * 0.5 * float scl)
+
+        let projectStrategyLoop (s: Sqn) (pts: (int * int)[]) =
+            if strategy.Id = Asxel.perimeterLoops.Id then
+                projectLoop s pts
+            else
+                projectLattice2x pts
+
+        // Assemble coxels via the active Asxel decomposition strategy
+        let assemblies = Asxel.assembleAll strategy elv cxl
+        let crd1 =
+            assemblies
+            |> Array.map (fun asm ->
+                asm.Elements
+                |> Array.choose (function
+                    | Asxel.LoopSet loops ->
+                        let proj = loops |> Array.map (projectStrategyLoop asm.Coxel.Seqn) |> Array.filter (fun p -> p.Length >= 3)
+                        if proj.Length = 0 then None else Some (false, proj)
+                    | Asxel.Cell(_, _, verts) ->
+                        let proj = projectLattice2x verts
+                        if proj.Length < 3 then None else Some (true, [| proj |])))
 
         // --- Coordinate Transformation & Offsetting ---
         let fallbackSqn = Hexel.VRCCNE 
@@ -132,20 +149,19 @@ let svgCoxels
                     cx * float scl, cy * float scl)
             )
 
-        // Watermark Vertices
-        let wtmkSqn = wtmkCxls |> Array.map (fun x ->x.Seqn)
-        let wtmkCr1 = wtmkCxls |> Array.map (fun x -> Coxel.cxlPrmLoops2x x elv)
-        let wtmkCrd = Array.map2 (fun a loops -> loops |> Array.map (Goxel.cleanPolygon2x a) |> Array.filter (fun p -> p.Length >= 3)) wtmkSqn wtmkCr1
-        let wtmkCrd1 = 
-            Array.map2 (fun s loops -> 
-                loops |> Array.map (fun pts ->
-                    pts |> Array.map (fun (x, y) -> 
-                        let (cx, cy) = svgToCartesian s (float x * 0.5, float y * 0.5)
-                        cx * float scl, cy * float scl))
-            ) wtmkSqn wtmkCrd
+        // Watermark silhouettes (always perimeter loops)
+        let wtmkCrd1 =
+            Asxel.assembleAll Asxel.perimeterLoops elv wtmkCxls
+            |> Array.map (fun asm ->
+                asm.Elements
+                |> Array.collect (function
+                    | Asxel.LoopSet loops -> loops |> Array.map (projectLoop asm.Coxel.Seqn)
+                    | Asxel.Cell(_, _, verts) -> [| projectLoop asm.Coxel.Seqn verts |])
+                |> Array.filter (fun p -> p.Length >= 3))
 
         // Calculate global shifts to normalize the layout within the SVG viewport
-        let allPoints = Array.concat [| crd1 |> Array.collect Array.concat; wtmkCrd1 |> Array.collect Array.concat; bdrPoints |]
+        let coxelAllPts = crd1 |> Array.collect (Array.collect (snd >> Array.concat))
+        let allPoints = Array.concat [| coxelAllPts; wtmkCrd1 |> Array.collect Array.concat; bdrPoints |]
         match allPoints with
         | [||] -> div { attr.style "padding: 20px; color: #888;"; text (I18n.t I18n.K.Common.BaseUnavailable) }
         | _ ->
@@ -158,8 +174,11 @@ let svgCoxels
             let shfX = (-1.0 * minX1) + padd
             let shfY = (-1.0 * minY1) + padd
         
-            // Transform all vertices (already calculated as midpoints in cxlPrm)
-            let crd2 = crd1 |> Array.map (Array.map (Array.map (fun (a,b) -> float a+shfX, float b+shfY)))
+            // Transform all vertices into positive viewport space
+            let crd2 =
+                crd1
+                |> Array.map (Array.map (fun (isCell, loops) ->
+                    isCell, loops |> Array.map (Array.map (fun (a, b) -> float a + shfX, float b + shfY))))
             let wtmkCrd2 = wtmkCrd1 |> Array.map (Array.map (Array.map (fun (a,b) -> float a+shfX, float b+shfY)))
             
             let wdt = int ((maxX1 - minX1)+(padd*2.0)+15.0)
@@ -220,23 +239,28 @@ let svgCoxels
                             .Elt()
 
                 let prp = Array.zip crd2 clr
-                for (loops, color) in prp do
-                    match loops with
-                    | [||] -> ()
-                    | [| outer |] ->
-                        plgn()
-                            .pt(pointsToSvg outer)
-                            .cl(color)
-                            .op("0.75")
-                            .Elt()
-                    | _ ->
-                        plgnPath()
-                            .d(loopsToSvgPath loops)
-                            .cl(color)
-                            .st("none")
-                            .sw("0")
-                            .op("0.75")
-                            .Elt()
+                for (elements, color) in prp do
+                    for (isCell, loops) in elements do
+                        match loops with
+                        | [||] -> ()
+                        | [| outer |] ->
+                            let strokeColor = if isCell then "rgba(255,255,255,0.75)" else "none"
+                            let strokeWidth = if isCell then "0.8" else "0"
+                            plgn()
+                                .pt(pointsToSvg outer)
+                                .cl(color)
+                                .st(strokeColor)
+                                .sw(strokeWidth)
+                                .op("0.75")
+                                .Elt()
+                        | _ ->
+                            plgnPath()
+                                .d(loopsToSvgPath loops)
+                                .cl(color)
+                                .st("none")
+                                .sw("0")
+                                .op("0.75")
+                                .Elt()
 
                 // Boundary Outlines
                 for boundary in bdr do
@@ -267,10 +291,9 @@ let svgCoxels
                 let prp = Array.map2 (fun (crd, col) lblItem -> crd, col, lblItem) (Array.zip crd2 clr) lbl
                 let centers = lbl |> Array.map snd
 
-                for i, (loops, color, (fullName, (lx, ly))) in prp |> Array.indexed do
-                    let xxyy = loops |> Array.tryHead |> Option.defaultValue [||]
+                for i, (elements, color, (fullName, (lx, ly))) in prp |> Array.indexed do
                     let x, y =
-                        match xxyy with
+                        match elements with
                         | [||] -> -10.0, -10.0
                         | _ -> (lx, ly)
 
@@ -396,16 +419,18 @@ let generateSvgFromBatchConfig (cfg: BatchConfgrtns) (scl: float) =
 
 /// Extracts high-fidelity coordinates for Geometry generation
 let getStaticGeometry (cxl: Cxl[]) (colors: string[]) (elv: int) (scl: int) =
-    let sqn = cxl |> Array.map (fun x -> x.Seqn)
-    let cr1 = cxl |> Array.map (fun x -> Coxel.cxlPrm2x x elv) 
-    let coords = 
-        Array.map2 (fun s pts -> 
-            pts 
-            |> Goxel.cleanPolygon2x s
-            |> Array.map (fun (x, y) -> 
-                let (cx, cy) = svgToCartesian s (float x * 0.5, float y * 0.5)
-                cx * float scl, cy * float scl)
-        ) sqn cr1
+    let coords =
+        Asxel.assembleAll Asxel.perimeterLoops elv cxl
+        |> Array.map (fun asm ->
+            asm.Elements
+            |> Array.collect (function
+                | Asxel.LoopSet loops -> loops |> Array.tryHead |> Option.toArray
+                | Asxel.Cell(_, _, verts) -> [| verts |])
+            |> Array.tryHead
+            |> Option.defaultValue [||]
+            |> Array.map (fun (x, y) ->
+                let (cx, cy) = svgToCartesian asm.Coxel.Seqn (float x * 0.5, float y * 0.5)
+                cx * float scl, cy * float scl))
     
     // Safety check for empty geometry to prevent crash in Array.minBy
     let flattened = Array.concat coords

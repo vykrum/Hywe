@@ -679,5 +679,13 @@ let update (js: IJSRuntime) (msg: Message) (model: Model) : (Model * Cmd<Message
               Cmd.OfAsync.perform (fun () -> js.InvokeVoidAsync("openReport", html).AsTask() |> Async.AwaitTask) () (fun _ -> NoOp))
     
     | ToggleCoords -> Some ({ model with IsCoordsVisible = not model.IsCoordsVisible }, Cmd.none)
+    | SetAsxelStrategy id ->
+        let resolvedId =
+            Hywe.Core.Asxel.tryFindStrategy id
+            |> Option.map (fun s -> s.Id)
+            |> Option.defaultValue Hywe.Core.Asxel.perimeterLoops.Id
+        Some ({ model with AsxelStrategyId = resolvedId; ShowAsxelDropdown = false }, Cmd.none)
+    | ToggleAsxelDropdown ->
+        Some ({ model with ShowAsxelDropdown = not model.ShowAsxelDropdown }, Cmd.none)
     
     | _ -> None

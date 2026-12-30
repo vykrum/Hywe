@@ -37,6 +37,7 @@ text <-
         + "  -> Coxel (Clustering) <-> Opxel (Branch Resilience & Optimization)\n"
         + "  -> Xyxel (Planar Level Orchestration)\n"
         + "  -> Nexel (Nesting) + Zaxel (3D Volumetric Stacking)\n"
+        + "  -> Asxel (Modular Decomposition & Assembly)\n"
         + "  -> Mexel (Compactness & Space Syntax Metrics)\n"
         + "```",
         RegexOptions.Singleline

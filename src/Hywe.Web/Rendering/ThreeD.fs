@@ -243,10 +243,13 @@ let buildExtrudedGeometry
     : ExtrudedGeometryData =
     let toLoops (x: Cxl) =
         let (_, _, z) = Hexel.hxlCrd x.Base
-        Coxel.cxlPrmLoops2x x z
+        let assembly = Asxel.assemble Asxel.perimeterLoops z x
+        assembly.Elements
+        |> Array.collect (function
+            | Asxel.LoopSet loops -> loops
+            | Asxel.Cell(_, _, verts) -> [| verts |])
         |> Array.map (fun loop ->
             loop
-            |> Goxel.cleanPolygon2x x.Seqn
             |> Array.map (fun (px, py) -> svgToCartesian x.Seqn (float px * 0.5, float py * 0.5))
             |> fun pts ->
                 match pts with

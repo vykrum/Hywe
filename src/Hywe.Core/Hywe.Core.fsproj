@@ -35,6 +35,7 @@
     <Compile Include="Coxel.fs" />
     <Compile Include="Opxel.fs" />
     <Compile Include="Goxel.fs" />
+    <Compile Include="Asxel.fs" />
     <Compile Include="Lexel.fs" />
     <Compile Include="Xyxel.fs" />
     <Compile Include="Nexel.fs" />
