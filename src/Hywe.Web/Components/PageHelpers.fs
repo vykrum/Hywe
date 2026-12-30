@@ -519,11 +519,14 @@ let update (js: IJSRuntime) (msg: Message) (model: Model) : (Model * Cmd<Message
         let marker = toMarker elv
         let meta = ExportHelpers.createExportMetadata model marker
         let metaJson = ExportHelpers.toJson meta
+        let activeAsxel =
+            Hywe.Core.Asxel.tryFindStrategy model.AsxelStrategyId
+            |> Option.defaultValue Hywe.Core.Asxel.perimeterLoops
         let cmd = 
             Cmd.OfAsync.perform (fun () -> async {
                 match Cache.get marker currentSqnIdx model.LayoutCache with
                 | Some cfg ->
-                    let rawSvg = Layout.generateSvgFromBatchConfig cfg 20.0
+                    let rawSvg = Layout.generateSvgFromBatchConfig activeAsxel elv cfg 20.0
                     let finalSvg = Titleblock.apply rawSvg meta
                     let xmlHeader = "<?xml version=\"1.0\" standalone=\"no\"?>\r\n"
                     do! js.InvokeVoidAsync("downloadFile", fileName, xmlHeader + finalSvg, "image/svg+xml;charset=utf-8").AsTask() |> Async.AwaitTask
@@ -542,11 +545,14 @@ let update (js: IJSRuntime) (msg: Message) (model: Model) : (Model * Cmd<Message
         let marker = toMarker elv
         let meta = ExportHelpers.createExportMetadata model marker
         let metaJson = ExportHelpers.toJson meta
+        let activeAsxel =
+            Hywe.Core.Asxel.tryFindStrategy model.AsxelStrategyId
+            |> Option.defaultValue Hywe.Core.Asxel.perimeterLoops
         let cmd =
             Cmd.OfAsync.perform (fun () -> async {
                 match Cache.get marker currentSqnIdx model.LayoutCache with
                 | Some cfg ->
-                    let rawSvg = Layout.generateSvgFromBatchConfig cfg 20.0
+                    let rawSvg = Layout.generateSvgFromBatchConfig activeAsxel elv cfg 20.0
                     let finalSvg = Titleblock.apply rawSvg meta
                     do! js.InvokeVoidAsync("downloadSvgAsPng", fileName, finalSvg, metaJson).AsTask() |> Async.AwaitTask
                 | None ->

@@ -367,15 +367,19 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                 else
                     viewCxls, (viewClrs |> Array.map (withAlpha "1.0"))
 
+            let activeAsxel3D =
+                Hywe.Core.Asxel.tryFindStrategy model.AsxelStrategyId
+                |> Option.defaultValue Hywe.Core.Asxel.perimeterLoops
+
             let renderKey =
                 let cxlSig =
                     displayCxls
                     |> Array.map (fun c -> $"{Coxel.prpVlu c.Rfid}:{Hexel.sqnToString c.Seqn}:{c.CellCount}:{c.Base}")
                     |> String.concat ";"
                 let elvSig = elevations3D |> Array.map string |> String.concat ","
-                $"{cxlSig}|{elvSig}|{model.ViewLocked}|{model.IsolateActiveLevel3D}|{model.Tree.ActiveLevel}"
+                $"{activeAsxel3D.Id}|{cxlSig}|{elvSig}|{model.ViewLocked}|{model.IsolateActiveLevel3D}|{model.Tree.ActiveLevel}"
 
-            let sideEffect = async { do! ThreeD.extrudePolygons js "hywe-extruded-polygon" displayCxls displayClrs elevations3D model.ViewLocked renderKey } |> Async.StartImmediate
+            let sideEffect = async { do! ThreeD.extrudePolygons js "hywe-extruded-polygon" activeAsxel3D displayCxls displayClrs elevations3D model.ViewLocked renderKey } |> Async.StartImmediate
             div {
                 attr.style "display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; overflow-x: hidden;"
 
@@ -520,8 +524,13 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                             text (I18n.t I18n.K.Batch.SortBestScore)
                         }
                     }
+                    let activeAsxelBatch =
+                        Hywe.Core.Asxel.tryFindStrategy model.AsxelStrategyId
+                        |> Option.defaultValue Hywe.Core.Asxel.perimeterLoops
+
                     alternateConfigurations
                         model.TutorialStep.IsSome
+                        activeAsxelBatch
                         results
                         model.SelectedPreviewIndex
                         model.Tree.ActiveLevel
