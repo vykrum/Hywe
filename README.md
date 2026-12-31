@@ -38,10 +38,11 @@ $$\text{Programmatic Intent} \longrightarrow \text{Relational Topology} \longrig
 
 ## The 30-Second Workflow
 
-1. **Declare Intent**: Construct an architectural hierarchy in the Interactive Node Tree (via direct manipulation or **Voice Commands**), describe it in natural language (**AI Describe**, text or voice), or author compact syntax `(1/15/Lobby)` — with multilingual UI, RTL, and voice support layered over canonical English syntax.
-2. **Define Constraints**: Sketch site boundaries or internal courtyard/void islands in the Polygon Boundary Editor.
-3. **Generate Configurations**: The engine sweeps through 24 canonical sequence operators, computing bit-exact planar packings and 3D massings.
-4. **Evaluate & Export**: Inspect quantitative compactness, verified adjacency matrices, and export vector SVGs, multi-page PDF dossiers, or dataset records.
+1. **Declare Intent**: Describe spatial flow and/or architectural intent in natural language.
+2. **Refine Graph**: Refine the architectural hierarchy in the generated Interactive Node Tree.
+3. **Optionally Constrain**: Define site boundaries or internal courtyard/void islands in the Polygon Boundary Editor.
+4. **Generate Configurations**: The engine sweeps through 24 canonical sequence operators, computing planar packings and 3D massing.
+5. **Evaluate & Export**: Inspect quantitative compactness, adjacency matrices and export vector SVGs, multi-page PDF dossiers, or dataset records.
 
 ---
 
@@ -50,10 +51,11 @@ $$\text{Programmatic Intent} \longrightarrow \text{Relational Topology} \longrig
 
 ### Interface & Functional Modules
 *Click any interface preview to view in full resolution.*
+<img width="722" height="1514" alt="01" src="https://github.com/user-attachments/assets/06f60b70-f4af-4159-8e14-900648951d60" />
 
 | **Home & Landing** | **Intro & Hierarchy** | **Boundary Condition** |
 | :---: | :---: | :---: |
-| <a href="https://github.com/user-attachments/assets/6957427e-82cf-4115-9c15-fa7292978725"><img src="https://github.com/user-attachments/assets/6957427e-82cf-4115-9c15-fa7292978725" alt="HYWE Home" width="100%"/></a><br/><sub>Shopfront landing page, unified bot bar & prompt flow</sub> | <a href="https://github.com/user-attachments/assets/abf9867a-5346-4338-a67c-68f7f825d0ec"><img src="https://github.com/user-attachments/assets/abf9867a-5346-4338-a67c-68f7f825d0ec" alt="HYWE Hierarchy" width="100%"/></a><br/><sub>Interactive node-tree, AI Describe & voice editing</sub> | <a href="https://github.com/user-attachments/assets/cb6231b8-0bc8-4e59-8da4-dac179cb161f"><img src="https://github.com/user-attachments/assets/cb6231b8-0bc8-4e59-8da4-dac179cb161f" alt="HYWE Boundary" width="100%"/></a><br/><sub>Polygon boundary capture & site confinement</sub> |
+| <a href="https://github.com/user-attachments/assets/06f60b70-f4af-4159-8e14-900648951d60"><img src="https://github.com/user-attachments/assets/6957427e-82cf-4115-9c15-fa7292978725" alt="HYWE Home" width="100%"/></a><br/><sub>Shopfront landing page, unified bot bar & prompt flow</sub> | <a href="https://github.com/user-attachments/assets/abf9867a-5346-4338-a67c-68f7f825d0ec"><img src="https://github.com/user-attachments/assets/abf9867a-5346-4338-a67c-68f7f825d0ec" alt="HYWE Hierarchy" width="100%"/></a><br/><sub>Interactive node-tree, AI Describe & voice editing</sub> | <a href="https://github.com/user-attachments/assets/cb6231b8-0bc8-4e59-8da4-dac179cb161f"><img src="https://github.com/user-attachments/assets/cb6231b8-0bc8-4e59-8da4-dac179cb161f" alt="HYWE Boundary" width="100%"/></a><br/><sub>Polygon boundary capture & site confinement</sub> |
 | **Layout Generation** | **Volumetric Massing** | **Spatial Analysis** |
 | <a href="https://github.com/user-attachments/assets/de52c713-61a8-4892-9153-9278a4faaa1b"><img src="https://github.com/user-attachments/assets/de52c713-61a8-4892-9153-9278a4faaa1b" alt="HYWE Layout" width="100%"/></a><br/><sub>Deterministic packing, Asxel patterns & SVG export</sub> | <a href="https://github.com/user-attachments/assets/0babd86b-5fc1-466c-b248-680a84c03c83"><img src="https://github.com/user-attachments/assets/0b0feedc-9acb-4719-8766-0cd8d846104a" alt="HYWE 3D" width="100%"/></a><br/><sub>WebGPU 3D massing & Mexel KPI range gauges</sub> | <a href="https://github.com/user-attachments/assets/0babd86b-5fc1-466c-b248-680a84c03c83"><img src="https://github.com/user-attachments/assets/0b0feedc-9acb-4719-8766-0cd8d846104a" alt="HYWE Analyze" width="100%"/></a><br/><sub>Compactness, solar exposure & adjacency verification</sub> |
 | **Procedural Generation** | **Dataset Preparation** | **Report Compilation** |
