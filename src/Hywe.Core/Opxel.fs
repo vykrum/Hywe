@@ -1334,30 +1334,6 @@ module Opxel =
                 ledger.Buckets.[owner].Remove(k) |> ignore
                 carvedSet.Add(k) |> ignore
 
-            let tryBridgeToExistingCourt (idx: int) =
-                if carvedSet.Count = 0 then
-                    false
-                else
-                    let mutable bridged = false
-                    for k in ledger.Buckets.[idx] do
-                        if not bridged then
-                            let x = unpackX k
-                            let y = unpackY k
-                            for dx, dy in offsets do
-                                if not bridged then
-                                    let nk = packXY (x + dx) (y + dy)
-                                    let mutable donIdx = -1
-                                    if ledger.Owners.TryGetValue(nk, &donIdx) && donIdx <> idx then
-                                        if not (isProtected (prpVlu cxls.[donIdx].Rfid)) && nk <> ledger.Bases.[donIdx] && ledger.Buckets.[donIdx].Count > 2 then
-                                            let nx = unpackX nk
-                                            let ny = unpackY nk
-                                            let touchesCarved =
-                                                offsets |> Array.exists (fun (dx2, dy2) -> carvedSet.Contains(packXY (nx + dx2) (ny + dy2)))
-                                            if touchesCarved && isConnectedWithout offsets ledger.Bases.[donIdx] ledger.Buckets.[donIdx] nk then
-                                                carveCell nk donIdx
-                                                bridged <- true
-                    bridged
-
             let canCarveSafely (owner: int) (k: int64) =
                 let bucket = ledger.Buckets.[owner]
                 if k = ledger.Bases.[owner] || bucket.Count <= 2 || not (isConnectedWithout offsets ledger.Bases.[owner] bucket k) then
@@ -1406,6 +1382,30 @@ module Opxel =
                                     ok <- false
                                 wi <- wi + 1
                             ok
+
+            let tryBridgeToExistingCourt (idx: int) =
+                if carvedSet.Count = 0 then
+                    false
+                else
+                    let mutable bridged = false
+                    for k in ledger.Buckets.[idx] do
+                        if not bridged then
+                            let x = unpackX k
+                            let y = unpackY k
+                            for dx, dy in offsets do
+                                if not bridged then
+                                    let nk = packXY (x + dx) (y + dy)
+                                    let mutable donIdx = -1
+                                    if ledger.Owners.TryGetValue(nk, &donIdx) && donIdx <> idx then
+                                        if not (isProtected (prpVlu cxls.[donIdx].Rfid)) && canCarveSafely donIdx nk then
+                                            let nx = unpackX nk
+                                            let ny = unpackY nk
+                                            let touchesCarved =
+                                                offsets |> Array.exists (fun (dx2, dy2) -> carvedSet.Contains(packXY (nx + dx2) (ny + dy2)))
+                                            if touchesCarved then
+                                                carveCell nk donIdx
+                                                bridged <- true
+                    bridged
 
             for idx = 0 to cxls.Length - 1 do
                 if isLandlocked idx && not (tryBridgeToExistingCourt idx) then
