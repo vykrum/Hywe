@@ -584,10 +584,10 @@ module Mexel =
     /// (<c>Compactness = 0.25</c>, <c>Proportion = 0.20</c>, <c>AreaFit = 0.15</c>, <c>Syntax = 0.10</c>).
     /// </summary>
     let defaultScoringWeights : ScoringWeights = {
-        AreaFit = 0.15
-        Compactness = 0.25
-        Exposure = 0.30
-        Proportion = 0.20
+        AreaFit = 0.30
+        Compactness = 0.20
+        Exposure = 0.25
+        Proportion = 0.15
         Syntax = 0.10
     }
 
@@ -706,13 +706,20 @@ module Mexel =
                      max 0.0 weights.Syntax * synScore) / wSum
 
             let allCreated = metrics.ConfigScore.AllSpacesCreated
+            // Soft-to-hard count fidelity multiplier: layouts meeting >= 85% AreaScore receive zero penalty;
+            // lopsided configurations with badly missed room counts are proportionally scaled down so they
+            // cannot outrank well-balanced layouts.
+            let countFactor =
+                match areaScore >= 85.0 with
+                | true -> 1.0
+                | false -> max 0.50 (areaScore / 85.0)
             let finalTotal =
                 match allCreated, allReqAdjMet with
-                | true, true -> clamp0100 rawTotal
+                | true, true -> clamp0100 (rawTotal * countFactor)
                 | _, adjMet ->
                     let completeness = float metrics.ConfigScore.CreatedCount / float (max 1 metrics.ConfigScore.TotalRooms)
                     let adjFactor = match adjMet with true -> 1.0 | false -> 0.85
-                    min 59.0 (rawTotal * completeness * adjFactor)
+                    min 59.0 (rawTotal * countFactor * completeness * adjFactor)
 
             {
                 Total = finalTotal
