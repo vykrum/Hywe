@@ -112,14 +112,36 @@ let deriveDataFromLayout (cxCxl1: Cxl[]) (cxOuIl: (int*int)[][]) (cxElv1: float[
         | [||] -> [||]
         | _ -> Hywe.Core.Coxel.cxlExp cxCxl1 activeSqn elv
     
-    // Deterministic coloring based on architectural ID (Rfid) to ensure consistency across levels
-    let uniqueRfids = cxCxl1 |> Array.map (fun c -> Hywe.Core.Coxel.prpVlu c.Rfid) |> Array.distinct
-    let colorMap = 
-        generatePastels "#888888" (max 1 (Array.length uniqueRfids)) 0.85
-        |> Array.zip uniqueRfids
+    // Deterministic coloring grouped by normalized base label name so label1, label 2, label-10, etc.
+    // share the exact same color across layouts, reports, 3D views, and SVG/PNG exports.
+    let normalizeLabelGroup (label: string) (fallbackRfid: string) : string =
+        let trimmed = if System.String.IsNullOrWhiteSpace label then fallbackRfid else label.Trim()
+        let stripped = System.Text.RegularExpressions.Regex.Replace(trimmed, @"[\s\-_]*\d+$", "").Trim()
+        let key = if stripped = "" then trimmed else stripped
+        key.ToLowerInvariant()
+
+    let labelKeys =
+        cxCxl1
+        |> Array.map (fun c -> normalizeLabelGroup (Hywe.Core.Coxel.prpVlu c.Name) (Hywe.Core.Coxel.prpVlu c.Rfid))
+    let uniqueLabelKeys =
+        match labelKeys with
+        | [||] -> [||]
+        | arr ->
+            // Keep the root room's label group at index 0 so it retains the reserved dark root color,
+            // while sorting all remaining label groups deterministically.
+            let rootKey = arr.[0]
+            let rest =
+                arr
+                |> Array.distinct
+                |> Array.filter (fun k -> k <> rootKey)
+                |> Array.sort
+            Array.append [| rootKey |] rest
+    let colorMap =
+        generatePastels "#888888" (max 1 (Array.length uniqueLabelKeys)) 0.85
+        |> Array.zip uniqueLabelKeys
         |> Map.ofArray
 
-    let cxClr1 = cxCxl1 |> Array.map (fun c -> colorMap.[Hywe.Core.Coxel.prpVlu c.Rfid])
+    let cxClr1 = labelKeys |> Array.map (fun k -> colorMap.[k])
     let cxAdj1 = Hywe.Core.Coxel.cxlAdj cxCxl1
     let cxB36 = cxCxl1 |> Array.map Hywe.Core.Coxel.getCxlCoordsString
 

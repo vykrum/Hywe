@@ -244,8 +244,8 @@ let svgCoxels
                         match loops with
                         | [||] -> ()
                         | [| outer |] ->
-                            let strokeColor = if isCell then "rgba(255,255,255,0.75)" else "none"
-                            let strokeWidth = if isCell then "0.8" else "0"
+                            let strokeColor = if isCell then "rgba(255,255,255,0.75)" else "rgba(255,255,255,0.85)"
+                            let strokeWidth = if isCell then "0.8" else "0.6"
                             plgn()
                                 .pt(pointsToSvg outer)
                                 .cl(color)
@@ -257,8 +257,8 @@ let svgCoxels
                             plgnPath()
                                 .d(loopsToSvgPath loops)
                                 .cl(color)
-                                .st("none")
-                                .sw("0")
+                                .st("rgba(255,255,255,0.85)")
+                                .sw("0.6")
                                 .op("0.75")
                                 .Elt()
 
@@ -440,11 +440,11 @@ let generateSvgFromBatchConfig (strategy: Asxel.Strategy) (activeLevel: int) (cf
             match scaledLoops with
             | [| outer |] ->
                 let xy = outer |> Array.map (fun (px, py) -> $"{px},{py}") |> String.concat " "
-                append $"""    <polygon points="{xy}" fill="{s.color}" opacity="0.75" />
+                append $"""    <polygon points="{xy}" fill="{s.color}" stroke="rgba(255,255,255,0.85)" stroke-width="0.6" stroke-linejoin="round" opacity="0.75" />
 """
             | ls ->
                 let d = loopsToSvgPath ls
-                append $"""    <path d="{d}" fill="{s.color}" fill-rule="evenodd" opacity="0.75" />
+                append $"""    <path d="{d}" fill="{s.color}" fill-rule="evenodd" stroke="rgba(255,255,255,0.85)" stroke-width="0.6" stroke-linejoin="round" opacity="0.75" />
 """
             // Labels
             let tx = s.lx * scl + padd
@@ -730,9 +730,9 @@ let alternateConfigurations
                                 attr.style "cursor: pointer;"
                                 match scaledLoops with
                                 | [| outer |] ->
-                                    plgn().pt(pointsToSvg outer).cl(s.color).op("0.8").Elt()
+                                    plgn().pt(pointsToSvg outer).cl(s.color).st("rgba(255,255,255,0.85)").sw("0.5").op("0.8").Elt()
                                 | ls ->
-                                    plgnPath().d(loopsToSvgPath ls).cl(s.color).st("none").sw("0").op("0.8").Elt()
+                                    plgnPath().d(loopsToSvgPath ls).cl(s.color).st("rgba(255,255,255,0.85)").sw("0.5").op("0.8").Elt()
 
                                 // Temporary Labels
                                 if isSelected then
