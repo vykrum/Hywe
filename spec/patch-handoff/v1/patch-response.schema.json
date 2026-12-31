@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/vykrum/Hywe/spec/patch-handoff/v1/patch-response.schema.json",
+  "title": "PatchResponse v1.0",
+  "description": "Optimized (or rejected) patch proposal returned by an external solver for Hywe.Core gatekeeper validation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "patchId",
+    "engine",
+    "orientation",
+    "accepted",
+    "reason",
+    "metricsBefore",
+    "metricsAfter",
+    "cells"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "patchId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "engine": {
+      "type": "string",
+      "minLength": 1
+    },
+    "orientation": {
+      "type": "string",
+      "enum": ["VR", "HR"]
+    },
+    "accepted": {
+      "type": "boolean"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "metricsBefore": {
+      "$ref": "#/$defs/patchMetrics"
+    },
+    "metricsAfter": {
+      "$ref": "#/$defs/patchMetrics"
+    },
+    "cells": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/patchCell"
+      }
+    }
+  },
+  "$defs": {
+    "patchMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "internalBoundaryEdges",
+        "tailCells",
+        "linksMet",
+        "linksTotal",
+        "allConnected"
+      ],
+      "properties": {
+        "internalBoundaryEdges": { "type": "integer", "minimum": 0 },
+        "tailCells": { "type": "integer", "minimum": 0 },
+        "linksMet": { "type": "integer", "minimum": 0 },
+        "linksTotal": { "type": "integer", "minimum": 0 },
+        "allConnected": { "type": "boolean" }
+      }
+    },
+    "patchCell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "roomId", "frozen"],
+      "properties": {
+        "x": { "type": "integer" },
+        "y": { "type": "integer" },
+        "roomId": { "type": "integer" },
+        "frozen": { "type": "boolean" }
+      }
+    }
+  }
+}
