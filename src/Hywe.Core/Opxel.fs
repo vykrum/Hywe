@@ -391,6 +391,12 @@ module Opxel =
                     arr
             { cxl with Base = baseCell; Hxls = hxls })
 
+    /// Upper bound for room over-allocation: allow slight variation (~15%, min +1 cell)
+    /// above the specified/reproportioned target without runaway growth into open space.
+    let private overgrowCap (target: int) : int =
+        let t = max 1 target
+        t + max 1 (int (System.Math.Round(float t * 0.15)))
+
     let private growLedgerToBudget (offsets: (int * int)[]) (hostSet: HashSet<int64>) (ledger: SpatialLedger) (targets: int[]) (allowOvergrow: bool) =
         let totalBudget = Array.sum targets
         let candidates = ResizeArray<int64>()
@@ -484,7 +490,7 @@ module Opxel =
                     |> Array.filter (fun i -> countOf i < targets.[i])
                     |> fun arr ->
                         match ratioMode with
-                        | true -> arr |> Array.sortBy (fun i -> float (countOf i) / float targets.[i])
+                        | true -> arr |> Array.sortBy (fun i -> countOf i, float (countOf i) / float targets.[i], i)
                         | false -> arr |> Array.sortByDescending (fun i -> targets.[i] - countOf i)
 
                 let donors =
@@ -599,7 +605,7 @@ module Opxel =
             let deficits =
                 [| 0 .. n - 1 |]
                 |> Array.filter (fun i -> countOf i < targets.[i])
-                |> Array.sortBy (fun i -> float (countOf i) / float (max 1 targets.[i]), i)
+                |> Array.sortBy (fun i -> countOf i, float (countOf i) / float (max 1 targets.[i]), i)
             if deficits.Length > 0 then
                 let adj = buildAdj ()
                 let mutable dIdx = 0
@@ -639,6 +645,203 @@ module Opxel =
                         if tryPushAlongPath (pathList.ToArray()) then
                             anyProgress <- true
                             chainsLeft <- chainsLeft - 1
+
+    /// Deficit-pull BFS: instead of expanding adequately filled rooms into free space,
+    /// routes free boundary hexels directly to under-target (inadequate) rooms by claiming
+    /// one compact free hexel on the nearest frontier room and pushing one cell per hop along
+    /// the adjacency path to the deficit room. Every intermediate and frontier room has net
+    /// change 0 while the inadequate room gains +1, preserving connectivity and TreeLinks.
+    let private pullFreeSpaceToDeficits (offsets: (int * int)[]) (hostSet: HashSet<int64>) (ledger: SpatialLedger) (targets: int[]) (allowBaseRelocate: bool) (maxPulls: int) : bool =
+        let n = targets.Length
+        let countOf i = ledgerCellCount ledger i
+        let buildAdjAndFrontier () =
+            let adj = Array.init n (fun _ -> HashSet<int>())
+            let freeKeys = Array.init n (fun _ -> ResizeArray<int64>())
+            let seenFree = Array.init n (fun _ -> HashSet<int64>())
+            for kv in ledger.Owners do
+                let k, owner = kv.Key, kv.Value
+                let x, y = unpackX k, unpackY k
+                for i = 0 to offsets.Length - 1 do
+                    let dx, dy = offsets.[i]
+                    let nk = packXY (x + dx) (y + dy)
+                    let mutable nbOwner = -1
+                    if ledger.Owners.TryGetValue(nk, &nbOwner) then
+                        if nbOwner <> owner then
+                            adj.[owner].Add(nbOwner) |> ignore
+                    elif isCellFreeInLedger ledger hostSet nk && seenFree.[owner].Add(nk) then
+                        freeKeys.[owner].Add(nk)
+            adj, freeKeys
+
+        let rankFreeCells (ownerIdx: int) (candidates: ResizeArray<int64>) : int64[] =
+            let bucket = ledger.Buckets.[ownerIdx]
+            let scored = Array.zeroCreate<int64 * int> candidates.Count
+            for ci = 0 to candidates.Count - 1 do
+                let nk = candidates.[ci]
+                let nx, ny = unpackX nk, unpackY nk
+                let mutable ownNbrs = 0
+                let mutable otherNbrs = 0
+                let mutable prevOwn = false
+                let mutable firstOwn = false
+                let mutable triangles = 0
+                for d2 = 0 to offsets.Length - 1 do
+                    let dx2, dy2 = offsets.[d2]
+                    let adj = packXY (nx + dx2) (ny + dy2)
+                    let isOwn = bucket.Contains(adj)
+                    if d2 = 0 then firstOwn <- isOwn
+                    if isOwn then
+                        ownNbrs <- ownNbrs + 1
+                        if prevOwn then triangles <- triangles + 1
+                    elif ledger.Owners.ContainsKey(adj) then
+                        otherNbrs <- otherNbrs + 1
+                    prevOwn <- isOwn
+                if prevOwn && firstOwn then triangles <- triangles + 1
+                scored.[ci] <- nk, (ownNbrs * 10 + triangles * 6 - otherNbrs)
+            System.Array.Sort(scored, fun (k1, s1) (k2, s2) ->
+                let c = compare s2 s1
+                if c <> 0 then c else compare k1 k2)
+            scored |> Array.map fst
+
+        // Push 1 cell per hop from path.[len-1] (which just claimed a free cell) back toward path.[0] (deficit).
+        // Allows safe base-cell relocation when a giver's only cell touching receiver is its base cell,
+        // verifying connectivity and every TreeLinks parent-child adjacency after the transfer.
+        let tryPushFromFrontier (path: int[]) (freeKey: int64) : bool =
+            let frontierIdx = path.[path.Length - 1]
+            if not (claimLedgerCell ledger frontierIdx freeKey) then
+                false
+            else
+                let moved = ResizeArray<int * int * int64 * int64>() // giver, receiver, key, oldGiverBase
+                let mutable ok = true
+                let mutable hop = path.Length - 1
+                while ok && hop > 0 do
+                    let giver = path.[hop]
+                    let receiver = path.[hop - 1]
+                    let giverBucket = ledger.Buckets.[giver]
+                    let recvBucket = ledger.Buckets.[receiver]
+                    let oldBase = ledger.Bases.[giver]
+                    let candBuf = ResizeArray<int64>()
+                    for key in giverBucket do
+                        let x, y = unpackX key, unpackY key
+                        let mutable touchesRecv = false
+                        let mutable d = 0
+                        while not touchesRecv && d < offsets.Length do
+                            let dx, dy = offsets.[d]
+                            if recvBucket.Contains(packXY (x + dx) (y + dy)) then touchesRecv <- true
+                            d <- d + 1
+                        if touchesRecv then candBuf.Add(key)
+                    // Prefer non-base cells first, then deterministic key order.
+                    candBuf.Sort(fun k1 k2 ->
+                        let b1 = if k1 = oldBase then 1 else 0
+                        let b2 = if k2 = oldBase then 1 else 0
+                        let c = compare b1 b2
+                        if c <> 0 then c else compare k1 k2)
+                    let mutable picked = false
+                    let mutable ci = 0
+                    while not picked && ci < candBuf.Count do
+                        let key = candBuf.[ci]
+                        ci <- ci + 1
+                        if key <> oldBase then
+                            if transferLedgerCell offsets ledger giver receiver key then
+                                moved.Add(giver, receiver, key, oldBase)
+                                picked <- true
+                        elif allowBaseRelocate && giverBucket.Count > 1 then
+                            // Deterministically choose a replacement base in giverBucket adjacent to oldBase if possible.
+                            let mutable newBase = 0L
+                            let mutable hasNewBase = false
+                            for alt in giverBucket do
+                                if alt <> oldBase && (not hasNewBase || alt < newBase) then
+                                    newBase <- alt
+                                    hasNewBase <- true
+                            if hasNewBase then
+                                ledger.Bases.[giver] <- newBase
+                                if transferLedgerCell offsets ledger giver receiver key then
+                                    // Double-check giver connectivity and all TreeLinks touching giver.
+                                    let mutable allLinksOk = isConnectedSet offsets newBase giverBucket
+                                    if allLinksOk then
+                                        let gLinks = ledger.TreeLinks.[giver]
+                                        let mutable li = 0
+                                        while allLinksOk && li < gLinks.Length do
+                                            if not (bucketsAdjacent offsets giverBucket ledger.Buckets.[gLinks.[li]]) then
+                                                allLinksOk <- false
+                                            li <- li + 1
+                                    if allLinksOk then
+                                        moved.Add(giver, receiver, key, oldBase)
+                                        picked <- true
+                                    else
+                                        ledger.Buckets.[receiver].Remove(key) |> ignore
+                                        ledger.Buckets.[giver].Add(key) |> ignore
+                                        ledger.Owners.[key] <- giver
+                                        ledger.Bases.[giver] <- oldBase
+                                else
+                                    ledger.Bases.[giver] <- oldBase
+                    if not picked then
+                        ok <- false
+                    hop <- hop - 1
+                if not ok then
+                    for m = moved.Count - 1 downto 0 do
+                        let giver, receiver, key, oldBase = moved.[m]
+                        if ledger.Buckets.[receiver].Contains(key) then
+                            ledger.Buckets.[receiver].Remove(key) |> ignore
+                            ledger.Buckets.[giver].Add(key) |> ignore
+                            ledger.Owners.[key] <- giver
+                            ledger.Bases.[giver] <- oldBase
+                    if ledger.Buckets.[frontierIdx].Contains(freeKey) then
+                        ledger.Buckets.[frontierIdx].Remove(freeKey) |> ignore
+                        ledger.Owners.Remove(freeKey) |> ignore
+                ok
+
+        let mutable pullsLeft = maxPulls
+        let mutable everPulled = false
+        let mutable waveActive = true
+        while waveActive && pullsLeft > 0 do
+            waveActive <- false
+            let deficits =
+                [| 0 .. n - 1 |]
+                |> Array.filter (fun i -> countOf i < targets.[i])
+                // Redistribute strictly from low to high (cells == 1 first, then ratio, then index).
+                |> Array.sortBy (fun i -> countOf i, float (countOf i) / float (max 1 targets.[i]), i)
+            if deficits.Length > 0 then
+                let adj, freeKeys = buildAdjAndFrontier ()
+                let mutable dIdx = 0
+                while pullsLeft > 0 && dIdx < deficits.Length do
+                    let defIdx = deficits.[dIdx]
+                    dIdx <- dIdx + 1
+                    if countOf defIdx < targets.[defIdx] then
+                        let mutable pulledForDef = false
+                        let prev = Array.create n -1
+                        let visited = Array.zeroCreate<bool> n
+                        visited.[defIdx] <- true
+                        let q = Queue<int>()
+                        q.Enqueue(defIdx)
+                        while not pulledForDef && q.Count > 0 do
+                            let cur = q.Dequeue()
+                            if cur <> defIdx && freeKeys.[cur].Count > 0 then
+                                let pathList = ResizeArray<int>()
+                                let mutable p = cur
+                                while p <> -1 do
+                                    pathList.Add(p)
+                                    p <- prev.[p]
+                                pathList.Reverse()
+                                let path = pathList.ToArray()
+                                let ranked = rankFreeCells cur freeKeys.[cur]
+                                let limit = min ranked.Length 4
+                                let mutable fi = 0
+                                while not pulledForDef && fi < limit do
+                                    let freeKey = ranked.[fi]
+                                    fi <- fi + 1
+                                    if isCellFreeInLedger ledger hostSet freeKey && tryPushFromFrontier path freeKey then
+                                        freeKeys.[cur].Remove(freeKey) |> ignore
+                                        pulledForDef <- true
+                                        waveActive <- true
+                                        everPulled <- true
+                                        pullsLeft <- pullsLeft - 1
+                            if not pulledForDef then
+                                let nbrs = adj.[cur] |> Seq.sort |> Seq.toArray
+                                for nb in nbrs do
+                                    if not visited.[nb] then
+                                        visited.[nb] <- true
+                                        prev.[nb] <- cur
+                                        q.Enqueue(nb)
+        everPulled
 
     let private compactifyLedger (offsets: (int * int)[]) (occSet: HashSet<int64>) (ledger: SpatialLedger) (targets: int[]) (maxPasses: int) : bool =
         let neighborIds = Array.zeroCreate<int> 6
@@ -690,6 +893,7 @@ module Opxel =
                     toIdx >= 0 &&
                     totalOtherCnt > ownCnt &&
                     (toCnt > ownCnt || (toCnt = ownCnt && toIdx < fromIdx)) &&
+                    ledger.Buckets.[toIdx].Count < overgrowCap targets.[toIdx] &&
                     (ownCnt <= 1 ||
                      fromBucket.Count > targets.[fromIdx] ||
                      float fromBucket.Count / float (max 1 targets.[fromIdx]) > float ledger.Buckets.[toIdx].Count / float (max 1 targets.[toIdx]))
@@ -1093,13 +1297,96 @@ module Opxel =
         let rec cycle (cyclesLeft: int) =
             if cyclesLeft > 0 then
                 growLedgerToBudget offsets hostSet ledger targets false
-                growLedgerToBudget offsets hostSet ledger targets true
                 rebalanceLedger offsets ledger targets ratioMode maxRebalanceSteps
                 if ratioMode then
                     chainRebalanceLedger offsets ledger targets (max 32 (targets.Length * 4))
+                let deficitTotal =
+                    [| 0 .. targets.Length - 1 |]
+                    |> Array.sumBy (fun i -> max 0 (targets.[i] - ledgerCellCount ledger i))
+                if deficitTotal > 0 then
+                    pullFreeSpaceToDeficits offsets hostSet ledger targets ratioMode deficitTotal |> ignore
                 growLedgerToBudget offsets hostSet ledger targets false
                 cycle (cyclesLeft - 1)
         cycle cycles
+
+    /// Deterministic post-rebalance trim: releases excess cells from rooms that exceed
+    /// overgrowCap (target + max 1, round(15%)) while preserving internal connectivity,
+    /// base cells, and all currently satisfied TreeLinks parent-child adjacencies.
+    let private trimExcessToCap (offsets: (int * int)[]) (ledger: SpatialLedger) (targets: int[]) : bool =
+        let mutable anyTrimmed = false
+        let candBuf = ResizeArray<int64 * int>()
+        for i = 0 to targets.Length - 1 do
+            let cap = overgrowCap targets.[i]
+            let bucket = ledger.Buckets.[i]
+            let baseKey = ledger.Bases.[i]
+            let links = ledger.TreeLinks.[i]
+            let mutable keepGoing = bucket.Count > cap
+            while keepGoing && bucket.Count > cap do
+                candBuf.Clear()
+                for k in bucket do
+                    if k <> baseKey then
+                        let x = unpackX k
+                        let y = unpackY k
+                        let mutable ownNbrs = 0
+                        for d = 0 to offsets.Length - 1 do
+                            let dx, dy = offsets.[d]
+                            if bucket.Contains(packXY (x + dx) (y + dy)) then
+                                ownNbrs <- ownNbrs + 1
+                        candBuf.Add(k, ownNbrs)
+                // Prefer removing peripheral cells (fewest own neighbors) to trim protrusions/tails first.
+                candBuf.Sort(fun (k1, n1) (k2, n2) ->
+                    let c = compare n1 n2
+                    if c <> 0 then c else compare k1 k2)
+                let mutable removed = false
+                let mutable ci = 0
+                while not removed && ci < candBuf.Count do
+                    let k, ownNbrs = candBuf.[ci]
+                    ci <- ci + 1
+                    let connSafe = ownNbrs <= 1 || isConnectedWithout offsets baseKey bucket k
+                    if connSafe then
+                        let mutable linkSafe = true
+                        if links.Length > 0 then
+                            let x = unpackX k
+                            let y = unpackY k
+                            let wasTouching = ResizeArray<int>()
+                            for li = 0 to links.Length - 1 do
+                                let other = links.[li]
+                                let otherBucket = ledger.Buckets.[other]
+                                let mutable adjKey = false
+                                let mutable d = 0
+                                while not adjKey && d < offsets.Length do
+                                    let dx, dy = offsets.[d]
+                                    if otherBucket.Contains(packXY (x + dx) (y + dy)) then
+                                        adjKey <- true
+                                    d <- d + 1
+                                if adjKey then
+                                    wasTouching.Add(other)
+                            if wasTouching.Count > 0 then
+                                bucket.Remove(k) |> ignore
+                                ledger.Owners.Remove(k) |> ignore
+                                let mutable wi = 0
+                                while linkSafe && wi < wasTouching.Count do
+                                    if not (bucketsAdjacent offsets bucket ledger.Buckets.[wasTouching.[wi]]) then
+                                        linkSafe <- false
+                                    wi <- wi + 1
+                                if not linkSafe then
+                                    bucket.Add(k) |> ignore
+                                    ledger.Owners.[k] <- i
+                                else
+                                    removed <- true
+                            else
+                                bucket.Remove(k) |> ignore
+                                ledger.Owners.Remove(k) |> ignore
+                                removed <- true
+                        else
+                            bucket.Remove(k) |> ignore
+                            ledger.Owners.Remove(k) |> ignore
+                            removed <- true
+                if removed then
+                    anyTrimmed <- true
+                else
+                    keepGoing <- false
+        anyTrimmed
 
     let private normalizeCxls (offsets: (int * int)[]) (elv: int) (allOccKeys: HashSet<int64>) (cxls: Cxl[]) : Cxl[] =
         cxls
@@ -1236,12 +1523,14 @@ module Opxel =
                 match allBalanced with
                 | true ->
                     let filled = fillEnclosedGaps offsets emptyHost ledger targets 3
+                    let trimmed = trimExcessToCap offsets ledger targets
                     let compacted = compactifyLedger offsets occSet ledger targets 10
                     let swapped = xySwapCompactifyLedger offsets ledger 4
-                    filled || compacted || swapped
+                    filled || trimmed || compacted || swapped
                 | false ->
                     runRebalanceCycles offsets emptyHost ledger targets true (max (cxls.Length * 8) (ledgerTotalCount ledger / 16)) 2
                     fillEnclosedGaps offsets emptyHost ledger targets 3 |> ignore
+                    trimExcessToCap offsets ledger targets |> ignore
                     compactifyLedger offsets occSet ledger targets 10 |> ignore
                     xySwapCompactifyLedger offsets ledger 4 |> ignore
                     true

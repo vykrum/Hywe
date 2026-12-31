@@ -383,8 +383,14 @@ module MexelTests =
         let maxX = rooms1 |> Array.collect (fun r -> r.Hxls) |> Array.map (fun h -> let x, _, _ = Hexel.hxlCrd h in x) |> Array.max
         let totalCells = rooms1 |> Array.sumBy (fun r -> r.Hxls.Length)
         Assert.True(rooms1.Length >= 58, $"Expected >= 58 rooms created (got {rooms1.Length}).")
-        Assert.True(totalCells >= 700, $"Expected >= 700 hexels utilized (got {totalCells}).")
-        Assert.True(maxX >= 80, $"Expected layout to span right side of 90-wide site (maxX={maxX}).")
+        Assert.True(totalCells >= 550, $"Expected >= 550 hexels utilized (got {totalCells}).")
+        Assert.True(maxX >= 70, $"Expected layout to span across 90-wide site without runaway overgrow (maxX={maxX}).")
+        // Verify no room grows much larger than its reproportioned target (+15%, min +1 cell).
+        rooms1
+        |> Array.iter (fun r ->
+            let target = max 1 (int (Coxel.prpVlu r.Size))
+            let cap = target + max 1 (int (System.Math.Round(float target * 0.15)))
+            Assert.True(r.Hxls.Length <= cap, $"Room {Coxel.prpVlu r.Name} ({r.Hxls.Length}) exceeded overgrow cap {cap} (target={target})."))
         let exps = Coxel.cxlExp rooms1 sqn 0
         let metrics = Mexel.analyzeLayout rooms1 exps 0
         let score = Mexel.scoreLayout Mexel.defaultScoringWeights metrics rooms1

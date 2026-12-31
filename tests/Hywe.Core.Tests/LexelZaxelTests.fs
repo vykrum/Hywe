@@ -65,4 +65,4 @@ module LexelZaxelTests =
         let digest =
             System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(canonical))
             |> System.Convert.ToHexString
-        Assert.Equal("DD9461E9215B33B51A2CAAEF3D0C959C30AEC5F5B31799222D53157DE76A9E5F", digest)
+        Assert.Equal("51EF87FCBE99EACC98FF7CD77C49C7B37BBAAAD3BBD1CD7A9C854F019B54520B", digest)
