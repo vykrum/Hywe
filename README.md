@@ -52,7 +52,7 @@ https://github.com/user-attachments/assets/dc7e51be-16c1-43b2-9d36-e320150dac26
 ### Interface & Functional Modules
 *Click any interface preview to view in full resolution.*
 
-| **Home & Landing** | **Intro & Hierarchy** | **Boundary Condition** |
+| **Home & Landing** | **Spatial Hierarchy** | **Boundary Condition** |
 | :---: | :---: | :---: |
 | <a href="https://github.com/user-attachments/assets/06f60b70-f4af-4159-8e14-900648951d60"><img src="https://github.com/user-attachments/assets/fda9bc63-cb9a-4b4e-8b29-9fd6b3fb9e3a" alt="HYWE Home" width="100%"/></a><br/><sub>Shopfront landing page, unified bot bar & prompt flow</sub> | <a href="https://github.com/user-attachments/assets/abf9867a-5346-4338-a67c-68f7f825d0ec"><img src="https://github.com/user-attachments/assets/7abf16ea-26cf-4f9e-8c56-57d769edfbf1" alt="HYWE Hierarchy" width="100%"/></a><br/><sub>Interactive node-tree, AI Describe & voice editing</sub> | <a href="https://github.com/user-attachments/assets/cb6231b8-0bc8-4e59-8da4-dac179cb161f"><img src="https://github.com/user-attachments/assets/cb6231b8-0bc8-4e59-8da4-dac179cb161f" alt="HYWE Boundary" width="100%"/></a><br/><sub>Polygon boundary capture & site confinement</sub> |
 | **Layout Generation** | **Volumetric Massing** | **Spatial Analysis** |
