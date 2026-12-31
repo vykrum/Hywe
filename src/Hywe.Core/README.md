@@ -37,7 +37,7 @@ In traditional CAD and BIM environments, geometry is drawn manually while relati
 
 ## The 30-Second Workflow
 
-1. **Declare Intent**: Construct an architectural hierarchy in the Interactive Node Tree (via direct manipulation or **Voice Commands**), describe it in natural language (**AI Describe**, text or voice), or author compact syntax `(1/15/Lobby)`.
+1. **Declare Intent**: Construct an architectural hierarchy in the Interactive Node Tree (via direct manipulation or **Voice Commands**), describe it in natural language (**AI Describe**, text or voice), or author compact syntax `(1/15/Lobby)` — with multilingual UI, RTL, and voice support layered over canonical English syntax.
 2. **Define Constraints**: Sketch site boundaries or internal courtyard/void islands in the Polygon Boundary Editor.
 3. **Generate Configurations**: The engine sweeps through 24 canonical sequence operators, computing bit-exact planar packings and 3D massings.
 4. **Evaluate & Export**: Inspect quantitative compactness, verified adjacency matrices, and export vector SVGs, multi-page PDF dossiers, or dataset records.
@@ -59,6 +59,7 @@ Program Intent & Site Rules
   -> Coxel (Clustering) <-> Opxel (Branch Resilience & Optimization)
   -> Xyxel (Planar Level Orchestration)
   -> Nexel (Nesting) + Zaxel (3D Volumetric Stacking)
+  -> Asxel (Modular Decomposition & Assembly)
   -> Mexel (Compactness & Space Syntax Metrics)
 ```
 
@@ -69,6 +70,7 @@ Program Intent & Site Rules
 | **Program Intent** | `Lexel` | AST tokenization and parent-child hierarchy validation | Abstract Program Tree |
 | **Spatial Discretization** | `Hexel` | Coordinate allocation, packed `int64` lookups, & Q24 operators | Tagged Integer Triples `(AV\|RV\|EX)` |
 | **Site Geometry** | `Goxel` | Boundary/island rasterization, polygon cleanup, & hole-area math | Occupancy Masks & Clean Contours |
+| **Assembly / Decomposition** | `Asxel` | *Assembly* spinoff: pluggable 2x lattice decomposition (`perimeterLoops`, `irregularHexagons`, `staggeredSquares`, `orthogonalBlocks`) & edge-dissolved loops | Outer/Hole `LoopSet`s & Sub-Cells |
 | **Spatial Clustering** | `Coxel` | Synchronous cluster growth, adjacency (`cxlAdj`), & donut perimeters | Clustered Tile Envelopes |
 | **Layout Optimization** | `Opxel` | *Optimization* spinoff: branch repair, contiguity, & ledger rebalancing | Connected, Balanced Envelopes |
 | **Planar Configuration** | `Xyxel` | Single-level orchestration, boundary fitting, & rotation sweeps | Planar Level Layout |

@@ -362,6 +362,8 @@ type Model =
         ShowPrivacyAlert: bool
         IsStandalone: bool
         IsCoordsVisible: bool
+        AsxelStrategyId: string
+        ShowAsxelDropdown: bool
         Language: string
         LabelTranslations: Map<string, string>
         EnBaselineTitle: string option
@@ -584,6 +586,8 @@ type Message =
     | SetIsStandalone of bool
     | SetIsIndianLocale of bool
     | ToggleCoords
+    | SetAsxelStrategy of string
+    | ToggleAsxelDropdown
     | ToggleGallery
     | ToggleAboutModal
     | SetShowAboutModal of bool

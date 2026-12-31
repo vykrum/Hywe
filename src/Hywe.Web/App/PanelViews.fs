@@ -196,14 +196,80 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                     match bgCxl with
                     | Some bg ->
                         let (_, _, z) = Hywe.Core.Hexel.hxlCrd bg.Base
-                        [| Hywe.Core.Coxel.cxlPrm bg z |> Hywe.Core.Goxel.cleanPolygon bg.Seqn |]
+                        [| Hywe.Core.Asxel.outerBoundary z bg |]
                     | None -> model.Derived.cxOuIl
 
+                let activeAsxel =
+                    Hywe.Core.Asxel.tryFindStrategy model.AsxelStrategyId
+                    |> Option.defaultValue Hywe.Core.Asxel.perimeterLoops
+
+                let asxelIconSvg (id: string) =
+                    match id with
+                    | "perimeter-loops" ->
+                        """<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2.5 4.5 L8 2 L13.5 5.5 L12 12 L5.5 14 L2.5 9.5 Z"/></svg>"""
+                    | "irregular-hexagons" ->
+                        """<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><polygon points="8,1.8 13.4,4.9 13.4,11.1 8,14.2 2.6,11.1 2.6,4.9"/></svg>"""
+                    | "staggered-squares" ->
+                        """<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2" y="2.5" width="7" height="5" rx="0.5"/><rect x="7" y="8.5" width="7" height="5" rx="0.5"/></svg>"""
+                    | "orthogonal-blocks" ->
+                        """<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11" rx="0.5"/><line x1="8" y1="2.5" x2="8" y2="13.5"/><line x1="2.5" y1="8" x2="13.5" y2="8"/></svg>"""
+                    | _ ->
+                        """<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><polygon points="8,2 14,8 8,14 2,8"/></svg>"""
+
                 div {
-                    attr.id "hywe-svg-wrapper"
-                    attr.key (model.SrcOfTrth.GetHashCode().ToString() + "_" + currentSqn.ToString())
-                    attr.style "width: 100%;"
-                    svgCoxels filteredCxls bdrToPass wtmkCxls model.Tree.ActiveLevel filteredClrs 20 (Some "layout-svg-output") (Some js)
+                    attr.style "display: flex; flex-direction: row; align-items: flex-start; gap: 6px; width: 100%;"
+
+                    div {
+                        attr.id "hywe-svg-wrapper"
+                        attr.key (model.SrcOfTrth.GetHashCode().ToString() + "_" + currentSqn.ToString() + "_" + activeAsxel.Id)
+                        attr.style "flex: 1 1 auto; min-width: 0;"
+                        svgCoxels filteredCxls bdrToPass wtmkCxls model.Tree.ActiveLevel filteredClrs 20 activeAsxel (Some "layout-svg-output") (Some js)
+                    }
+
+                    div {
+                        attr.id "hywe-asxel-switcher"
+                        attr.style "position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px 0 0; flex: 0 0 auto;"
+
+                        button {
+                            attr.``type`` "button"
+                            attr.title activeAsxel.Name
+                            "aria-label" => activeAsxel.Name
+                            "aria-haspopup" => "menu"
+                            "aria-expanded" => (if model.ShowAsxelDropdown then "true" else "false")
+                            attr.style (
+                                if model.ShowAsxelDropdown then
+                                    "display: flex; align-items: center; justify-content: center; gap: 1px; width: 32px; height: 26px; padding: 0 2px; border-radius: 6px; border: 1px solid #334155; background: #334155; color: #ffffff; cursor: pointer;"
+                                else
+                                    "display: flex; align-items: center; justify-content: center; gap: 1px; width: 32px; height: 26px; padding: 0 2px; border-radius: 6px; border: 1px solid #e2e8f0; background: rgba(248, 250, 252, 0.85); color: #475569; cursor: pointer;"
+                            )
+                            on.click (fun _ -> ToggleAsxelDropdown |> dispatch)
+                            rawHtml (asxelIconSvg activeAsxel.Id)
+                            rawHtml """<svg width="8" height="8" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.7;"><polyline points="2,3.5 5,6.5 8,3.5"/></svg>"""
+                        }
+
+                        if model.ShowAsxelDropdown then
+                            div {
+                                "role" => "menu"
+                                attr.style "position: absolute; top: 36px; right: 2px; z-index: 20; display: flex; flex-direction: column; gap: 3px; padding: 3px; border-radius: 8px; border: 1px solid #e2e8f0; background: rgba(255, 255, 255, 0.96); box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);"
+                                for s in Hywe.Core.Asxel.defaultStrategies do
+                                    let isActive = s.Id = activeAsxel.Id
+                                    button {
+                                        attr.``type`` "button"
+                                        "role" => "menuitemradio"
+                                        "aria-checked" => (if isActive then "true" else "false")
+                                        attr.title s.Name
+                                        "aria-label" => s.Name
+                                        attr.style (
+                                            if isActive then
+                                                "display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border-radius: 5px; border: 1px solid #334155; background: #334155; color: #ffffff; cursor: pointer;"
+                                            else
+                                                "display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border-radius: 5px; border: 1px solid transparent; background: transparent; color: #64748b; cursor: pointer;"
+                                        )
+                                        on.click (fun _ -> SetAsxelStrategy s.Id |> dispatch)
+                                        rawHtml (asxelIconSvg s.Id)
+                                    }
+                            }
+                    }
                 }
 
                 let legendItems =
@@ -301,15 +367,19 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                 else
                     viewCxls, (viewClrs |> Array.map (withAlpha "1.0"))
 
+            let activeAsxel3D =
+                Hywe.Core.Asxel.tryFindStrategy model.AsxelStrategyId
+                |> Option.defaultValue Hywe.Core.Asxel.perimeterLoops
+
             let renderKey =
                 let cxlSig =
                     displayCxls
                     |> Array.map (fun c -> $"{Coxel.prpVlu c.Rfid}:{Hexel.sqnToString c.Seqn}:{c.CellCount}:{c.Base}")
                     |> String.concat ";"
                 let elvSig = elevations3D |> Array.map string |> String.concat ","
-                $"{cxlSig}|{elvSig}|{model.ViewLocked}|{model.IsolateActiveLevel3D}|{model.Tree.ActiveLevel}"
+                $"{activeAsxel3D.Id}|{cxlSig}|{elvSig}|{model.ViewLocked}|{model.IsolateActiveLevel3D}|{model.Tree.ActiveLevel}"
 
-            let sideEffect = async { do! ThreeD.extrudePolygons js "hywe-extruded-polygon" displayCxls displayClrs elevations3D model.ViewLocked renderKey } |> Async.StartImmediate
+            let sideEffect = async { do! ThreeD.extrudePolygons js "hywe-extruded-polygon" activeAsxel3D displayCxls displayClrs elevations3D model.ViewLocked renderKey } |> Async.StartImmediate
             div {
                 attr.style "display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; overflow-x: hidden;"
 
@@ -454,8 +524,13 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                             text (I18n.t I18n.K.Batch.SortBestScore)
                         }
                     }
+                    let activeAsxelBatch =
+                        Hywe.Core.Asxel.tryFindStrategy model.AsxelStrategyId
+                        |> Option.defaultValue Hywe.Core.Asxel.perimeterLoops
+
                     alternateConfigurations
                         model.TutorialStep.IsSome
+                        activeAsxelBatch
                         results
                         model.SelectedPreviewIndex
                         model.Tree.ActiveLevel

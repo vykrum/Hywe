@@ -16,11 +16,12 @@ A pure functional library governing the abstract hierarchical data structures.
 *   [Visualization.fs](src/Hywe.Tree/Visualization.fs): Converts standard tree node structures into visual-oriented tree nodes.
 
 ### 2. [Hywe.Core](src/Hywe.Core)
-The geometric and topological computation engine (9 modules in compile order):
+The geometric and topological computation engine (10 modules in compile order):
 *   [Hexel.fs](src/Hywe.Core/Hexel.fs): Defines the **Hexel** (`Hxl` atomic discrete spatial unit on the Hygrid substrate), $Q_{24}$ sequence operators (`Sqn`), packed `int64` keys, and $O(1)$ neighbor checks.
 *   [Coxel.fs](src/Hywe.Core/Coxel.fs): Manages synchronously growing room clusters (`coxel`), multi-loop donut perimeters (`cxlPrmLoops`), exposure, and adjacency matrices (`cxlAdj`).
 *   [Opxel.fs](src/Hywe.Core/Opxel.fs): *Optimization* spinoff providing connectivity-preserving branch resilience (`coxelChildren`), contiguity repair, and global ledger rebalancing (`redistributeLayout`).
 *   [Goxel.fs](src/Hywe.Core/Goxel.fs): Site boundary and keep-out island rasterization (`hxlLin`, `hxlPgn`), polygon cleanup (`cleanPolygon2x`), and hole-area geometry.
+*   [Asxel.fs](src/Hywe.Core/Asxel.fs): *Assembly* spinoff providing pure, discrete 2x lattice decomposition strategies (`perimeterLoops`, `irregularHexagons`, `staggeredSquares`, `orthogonalBlocks`), composable `squareBlocks`/`rectifyBlocks` transforms, edge-dissolved `LoopSet` extraction (`dissolveCellsToLoops`), and 1x outer boundary helpers (`outerBoundary`, `outerBoundaryWithSize`).
 *   [Lexel.fs](src/Hywe.Core/Lexel.fs): Parsing system translating `HYWE Syntax` (`.hyw`) strings into hierarchical attribute and node blocks.
 *   [Xyxel.fs](src/Hywe.Core/Xyxel.fs): Planar level orchestrator resolving site boundaries via `Goxel`, synthesizing rooms via `Coxel`/`Opxel`, and executing rotation/ratio sweeps.
 *   [Nexel.fs](src/Hywe.Core/Nexel.fs): Recursive nested sub-layout synthesis inside host room boundaries (`N#` markers).
@@ -96,6 +97,6 @@ The client-side F# engine executes a sequence-driven pipeline on every design ch
 4.  **2D Layout & Nesting**: [Xyxel.fs](src/Hywe.Core/Xyxel.fs) orchestrates planar level compilation and [Nexel.fs](src/Hywe.Core/Nexel.fs) synthesizes nested sub-layouts.
 5.  **3D Extrusion & Metrics**: [Zaxel.fs](src/Hywe.Core/Zaxel.fs) stacks multi-level elevations into 3D ensembles and [Mexel.fs](src/Hywe.Core/Mexel.fs) evaluates compactness and Space Syntax metrics.
 6.  **Graphics Dispatch**:
-    *   *SVG Viewport*: Renders vector plans (including `even-odd` donut cutouts via `cxlPrmLoops2x`) via [Graphics.fs](src/Hywe.Web/Rendering/Graphics.fs) and [Layout.fs](src/Hywe.Web/Panels/Layout.fs).
+    *   *SVG Viewport*: Renders dissolved `Asxel` `LoopSet` vector plans (including `even-odd` donut cutouts) via [Graphics.fs](src/Hywe.Web/Rendering/Graphics.fs) and [Layout.fs](src/Hywe.Web/Panels/Layout.fs), with a live strategy switcher backed by `Asxel.defaultStrategies`.
     *   *WebGPU Viewport*: [ThreeD.fs](src/Hywe.Web/Rendering/ThreeD.fs) maps the 3D meshes to GPU vertex buffers, rendering volumetric models.
 7.  **Data Export**: [Teach.fs](src/Hywe.Web/Panels/Teach.fs) serializes layout tokens, coordinates, and descriptions, and sends them to the serverless `Hynteract` endpoint.

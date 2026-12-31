@@ -20,12 +20,8 @@ module Cache
             match cxls |> Array.tryFind (fun c -> let id = Coxel.prpVlu c.Rfid in id = bVal || id.EndsWith("." + bVal)) with
             | Some hostCxl ->
                 let _, _, z = Hexel.hxlCrd hostCxl.Base
-                let pts = Coxel.cxlPrm hostCxl z |> Goxel.cleanPolygon hostCxl.Seqn
+                let pts, w, h = Asxel.outerBoundaryWithSize z hostCxl
                 let oStr = pts |> Array.map (fun (x,y) -> $"{x},{y}") |> String.concat ","
-                
-                let minX, minY, maxX, maxY = Goxel.bounds pts
-                let w = maxX - minX
-                let h = maxY - minY
                 
                 let replaceOrAppend pattern (replacement: string) (str: string) =
                     match Regex.IsMatch(str, pattern) with
@@ -75,9 +71,16 @@ module Cache
 
     /// <summary>
     /// Extracts level-specific configuration from full layout data.
+    /// Applies bounded orthogonal corner/notch/tooth smoothing once at cache time
+    /// so UI re-renders and strategy switches stay instant.
     /// </summary>
     let fromFullLayout (data: Cxl[] * (int * int)[][][] * float[] * float[]) (sqn: Hexel.Sqn) (elv: int) (polyExport: PolygonExportData) : BatchConfgrtns =
-        let cxls, allBounds, cxElv1, cxRto1 = data
+        let rawCxls, allBounds, cxElv1, cxRto1 = data
+        let totalCells = rawCxls |> Array.sumBy (fun c -> c.CellCount)
+        let cxls =
+            match rawCxls.Length > 1 && totalCells <= 400 with
+            | true -> Opxel.optimizeOrthogonalExchange 4 sqn rawCxls
+            | false -> rawCxls
         let cxOuIl = match elv >= 0 && elv < allBounds.Length with | true -> allBounds.[elv] | false -> [||]
         let sqnStr = Hexel.sqnToString sqn
         let derived = deriveDataFromLayout cxls cxOuIl cxElv1 cxRto1 elv polyExport.Latitude

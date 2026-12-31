@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "1.0",
+  "patchId": "hywe-vr-seam-05",
+  "orientation": "VR",
+  "level": 0,
+  "rooms": [
+    { "id": 0, "label": "Living", "targetCells": 7 },
+    { "id": 1, "label": "Entry", "targetCells": 2 },
+    { "id": 2, "label": "Kitchen", "targetCells": 1 }
+  ],
+  "requiredLinks": [
+    [0, 1],
+    [0, 2]
+  ],
+  "cells": [
+    { "x": 0, "y": -4, "roomId": 0, "frozen": false },
+    { "x": 2, "y": -4, "roomId": 2, "frozen": false },
+    { "x": -1, "y": -2, "roomId": 0, "frozen": false },
+    { "x": 1, "y": -2, "roomId": 0, "frozen": false },
+    { "x": 3, "y": -2, "roomId": 0, "frozen": false },
+    { "x": -2, "y": 0, "roomId": 0, "frozen": false },
+    { "x": 0, "y": 0, "roomId": 0, "frozen": false },
+    { "x": 2, "y": 0, "roomId": 0, "frozen": false },
+    { "x": 4, "y": 0, "roomId": 1, "frozen": false },
+    { "x": 3, "y": 2, "roomId": 1, "frozen": false }
+  ],
+  "frozenBorder": []
+}

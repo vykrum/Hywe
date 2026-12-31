@@ -126,6 +126,8 @@ let initModel =
         ShowPrivacyAlert = false
         IsStandalone = false
         IsCoordsVisible = false
+        AsxelStrategyId = Hywe.Core.Asxel.perimeterLoops.Id
+        ShowAsxelDropdown = false
         Language = "en"
         LabelTranslations = Map.empty
         EnBaselineTitle = None
@@ -748,7 +750,7 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
 
     | ReportGenerated _ | UpdateReportOptions _ 
     | DownloadCoordCsv | DownloadMetricsCsv | DownloadAdjCsv | DownloadBatchCoordCsv 
-    | DownloadBatchMetricsCsv | DownloadBatchAdjCsv | ToggleCoords
+    | DownloadBatchMetricsCsv | DownloadBatchAdjCsv | ToggleCoords | SetAsxelStrategy _ | ToggleAsxelDropdown
     | ExportPdfRequested | ToggleBoundary | ToggleViewLock | Download3DPng 
     | Download3DSvg | DownloadBatchSvg | DownloadBatchPng | DownloadTreeSvg | DownloadTreePng 
     | DownloadLayoutSvg | DownloadLayoutPng | DownloadMapImage | DownloadTerrainGrid | GenerateReport as msg ->

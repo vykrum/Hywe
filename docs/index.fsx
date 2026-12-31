@@ -26,15 +26,16 @@ Or reference it directly in an F# Interactive script (`.fsx` via `dotnet fsi`):
 
 ## Architectural Pipeline & Modules
 
-The engine compiles abstract architectural programs into resolved 2D floorplans, optimized spatial allocations, quantitative metrics, and 3D volumetric massing across nine decoupled modules:
+The engine compiles abstract architectural programs into resolved 2D floorplans, optimized spatial allocations, modular assembly loops, quantitative metrics, and 3D volumetric massing across ten decoupled modules:
 
-> **Lexel (AST)** + **Hexel (Lattice)** + **Goxel (Geometry)** &rarr; **Coxel (Clustering)** &harr; **Opxel (Optimization)** &rarr; **Xyxel (Planar)** &rarr; **Nexel (Nesting)** &rarr; **Zaxel (3D Stacking)** &rarr; **Mexel (Metrics)**
+> **Lexel (AST)** + **Hexel (Lattice)** + **Goxel (Geometry)** &rarr; **Coxel (Clustering)** &harr; **Opxel (Optimization)** &rarr; **Asxel (Assembly)** &rarr; **Xyxel (Planar)** &rarr; **Nexel (Nesting)** &rarr; **Zaxel (3D Stacking)** &rarr; **Mexel (Metrics)**
 
 | Module | Source | Role | Reference |
 | :--- | :--- | :--- | :--- |
 | **Lexel** | `src/Hywe.Core/Lexel.fs` | `.hyw` syntax parser, attribute blocks, and hierarchical ASTs | [Lexel API & Examples](reference/hywe-core-lexel.html) |
 | **Hexel** | `src/Hywe.Core/Hexel.fs` | Atomic cell states (`Hxl`), $Q_{24}$ sequence operators (`Sqn`), packed `int64` keys, and $O(1)$ neighbor checks | [Hexel API & Examples](reference/hywe-core-hexel.html) |
 | **Goxel** | `src/Hywe.Core/Goxel.fs` | Site boundary/island rasterization (`hxlLin`, `hxlPgn`), polygon cleanup (`cleanPolygon2x`), and hole-area metrics | [Goxel API & Examples](reference/hywe-core-goxel.html) |
+| **Asxel** | `src/Hywe.Core/Asxel.fs` | *Assembly* spinoff: pluggable 2x lattice decomposition strategies (`perimeterLoops`, `irregularHexagons`, `staggeredSquares`, `orthogonalBlocks`), `squareBlocks`/`rectifyBlocks` pipeline, edge-dissolved `LoopSet`s, and 1x outer boundaries | [Asxel API & Examples](reference/hywe-core-asxel.html) |
 | **Coxel** | `src/Hywe.Core/Coxel.fs` | Deterministic multi-room spatial clustering (`coxel`), multi-loop donut perimeters (`cxlPrmLoops`), and adjacency matrices (`cxlAdj`) | [Coxel API & Examples](reference/hywe-core-coxel.html) |
 | **Opxel** | `src/Hywe.Core/Opxel.fs` | *Optimization* spinoff: connectivity-preserving branch resilience, proportional rebalancing, layout redistribution, and automatic court insertion (`coxelChildren`, `redistributeLayout`) | [Opxel API & Examples](reference/hywe-core-opxel.html) |
 | **Xyxel** | `src/Hywe.Core/Xyxel.fs` | Planar level orchestrator: resolves boundaries via `Goxel`, synthesizes rooms via `Coxel`/`Opxel`, and applies rotation/ratio sweeps | [Xyxel API & Examples](reference/hywe-core-xyxel.html) |

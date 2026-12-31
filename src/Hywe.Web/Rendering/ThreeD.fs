@@ -237,17 +237,26 @@ type ExtrudedGeometryData = {
 /// for a set of Coxels without touching JS or GPU state.
 /// </summary>
 let buildExtrudedGeometry
+    (strategy: Asxel.Strategy)
     (cxl: Cxl[])
     (colors: string[])
     (levelElevations: float[])
     : ExtrudedGeometryData =
+    let useRawLattice = strategy.Id <> Asxel.perimeterLoops.Id
     let toLoops (x: Cxl) =
         let (_, _, z) = Hexel.hxlCrd x.Base
-        Coxel.cxlPrmLoops2x x z
+        let assembly = Asxel.assemble strategy z x
+        assembly.Elements
+        |> Array.collect (function
+            | Asxel.LoopSet loops -> loops
+            | Asxel.Cell(_, _, verts) -> [| verts |])
         |> Array.map (fun loop ->
             loop
-            |> Goxel.cleanPolygon2x x.Seqn
-            |> Array.map (fun (px, py) -> svgToCartesian x.Seqn (float px * 0.5, float py * 0.5))
+            |> Array.map (fun (px, py) ->
+                if useRawLattice then
+                    float px * 0.5, float py * 0.5
+                else
+                    svgToCartesian x.Seqn (float px * 0.5, float py * 0.5))
             |> fun pts ->
                 match pts with
                 | [||] -> [||]
@@ -298,8 +307,11 @@ let buildExtrudedGeometry
             let h = (diffs |> Array.tryItem z |> Option.defaultValue avgHeight) - 0.05
 
             let toCanvasPoint (x: float, y: float) =
-                let (cx, cy) = toCartesian c.Seqn (int (System.Math.Round(x)), int (System.Math.Round(y)))
-                [| cx; -cy |]
+                if useRawLattice then
+                    [| x; -y |]
+                else
+                    let (cx, cy) = toCartesian c.Seqn (int (System.Math.Round(x)), int (System.Math.Round(y)))
+                    [| cx; -cy |]
 
             let mesh =
                 triangulatePolygonWithHoles outer holes
@@ -341,6 +353,7 @@ let buildExtrudedGeometry
 let extrudePolygons
     (js: IJSRuntime)
     (canvasId: string)
+    (strategy: Asxel.Strategy)
     (cxl: Cxl[])
     (colors: string[])
     (levelElevations: float[])
@@ -362,7 +375,7 @@ let extrudePolygons
                                 Shaders.postProcessWgsl).AsTask()
             |> Async.AwaitTask
 
-        let geo = buildExtrudedGeometry cxl colors levelElevations
+        let geo = buildExtrudedGeometry strategy cxl colors levelElevations
 
         do! Async.Sleep 30
         

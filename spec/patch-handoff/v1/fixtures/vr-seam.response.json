@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "1.0",
+  "patchId": "hywe-vr-seam-05",
+  "engine": "reference-solver (PatchHandoff v1.0 exact-area frontier swap)",
+  "orientation": "VR",
+  "accepted": true,
+  "reason": "Accepted: internal boundary edges 6 -> 5, tails 0 -> 0, connected true -> true (2/2 links preserved).",
+  "metricsBefore": {
+    "internalBoundaryEdges": 6,
+    "tailCells": 0,
+    "linksMet": 2,
+    "linksTotal": 2,
+    "allConnected": true
+  },
+  "metricsAfter": {
+    "internalBoundaryEdges": 5,
+    "tailCells": 0,
+    "linksMet": 2,
+    "linksTotal": 2,
+    "allConnected": true
+  },
+  "cells": [
+    { "x": 0, "y": -4, "roomId": 0, "frozen": false },
+    { "x": 2, "y": -4, "roomId": 0, "frozen": false },
+    { "x": -1, "y": -2, "roomId": 0, "frozen": false },
+    { "x": 1, "y": -2, "roomId": 0, "frozen": false },
+    { "x": 3, "y": -2, "roomId": 0, "frozen": false },
+    { "x": -2, "y": 0, "roomId": 2, "frozen": false },
+    { "x": 0, "y": 0, "roomId": 0, "frozen": false },
+    { "x": 2, "y": 0, "roomId": 0, "frozen": false },
+    { "x": 4, "y": 0, "roomId": 1, "frozen": false },
+    { "x": 3, "y": 2, "roomId": 1, "frozen": false }
+  ]
+}

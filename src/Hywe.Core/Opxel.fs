@@ -2002,3 +2002,403 @@ module Opxel =
                 (HashSet<int64>(occSet))
                 { defaultBaseSelectionOptions with MaxEvaluations = maxEvals }
         optimizeBranchWithKeys sqn elv res.Host res.Children tre occSet
+
+    // --- Orthogonal-Grid Frontier Cell-Exchange Optimizer ---
+
+    let private isOddParity (sqn: Sqn) (x: int) (y: int) : bool =
+        match sqn with
+        | Vertical -> abs (y % 4) = 2
+        | Horizontal -> abs (x % 4) = 2
+
+    let private computeOrthoShift (sqn: Sqn) (keys: int64[]) : int =
+        let primary k =
+            match sqn with
+            | Vertical -> unpackX k
+            | Horizontal -> unpackY k
+        let odd, even =
+            keys |> Array.partition (fun k -> isOddParity sqn (unpackX k) (unpackY k))
+        match odd, even with
+        | [||], _ | _, [||] -> -1
+        | oddArr, evenArr ->
+            let evenMin = evenArr |> Array.minBy primary |> primary
+            let oddMin = oddArr |> Array.minBy primary |> primary
+            match oddMin < evenMin with
+            | true -> 1
+            | false -> -1
+
+    let private toRectKey (sqn: Sqn) (shift: int) (k: int64) : int64 =
+        let x, y = unpackX k, unpackY k
+        match sqn, isOddParity sqn x y with
+        | Vertical, true -> packXY (x + shift) y
+        | Horizontal, true -> packXY x (y + shift)
+        | _ -> k
+
+    let private fromRectKey (sqn: Sqn) (shift: int) (rk: int64) : int64 =
+        let rx, ry = unpackX rk, unpackY rk
+        match sqn, isOddParity sqn rx ry with
+        | Vertical, true -> packXY (rx - shift) ry
+        | Horizontal, true -> packXY rx (ry - shift)
+        | _ -> rk
+
+    let private orthoSteps = [| (2, 0); (-2, 0); (0, 2); (0, -2) |]
+    let private orthoQuadDirs = [| (-1, -1); (1, -1); (1, 1); (-1, 1) |]
+
+    let private rectPerimeter (rectSet: Set<int64>) : int =
+        rectSet
+        |> Seq.sumBy (fun rk ->
+            let rx, ry = unpackX rk, unpackY rk
+            orthoSteps
+            |> Array.sumBy (fun (dx, dy) ->
+                match Set.contains (packXY (rx + dx) (ry + dy)) rectSet with
+                | true -> 0
+                | false -> 1))
+
+    let private rectCorners (rectSet: Set<int64>) : int =
+        rectSet
+        |> Seq.sumBy (fun rk ->
+            let rx, ry = unpackX rk, unpackY rk
+            orthoQuadDirs
+            |> Array.sumBy (fun (sx, sy) ->
+                let hasX = Set.contains (packXY (rx + 2 * sx) ry) rectSet
+                let hasY = Set.contains (packXY rx (ry + 2 * sy)) rectSet
+                let hasDiag = Set.contains (packXY (rx + 2 * sx) (ry + 2 * sy)) rectSet
+                match hasX, hasY, hasDiag with
+                | false, false, _ -> 1
+                | true, true, false -> 1
+                | _ -> 0))
+
+    let private rectNotches (rectSet: Set<int64>) : int =
+        rectSet
+        |> Seq.sumBy (fun rk ->
+            let rx, ry = unpackX rk, unpackY rk
+            let hasL = Set.contains (packXY (rx - 2) ry) rectSet
+            let hasR = Set.contains (packXY (rx + 2) ry) rectSet
+            let hasU = Set.contains (packXY rx (ry - 2)) rectSet
+            let hasD = Set.contains (packXY rx (ry + 2)) rectSet
+            let count =
+                (match hasL with true -> 1 | false -> 0) +
+                (match hasR with true -> 1 | false -> 0) +
+                (match hasU with true -> 1 | false -> 0) +
+                (match hasD with true -> 1 | false -> 0)
+            // Penalize 1-cell protruding tabs (<= 1 orthogonal neighbor) and narrow bridges
+            match count <= 1, (not hasL && not hasR && hasU && hasD), (not hasU && not hasD && hasL && hasR) with
+            | true, _, _ -> 2
+            | _, true, _ | _, _, true -> 1
+            | _ -> 0)
+
+    let private rectForeignPocketCount (ownRect: Set<int64>) (otherRect: Set<int64>) : int =
+        ownRect
+        |> Seq.sumBy (fun rk ->
+            let rx, ry = unpackX rk, unpackY rk
+            let foreignNbrs =
+                orthoSteps
+                |> Array.sumBy (fun (dx, dy) ->
+                    match Set.contains (packXY (rx + dx) (ry + dy)) otherRect with
+                    | true -> 1
+                    | false -> 0)
+            // Penalize a cell deeply embedded inside a single neighbor (2+ or 3+ sides enclosed)
+            match foreignNbrs >= 3, foreignNbrs = 2 with
+            | true, _ -> 3
+            | _, true -> 1
+            | _ -> 0)
+    let private isConnectedImmutable (offsets: (int * int)[]) (cells: Set<int64>) : bool =
+        match Set.isEmpty cells || Set.count cells = 1 with
+        | true -> true
+        | false ->
+            let start = Set.minElement cells
+            let rec bfs visited frontier =
+                match Set.isEmpty frontier with
+                | true -> Set.count visited = Set.count cells
+                | false ->
+                    let nextFrontier =
+                        frontier
+                        |> Seq.collect (fun k ->
+                            let x, y = unpackX k, unpackY k
+                            offsets |> Seq.map (fun (dx, dy) -> packXY (x + dx) (y + dy)))
+                        |> Seq.filter (fun nk -> Set.contains nk cells && not (Set.contains nk visited))
+                        |> Set.ofSeq
+                    bfs (Set.union visited nextFrontier) nextFrontier
+            bfs (Set.singleton start) (Set.singleton start)
+
+    let private setsAdjacentHex (offsets: (int * int)[]) (a: Set<int64>) (b: Set<int64>) : bool =
+        let small, large =
+            match Set.count a <= Set.count b with
+            | true -> a, b
+            | false -> b, a
+        small
+        |> Seq.exists (fun k ->
+            let x, y = unpackX k, unpackY k
+            offsets |> Array.exists (fun (dx, dy) -> Set.contains (packXY (x + dx) (y + dy)) large))
+
+    let private frontierToward (toRect: int64 -> int64) (src: Set<int64>) (dstRect: Set<int64>) : int64[] =
+        src
+        |> Seq.filter (fun k ->
+            let rk = toRect k
+            let rx, ry = unpackX rk, unpackY rk
+            orthoSteps |> Array.exists (fun (dx, dy) -> Set.contains (packXY (rx + dx) (ry + dy)) dstRect))
+        |> Seq.toArray
+
+    let private uniqueRoomKeys (cxl: Cxl) : Set<int64> =
+        match cxl.Hxls with
+        | [||] -> Set.empty
+        | hxls ->
+            Array.append [| cxl.Base |] hxls
+            |> Array.map packHxl
+            |> Set.ofArray
+
+    /// <summary>
+    /// Objective summary for an orthogonalized layout: total rectilinear corners/notches and
+    /// total exposed perimeter edges across all rooms.
+    /// </summary>
+    type OrthogonalMetrics = {
+        Corners: int
+        Perimeter: int
+    }
+
+    /// <summary>
+    /// Evaluates the aggregate <see cref="OrthogonalMetrics"/> of a layout on its bijective
+    /// rectified orthogonal square grid (4-connected).
+    /// </summary>
+    let measureOrthogonalMetrics (sqn: Sqn) (cxls: Cxl[]) : OrthogonalMetrics =
+        let roomKeys = cxls |> Array.map uniqueRoomKeys
+        let allKeys = roomKeys |> Array.collect Set.toArray
+        let shift = computeOrthoShift sqn allKeys
+        let toRect = toRectKey sqn shift
+        let rectSets = roomKeys |> Array.map (Set.map toRect)
+        {
+            Corners = rectSets |> Array.sumBy rectCorners
+            Perimeter = rectSets |> Array.sumBy rectPerimeter
+        }
+
+    let private tryBestPairSwapWith
+        (scorer: Set<int64> -> Set<int64> -> int * int * int)
+        (offsets: (int * int)[])
+        (toRect: int64 -> int64)
+        (treeLinks: int[][])
+        (rooms: Set<int64>[])
+        (rectRooms: Set<int64>[])
+        (i: int)
+        (j: int) : (int64 * int64 * (int * int * int)) option =
+        let setA, setB = rooms.[i], rooms.[j]
+        let rectA, rectB = rectRooms.[i], rectRooms.[j]
+        let frontA = frontierToward toRect setA rectB
+        let frontB = frontierToward toRect setB rectA
+        let baseScore = scorer rectA rectB
+
+        let checkLinks roomIdx newRoomSet otherIdx otherSet =
+            treeLinks.[roomIdx]
+            |> Array.forall (fun nbrIdx ->
+                match nbrIdx = otherIdx with
+                | true -> setsAdjacentHex offsets newRoomSet otherSet
+                | false -> setsAdjacentHex offsets newRoomSet rooms.[nbrIdx])
+
+        match Set.count setA <= 1 || Set.count setB <= 1 || Array.isEmpty frontA || Array.isEmpty frontB with
+        | true -> None
+        | false ->
+            frontA
+            |> Seq.collect (fun ka -> frontB |> Seq.map (fun kb -> ka, kb))
+            |> Seq.fold (fun bestOpt (ka, kb) ->
+                let newA = setA |> Set.remove ka |> Set.add kb
+                let newB = setB |> Set.remove kb |> Set.add ka
+                let newRectA = rectA |> Set.remove (toRect ka) |> Set.add (toRect kb)
+                let newRectB = rectB |> Set.remove (toRect kb) |> Set.add (toRect ka)
+                let newScore = scorer newRectA newRectB
+                let curBest =
+                    match bestOpt with
+                    | Some (_, _, bs) -> bs
+                    | None -> baseScore
+                match newScore < curBest &&
+                      isConnectedImmutable offsets newA &&
+                      isConnectedImmutable offsets newB &&
+                      checkLinks i newA j newB &&
+                      checkLinks j newB i newA with
+                | true -> Some (ka, kb, newScore)
+                | false -> bestOpt) None
+
+    /// <summary>
+    /// Deterministically optimizes room boundaries via three layered rounds of multi-pass
+    /// 1-for-1 frontier cell exchanges between neighboring Coxels, evaluated on the intermediate
+    /// rectified 4-connected orthogonal square grid:
+    /// <list type="number">
+    /// <item><description>Corner &amp; perimeter reduction: collapses staggered staircases into clean blocks.</description></item>
+    /// <item><description>Notch &amp; pocket elimination: removes 1-cell protruding tabs and battlement teeth.</description></item>
+    /// <item><description>Final corner polish: straightens any steps opened by round 2.</description></item>
+    /// </list>
+    /// Strictly preserves every room's cell count, hexel connectivity, and required tree-link adjacencies.
+    /// </summary>
+    /// <param name="maxPasses">Maximum number of refinement passes per round (stops early at a fixed point).</param>
+    /// <param name="sqn">Traversal sequence defining lattice orientation and adjacency.</param>
+    /// <param name="cxls">Input Coxels to optimize.</param>
+    /// <returns>Optimized Coxel array with updated <c>Base</c> and <c>Hxls</c> ownership.</returns>
+    let optimizeOrthogonalExchange (maxPasses: int) (sqn: Sqn) (cxls: Cxl[]) : Cxl[] =
+        match cxls.Length <= 1 || maxPasses <= 0 with
+        | true -> cxls
+        | false ->
+            let offsets = neighborOffsets sqn
+            let treeLinks = buildTreeLinks cxls
+            let initialRooms = cxls |> Array.map uniqueRoomKeys
+            let shift = initialRooms |> Array.collect Set.toArray |> computeOrthoShift sqn
+            let toRect = toRectKey sqn shift
+            let initialRects = initialRooms |> Array.map (Set.map toRect)
+            let pairs =
+                seq {
+                    for i = 0 to cxls.Length - 2 do
+                        for j = i + 1 to cxls.Length - 1 do
+                            yield i, j
+                }
+                |> Seq.toArray
+
+            // Round 1 & 3 scorer: minimize total corners, then perimeter
+            let cornerScorer (a: Set<int64>) (b: Set<int64>) =
+                rectCorners a + rectCorners b, rectPerimeter a + rectPerimeter b, rectNotches a + rectNotches b
+
+            // Round 2 scorer: eliminate 1-cell battlement tabs and enclosed pockets, then corners & perimeter
+            let notchScorer (a: Set<int64>) (b: Set<int64>) =
+                let pockets = rectForeignPocketCount a b + rectForeignPocketCount b a
+                rectNotches a + rectNotches b + pockets, rectCorners a + rectCorners b, rectPerimeter a + rectPerimeter b
+
+            let runSinglePass scorer (rooms: Set<int64>[]) (rects: Set<int64>[]) =
+                pairs
+                |> Array.fold (fun (curRooms, curRects, changed) (i, j) ->
+                    match tryBestPairSwapWith scorer offsets toRect treeLinks curRooms curRects i j with
+                    | None -> curRooms, curRects, changed
+                    | Some (ka, kb, _) ->
+                        let newA = curRooms.[i] |> Set.remove ka |> Set.add kb
+                        let newB = curRooms.[j] |> Set.remove kb |> Set.add ka
+                        let newRectA = curRects.[i] |> Set.remove (toRect ka) |> Set.add (toRect kb)
+                        let newRectB = curRects.[j] |> Set.remove (toRect kb) |> Set.add (toRect ka)
+                        let nextRooms =
+                            curRooms |> Array.mapi (fun idx s ->
+                                match idx = i, idx = j with
+                                | true, _ -> newA
+                                | _, true -> newB
+                                | _ -> s)
+                        let nextRects =
+                            curRects |> Array.mapi (fun idx s ->
+                                match idx = i, idx = j with
+                                | true, _ -> newRectA
+                                | _, true -> newRectB
+                                | _ -> s)
+                        nextRooms, nextRects, true) (rooms, rects, false)
+
+            let rec runRound scorer remaining rooms rects =
+                match remaining <= 0 with
+                | true -> rooms, rects
+                | false ->
+                    let nextRooms, nextRects, changed = runSinglePass scorer rooms rects
+                    match changed with
+                    | true -> runRound scorer (remaining - 1) nextRooms nextRects
+                    | false -> nextRooms, nextRects
+
+            let tryBestExteriorSlide
+                (roomIdx: int)
+                (rooms: Set<int64>[])
+                (rects: Set<int64>[])
+                (occupiedRect: Set<int64>) : (int64 * int64) option =
+                let setR = rooms.[roomIdx]
+                let rectR = rects.[roomIdx]
+                let scoreR r = rectNotches r, rectCorners r, rectPerimeter r
+                let baseScore = scoreR rectR
+
+                let teeth =
+                    setR
+                    |> Seq.filter (fun k ->
+                        let rk = toRect k
+                        let rx, ry = unpackX rk, unpackY rk
+                        let hasL = Set.contains (packXY (rx - 2) ry) rectR
+                        let hasR = Set.contains (packXY (rx + 2) ry) rectR
+                        let hasU = Set.contains (packXY rx (ry - 2)) rectR
+                        let hasD = Set.contains (packXY rx (ry + 2)) rectR
+                        let ownCnt =
+                            (match hasL with true -> 1 | false -> 0) +
+                            (match hasR with true -> 1 | false -> 0) +
+                            (match hasU with true -> 1 | false -> 0) +
+                            (match hasD with true -> 1 | false -> 0)
+                        let touchesVoid =
+                            orthoSteps
+                            |> Array.exists (fun (dx, dy) ->
+                                not (Set.contains (packXY (rx + dx) (ry + dy)) occupiedRect))
+                        touchesVoid && ownCnt <= 2)
+                    |> Seq.toArray
+
+                let pockets =
+                    rectR
+                    |> Seq.collect (fun rk ->
+                        let rx, ry = unpackX rk, unpackY rk
+                        orthoSteps |> Seq.map (fun (dx, dy) -> packXY (rx + dx) (ry + dy)))
+                    |> Seq.distinct
+                    |> Seq.filter (fun pk ->
+                        not (Set.contains pk occupiedRect) &&
+                        (let px, py = unpackX pk, unpackY pk
+                         let ownNbrs =
+                             orthoSteps
+                             |> Array.sumBy (fun (dx, dy) ->
+                                 match Set.contains (packXY (px + dx) (py + dy)) rectR with
+                                 | true -> 1
+                                 | false -> 0)
+                         ownNbrs >= 2))
+                    |> Seq.toArray
+
+                let checkLinks newRoomSet =
+                    treeLinks.[roomIdx]
+                    |> Array.forall (fun nbrIdx -> setsAdjacentHex offsets newRoomSet rooms.[nbrIdx])
+
+                match Set.count setR <= 1 || Array.isEmpty teeth || Array.isEmpty pockets with
+                | true -> None
+                | false ->
+                    teeth
+                    |> Seq.collect (fun tk -> pockets |> Seq.map (fun pk -> tk, pk))
+                    |> Seq.fold (fun bestOpt (tk, pk) ->
+                        let newHexK = fromRectKey sqn shift pk
+                        let newRoom = setR |> Set.remove tk |> Set.add newHexK
+                        let newRect = rectR |> Set.remove (toRect tk) |> Set.add pk
+                        let newScore = scoreR newRect
+                        let curBest =
+                            match bestOpt with
+                            | Some (_, _, bs) -> bs
+                            | None -> baseScore
+                        match newScore < curBest &&
+                              isConnectedImmutable offsets newRoom &&
+                              checkLinks newRoom with
+                        | true -> Some (tk, pk, newScore)
+                        | false -> bestOpt) None
+                    |> Option.map (fun (tk, pk, _) -> tk, pk)
+
+            let runExteriorPass (rooms: Set<int64>[]) (rects: Set<int64>[]) =
+                [| 0 .. cxls.Length - 1 |]
+                |> Array.fold (fun (curRooms, curRects, changed) idx ->
+                    let occRect = curRects |> Array.fold Set.union Set.empty
+                    match tryBestExteriorSlide idx curRooms curRects occRect with
+                    | None -> curRooms, curRects, changed
+                    | Some (tk, pk) ->
+                        let newHexK = fromRectKey sqn shift pk
+                        let newRoom = curRooms.[idx] |> Set.remove tk |> Set.add newHexK
+                        let newRect = curRects.[idx] |> Set.remove (toRect tk) |> Set.add pk
+                        let nextRooms = curRooms |> Array.mapi (fun k s -> match k = idx with true -> newRoom | false -> s)
+                        let nextRects = curRects |> Array.mapi (fun k s -> match k = idx with true -> newRect | false -> s)
+                        nextRooms, nextRects, true) (rooms, rects, false)
+
+            let rec runExteriorRound remaining rooms rects =
+                match remaining <= 0 with
+                | true -> rooms, rects
+                | false ->
+                    let nextRooms, nextRects, changed = runExteriorPass rooms rects
+                    match changed with
+                    | true -> runExteriorRound (remaining - 1) nextRooms nextRects
+                    | false -> nextRooms, nextRects
+
+            // Layered 4-round refinement: corners -> notches/pockets -> exterior tooth slides -> final polish
+            let r1Rooms, r1Rects = runRound cornerScorer maxPasses initialRooms initialRects
+            let r2Rooms, r2Rects = runRound notchScorer maxPasses r1Rooms r1Rects
+            let r3Rooms, r3Rects = runExteriorRound maxPasses r2Rooms r2Rects
+            let finalRooms, _ = runRound cornerScorer maxPasses r3Rooms r3Rects
+
+            Array.map2 (fun (cxl: Cxl) (keys: Set<int64>) ->
+                let _, _, elv = hxlCrd cxl.Base
+                let hxls = keys |> Set.toArray |> Array.map (unpackAV elv)
+                let newBase =
+                    match Set.contains (packHxl cxl.Base) keys, Array.tryHead hxls with
+                    | true, _ -> cxl.Base
+                    | false, Some h -> h
+                    | false, None -> cxl.Base
+                { cxl with Base = newBase; Hxls = hxls }) cxls finalRooms

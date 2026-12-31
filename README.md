@@ -77,6 +77,7 @@ graph TD
         Lexel[Lexel: AST Grammar & Tokenizer]
         Hexel[Hexel: Atomic Substrate & Q24 Sequences]
         Goxel[Goxel: Boundary Rasterization & Polygon Cleanup]
+        Asxel[Asxel: Modular Decomposition & Assembly]
         Coxel[Coxel: Synchronous Clustering & Perimeters]
         Opxel[Opxel: Branch Resilience & Layout Optimization]
         Xyxel[Xyxel: Planar Level Orchestration]
@@ -97,6 +98,9 @@ graph TD
     Xyxel --> Zaxel
     Nexel --> SpatialEnsemble
     Zaxel --> SpatialEnsemble
+    Coxel --> Asxel
+    Goxel --> Asxel
+    Asxel --> SpatialEnsemble
     SpatialEnsemble --> Mexel
     Mexel --> AnalysisOut
 ```
@@ -109,6 +113,7 @@ graph TD
 | **Program Intent** | `Lexel` | AST tokenization and parent-child hierarchy validation | Abstract Program Tree |
 | **Spatial Discretization** | `Hexel` | Coordinate allocation, packed `int64` lookups, & $Q_{24}$ operators | Tagged Integer Triples `(AV\|RV\|EX)` |
 | **Site Geometry** | `Goxel` | Boundary/island rasterization, polygon cleanup, & hole-area math | Occupancy Masks & Clean Contours |
+| **Assembly / Decomposition** | `Asxel` | *Assembly* spinoff: pluggable 2x lattice decomposition (`perimeterLoops`, `irregularHexagons`, `staggeredSquares`, `orthogonalBlocks`) & edge-dissolved loops | Outer/Hole `LoopSet`s & Sub-Cells |
 | **Spatial Clustering** | `Coxel` | Synchronous cluster growth, adjacency (`cxlAdj`), & donut perimeters | Clustered Tile Envelopes |
 | **Layout Optimization** | `Opxel` | *Optimization* spinoff: branch repair, contiguity, & ledger rebalancing | Connected, Balanced Envelopes |
 | **Planar Configuration** | `Xyxel` | Single-level orchestration, boundary fitting, & rotation sweeps | Planar Level Layout |
