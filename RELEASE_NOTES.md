@@ -6,12 +6,40 @@ All notable changes to the `Hywe.Core` NuGet package and engine are documented i
 
 ## [Unreleased]
 
+---
+
+## [2026.12.31] — 2026-12-31
+
 ### Added
+- **`Hywe.Core.Asxel`**: Added pure topological and discrete geometric assembly module (`Asxel.fs`) in 2× integer lattice space with orthogonal exchange support, applied across 3D, Batch, and static SVG/PNG exports, plus an icon-only pattern switcher in the UI.
 - **`Hywe.Core.Mexel`**: Added deterministic 3D volumetric and environmental massing analysis and optimization:
   - `MassingMetrics` & `analyzeMassing`: computes total voxels, footprint cells, active levels, structural overhangs, exposed side/roof faces, surface-to-volume ratio, solar self-shading, and dual-aspect exposure (combining `Base` and `Hxls`, ignoring `RV`/`EX` placeholders).
   - `groupByElevation`: groups flat `Cxl[]` outputs into elevation-ordered level buckets.
   - `MassingWeights`, `defaultMassingWeights`, `MassingOptimizationResult`, `optimizeMassingStack`, and `optimizeMassingStackWith`: deterministic coordinate-descent upper-floor alignment minimizing overhangs, shading, and S/V ratio with optional per-level blocked-cell masks.
-- **`Hywe.Web`**: Wired `Mexel.groupByElevation` and `Mexel.analyzeMassing` into the **3D** panel (`ViewPanel`) to display building-wide massing KPI cards (Overhangs, S/V Ratio, Self-Shaded, Dual-Aspect) from host-filtered `viewCxls`, keeping the **Analyze** panel strictly per-level.
+  - Opt-in simulated annealing joint base-selection optimizer and updated `scoreLayout` weighting (`AreaFit` at `0.30` with `<85%` count-fidelity penalty).
+- **`Hywe.Core.Opxel` / `Xyxel` / `Coxel`**:
+  - Deterministic quantum-inspired base selector in `Opxel` wired as a gated shortfall fallback in `Xyxel`, with XY-inspired boundary swaps.
+  - O(N) zero-RNG subtree-aware hub seeding and multi-hop BFS `chainRebalanceLedger` in `Opxel.fs`.
+  - Hyquan triangle-compactness growth scoring backported into `Opxel.growLedgerToBudget`.
+  - Max-cut daylighting scoring for `AutoCourts` growth and non-mutating `TreeLinks` / `canCarveSafely` guards for `tryBridgeToExistingCourt` (Hotel 61-room benchmark: 61/61, Exp 98.4%, Total 80.31, Adj=true).
+  - Room overgrow cap with low-to-high free hexel redistribution to inadequate coxels.
+- **Canonical `PatchHandoff` v1.0**: Added spec, JSON schemas, fixtures, and validator.
+- **`Hywe.Web` — 3D Massing, Home & Exports**:
+  - Added `HomePanel` shopfront landing page, unified bot bar, rectangular boundary normalization, and boundary auto-activation.
+  - Wired `Mexel.groupByElevation` and `Mexel.analyzeMassing` into the **3D** panel (`ViewPanel`) with inline KPI range gauges above the WebGPU canvas, clean white 3D cards, and cached WebGPU pipelines/bundles with a dirty-flag render loop.
+  - Thin white SVG loop borders, room color grouping by base label (keeping root color), and multi-line wrapped/density-scaled room labels matching legend casing.
+- **Multilingual i18n & RTL Support**:
+  - Added Arabic/Urdu RTL support, mirrored toolbars/controls, localized flowchart/report/adjacency labels, and 3-wave panel-wise lazy i18n loading.
+  - Kept `SrcOfTrth` permanently in English via display-label overlay, with localStorage English title/author baseline, automatic untranslated-key cache repair, and live Groq/Gemini model discovery with 429 retry fallback in the worker.
+  - Moved worker HTTP, hashing, and transliteration from JS to idiomatic F# with reflection-free `Utf8JsonWriter` serialization for trimmed Blazor WASM.
+- **Tests**: Added multi-spec VR/HR connectivity and determinism stress tests.
+
+### Fixed
+- Enforced parent-child connectivity across ledger transfers and base selectors.
+- Fixed RTL positioning for the `HomePanel` language dropdown and `Install` button contrast.
+- Refined `TutorialAutoPlay` to start paused on the welcome step and load tutorial locale on demand.
+
+**Full Changelog**: https://github.com/vykrum/Hywe/compare/v2026.12.20...v2026.12.31
 
 ---
 
