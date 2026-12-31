@@ -532,6 +532,114 @@ module Opxel =
                 | true -> step (stepsLeft - 1)
         step maxSteps
 
+    /// Multi-hop BFS pressure-chain rebalancing: shifts surplus cells from over-allocated rooms
+    /// to starved rooms across intermediate rooms (each intermediate gains 1 and loses 1, keeping
+    /// its exact count) while preserving connectivity, base cells, and TreeLinks adjacency.
+    let private chainRebalanceLedger (offsets: (int * int)[]) (ledger: SpatialLedger) (targets: int[]) (maxChains: int) =
+        let n = targets.Length
+        let countOf i = ledgerCellCount ledger i
+        let buildAdj () =
+            let adj = Array.init n (fun _ -> HashSet<int>())
+            for kv in ledger.Owners do
+                let k, owner = kv.Key, kv.Value
+                let x, y = unpackX k, unpackY k
+                for i = 0 to offsets.Length - 1 do
+                    let dx, dy = offsets.[i]
+                    let mutable nbOwner = -1
+                    if ledger.Owners.TryGetValue(packXY (x + dx) (y + dy), &nbOwner) && nbOwner <> owner then
+                        adj.[owner].Add(nbOwner) |> ignore
+            adj
+
+        let tryPushAlongPath (path: int[]) : bool =
+            // path = [| defIdx; r_1; ...; donIdx |] -> push 1 cell per hop toward defIdx
+            let moved = ResizeArray<int * int * int64>()
+            let mutable ok = true
+            let mutable hop = 0
+            while ok && hop < path.Length - 1 do
+                let receiver = path.[hop]
+                let giver = path.[hop + 1]
+                let recvBucket = ledger.Buckets.[receiver]
+                let mutable picked = false
+                let candBuf = ResizeArray<int64>()
+                for key in ledger.Buckets.[giver] do
+                    if key <> ledger.Bases.[giver] then
+                        let x, y = unpackX key, unpackY key
+                        let mutable touchesRecv = false
+                        let mutable d = 0
+                        while not touchesRecv && d < offsets.Length do
+                            let dx, dy = offsets.[d]
+                            if recvBucket.Contains(packXY (x + dx) (y + dy)) then touchesRecv <- true
+                            d <- d + 1
+                        if touchesRecv then candBuf.Add(key)
+                candBuf.Sort()
+                let mutable ci = 0
+                while not picked && ci < candBuf.Count do
+                    let key = candBuf.[ci]
+                    ci <- ci + 1
+                    if transferLedgerCell offsets ledger giver receiver key then
+                        moved.Add(giver, receiver, key)
+                        picked <- true
+                if not picked then
+                    ok <- false
+                hop <- hop + 1
+            if not ok then
+                // Rollback all earlier hops in reverse order (best-effort restore)
+                for m = moved.Count - 1 downto 0 do
+                    let giver, receiver, key = moved.[m]
+                    if ledger.Buckets.[receiver].Contains(key) then
+                        ledger.Buckets.[receiver].Remove(key) |> ignore
+                        ledger.Buckets.[giver].Add(key) |> ignore
+                        ledger.Owners.[key] <- giver
+            ok
+
+        let mutable chainsLeft = maxChains
+        let mutable anyProgress = true
+        while anyProgress && chainsLeft > 0 do
+            anyProgress <- false
+            let deficits =
+                [| 0 .. n - 1 |]
+                |> Array.filter (fun i -> countOf i < targets.[i])
+                |> Array.sortBy (fun i -> float (countOf i) / float (max 1 targets.[i]), i)
+            if deficits.Length > 0 then
+                let adj = buildAdj ()
+                let mutable dIdx = 0
+                while not anyProgress && dIdx < deficits.Length do
+                    let defIdx = deficits.[dIdx]
+                    dIdx <- dIdx + 1
+                    let defCount = countOf defIdx
+                    let defTarget = max 1 targets.[defIdx]
+                    // BFS from defIdx to find the closest eligible surplus donor
+                    let prev = Array.create n -1
+                    let visited = Array.zeroCreate<bool> n
+                    visited.[defIdx] <- true
+                    let q = Queue<int>()
+                    q.Enqueue(defIdx)
+                    let mutable foundDonor = -1
+                    while foundDonor = -1 && q.Count > 0 do
+                        let cur = q.Dequeue()
+                        let nbrs = adj.[cur] |> Seq.sort |> Seq.toArray
+                        for nb in nbrs do
+                            if not visited.[nb] then
+                                visited.[nb] <- true
+                                prev.[nb] <- cur
+                                let cNb = countOf nb
+                                let tNb = max 1 targets.[nb]
+                                if cNb > 1 && (cNb - 1) * defTarget > (defCount + 1) * tNb then
+                                    foundDonor <- nb
+                                else
+                                    q.Enqueue(nb)
+                    if foundDonor <> -1 then
+                        // Reconstruct path [| defIdx; ...; foundDonor |]
+                        let pathList = ResizeArray<int>()
+                        let mutable p = foundDonor
+                        while p <> -1 do
+                            pathList.Add(p)
+                            p <- prev.[p]
+                        pathList.Reverse()
+                        if tryPushAlongPath (pathList.ToArray()) then
+                            anyProgress <- true
+                            chainsLeft <- chainsLeft - 1
+
     let private compactifyLedger (offsets: (int * int)[]) (occSet: HashSet<int64>) (ledger: SpatialLedger) (targets: int[]) (maxPasses: int) : bool =
         let neighborIds = Array.zeroCreate<int> 6
         let neighborCnts = Array.zeroCreate<int> 6
@@ -987,6 +1095,8 @@ module Opxel =
                 growLedgerToBudget offsets hostSet ledger targets false
                 growLedgerToBudget offsets hostSet ledger targets true
                 rebalanceLedger offsets ledger targets ratioMode maxRebalanceSteps
+                if ratioMode then
+                    chainRebalanceLedger offsets ledger targets (max 32 (targets.Length * 4))
                 growLedgerToBudget offsets hostSet ledger targets false
                 cycle (cyclesLeft - 1)
         cycle cycles

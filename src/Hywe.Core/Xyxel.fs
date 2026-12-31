@@ -364,6 +364,50 @@ module Xyxel =
         let _, _, elv = hxlCrd rootCxl.Base
         let baseOccKeys = hxlKeySet nextOcc
 
+        // Precompute descendant counts per Refid in one deterministic O(N) pass so hub children
+        // (parents of large subtrees, e.g. Lobby2/Lobby3) claim the widest open perimeter sector.
+        let descCounts =
+            let childrenMap = System.Collections.Generic.Dictionary<string, ResizeArray<string>>()
+            for grp in ctx.ScaledTree do
+                if grp.Length >= 2 then
+                    let pId = prpVlu (let (r, _, _) = grp.[0] in r)
+                    let list =
+                        match childrenMap.TryGetValue(pId) with
+                        | true, l -> l
+                        | _ ->
+                            let l = ResizeArray<string>()
+                            childrenMap.[pId] <- l
+                            l
+                    for i = 1 to grp.Length - 1 do
+                        let cId = prpVlu (let (r, _, _) = grp.[i] in r)
+                        list.Add(cId)
+            let memo = System.Collections.Generic.Dictionary<string, int>()
+            let rec countDesc (id: string) =
+                match memo.TryGetValue(id) with
+                | true, v -> v
+                | _ ->
+                    let mutable total = 0
+                    match childrenMap.TryGetValue(id) with
+                    | true, kids ->
+                        for k in kids do
+                            total <- total + 1 + countDesc k
+                    | _ -> ()
+                    memo.[id] <- total
+                    total
+            for grp in ctx.ScaledTree do
+                for (r, _, _) in grp do
+                    countDesc (prpVlu r) |> ignore
+            memo
+
+        let weightsForGroup (grp: (Prp*Prp*Prp)[]) =
+            if grp.Length <= 1 then [||]
+            else
+                Array.init (grp.Length - 1) (fun i ->
+                    let cid = prpVlu (let (r, _, _) = grp.[i + 1] in r)
+                    match descCounts.TryGetValue(cid) with
+                    | true, v -> v
+                    | _ -> 0)
+
         let rec buildTree (tre : (Prp*Prp*Prp)[][]) acc (occKeys: System.Collections.Generic.HashSet<int64>) =
             match tre with 
             | [||] -> acc
@@ -375,7 +419,8 @@ module Xyxel =
                     let host = acc.[idx]
                     let expectedChildren = group.Length - 1
                     let occSnapshot = System.Collections.Generic.HashSet<int64>(occKeys)
-                    let rawHost, rawChildren = Coxel.coxelChildrenWithKeys seq elv host group occKeys
+                    let childWeights = weightsForGroup group
+                    let rawHost, rawChildren = Coxel.coxelChildrenWithKeysWeighted seq elv host group childWeights occKeys
                     let updatedHost, newCxls = Opxel.optimizeBranchWithKeys seq elv rawHost rawChildren group occKeys
                     let hasShortfall (h: Cxl) (cxls: Cxl[]) =
                         cxls.Length < expectedChildren

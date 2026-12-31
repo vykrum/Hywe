@@ -456,6 +456,60 @@ module Coxel =
         updatedHost, children, verifiedOcc
 
     /// <summary>
+    /// Selects <paramref name="needed"/> perimeter seed cells around the host centroid,
+    /// optionally steering the child with the largest descendant subtree into the most open angular sector.
+    /// Zero RNG: identical inputs always produce bit-identical outputs.
+    /// </summary>
+    let private selectChildSeedsWeighted
+        (offsets: (int * int)[])
+        (hostHxls: Hxl[])
+        (viableSeeds: Hxl[])
+        (needed: int)
+        (childWeights: int[])
+        (occSet: System.Collections.Generic.HashSet<int64>) =
+        let baseSeeds = selectChildSeeds offsets hostHxls viableSeeds needed occSet
+        if baseSeeds.Length <= 1 || childWeights.Length <> baseSeeds.Length then
+            baseSeeds
+        else
+            let maxW = childWeights |> Array.max
+            let minW = childWeights |> Array.min
+            // Only rotate sectors for genuine multi-room hubs (descendant count >= 3)
+            if maxW < 3 || maxW <= minW then
+                baseSeeds
+            else
+                // Compute open-neighbor score for each chosen sector seed and rotate/assign deterministically
+                // so the highest-weight hub child gets the seed facing the widest open frontier.
+                let hostSet = hxlKeySet hostHxls
+                let seedScores =
+                    baseSeeds |> Array.map (fun h -> openNeighborCountKey offsets occSet hostSet (packHxl h))
+                let bestSectorIdx =
+                    [| 0 .. seedScores.Length - 1 |]
+                    |> Array.maxBy (fun i -> seedScores.[i], -i)
+                let hubChildIdx =
+                    [| 0 .. childWeights.Length - 1 |]
+                    |> Array.maxBy (fun i -> childWeights.[i], -i)
+                if hubChildIdx = bestSectorIdx then
+                    baseSeeds
+                else
+                    // Rotate sector ring deterministically so hubChildIdx lands on bestSectorIdx
+                    // while preserving contiguous sibling angular ordering.
+                    let m = baseSeeds.Length
+                    let shift = (bestSectorIdx - hubChildIdx + m) % m
+                    Array.init m (fun i -> baseSeeds.[(i + shift) % m])
+
+    /// <summary>
+    /// High-performance variant of <see cref="coxelChildrenWithKeys"/> that accepts per-child subtree
+    /// descendant weights so hub children (parents of many descendants) claim the most open frontier sector.
+    /// </summary>
+    let coxelChildrenWithKeysWeighted (sqn : Sqn) (elv : int) (bsCx : Cxl) (tre : (Prp*Prp*Prp)[]) (childWeights : int[]) (occSet : System.Collections.Generic.HashSet<int64>) =
+        let offsets = neighborOffsets sqn
+        let cnt = (Array.length tre) - 1
+        let finalParentHxls, chHx = expandHostForChildren offsets elv bsCx cnt occSet
+        let initialHost = { bsCx with Hxls = finalParentHxls }
+        let chBs = selectChildSeedsWeighted offsets finalParentHxls chHx cnt childWeights occSet
+        synthesizeChildrenWithSeeds sqn elv initialHost tre occSet chBs
+
+    /// <summary>
     /// High-performance variant of <see cref="coxelChildren"/> that threads a caller-owned <c>HashSet&lt;int64&gt;</c>
     /// of occupied keys, expanding the host if needed, selecting child seeds, and synthesizing child Coxels.
     /// </summary>

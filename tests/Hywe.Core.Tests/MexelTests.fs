@@ -366,6 +366,37 @@ module MexelTests =
         Assert.Equal(res1.MetricsBefore.TotalVoxels, res1.MetricsAfter.TotalVoxels)
 
     [<Fact>]
+    let ``Hotel 61-room floor layout spans full site with hub seeding and determinism`` () =
+        let sqn = Hexel.Sqn.VRCCSW
+        let spec =
+            "L0(Q=VRCCSW/L=0/W=90/H=40/X=0/E=0/B=0/O=0,0,20,0,32,7,52,0,83,7,86,34,76,40,4,40,7,20,0,14/I=/T=3)" +
+            "(1/50/Lobby)" +
+            "(1.1/40/Room2)(1.1.1/20/Bath2)(1.2/40/Room3)(1.2.1/20/Bath3)(1.3/40/Room4)(1.3.1/20/Bath4)(1.4/40/Room5)(1.4.1/20/Bath5)" +
+            "(1.5/40/Room6)(1.5.1/20/Bath6)(1.6/40/Room7)(1.6.1/20/Bath7)(1.7/40/Room8)(1.7.1/20/Bath8)(1.8/40/Room9)(1.8.1/20/Bath9)(1.9/40/Room10)(1.9.1/20/Bath10)" +
+            "(1.10/50/Lobby2)" +
+            "(1.10.1/40/Room11)(1.10.1.1/20/Bath11)(1.10.2/40/Room12)(1.10.2.1/20/Bath12)(1.10.3/40/Room13)(1.10.3.1/20/Bath13)(1.10.4/40/Room14)(1.10.4.1/20/Bath14)" +
+            "(1.10.5/40/Room15)(1.10.5.1/20/Bath15)(1.10.6/40/Room16)(1.10.6.1/20/Bath16)(1.10.7/40/Room17)(1.10.7.1/20/Bath17)(1.10.8/40/Room18)(1.10.8.1/20/Bath18)(1.10.9/40/Room19)(1.10.9.1/20/Bath19)(1.10.10/40/Room20)(1.10.10.1/20/Bath20)" +
+            "(1.10.11/50/Lobby3)" +
+            "(1.10.11.1/40/Room21)(1.10.11.1.1/20/Bath21)(1.10.11.2/40/Room22)(1.10.11.2.1/20/Bath22)(1.10.11.3/40/Room23)(1.10.11.3.1/20/Bath23)(1.10.11.4/40/Room24)(1.10.11.4.1/20/Bath24)(1.10.11.5/40/Room25)(1.10.11.5.1/20/Bath25)(1.10.11.6/40/Room26)(1.10.11.6.1/20/Bath26)(1.10.11.7/40/Room27)(1.10.11.7.1/20/Bath27)(1.10.11.8/40/Room28)(1.10.11.8.1/20/Bath28)(1.10.11.9/40/Room29)(1.10.11.9.1/20/Bath29)(1.10.11.10/40/Room30)(1.10.11.10.1/20/Bath30)"
+        let rooms1, _, _, _ = Zaxel.generateMultiLevelLayout spec "0,0" [||] None None None
+        let rooms2, _, _, _ = Zaxel.generateMultiLevelLayout spec "0,0" [||] None None None
+        let maxX = rooms1 |> Array.collect (fun r -> r.Hxls) |> Array.map (fun h -> let x, _, _ = Hexel.hxlCrd h in x) |> Array.max
+        let totalCells = rooms1 |> Array.sumBy (fun r -> r.Hxls.Length)
+        Assert.True(rooms1.Length >= 58, $"Expected >= 58 rooms created (got {rooms1.Length}).")
+        Assert.True(totalCells >= 700, $"Expected >= 700 hexels utilized (got {totalCells}).")
+        Assert.True(maxX >= 80, $"Expected layout to span right side of 90-wide site (maxX={maxX}).")
+        let exps = Coxel.cxlExp rooms1 sqn 0
+        let metrics = Mexel.analyzeLayout rooms1 exps 0
+        let score = Mexel.scoreLayout Mexel.defaultScoringWeights metrics rooms1
+        Assert.True(score.AllRequiredAdjacenciesMet, "Expected all parent-child adjacencies met.")
+        // Bit-identical determinism across runs
+        let canon (rs: Coxel.Cxl[]) =
+            rs |> Array.map (fun r ->
+                let cs = r.Hxls |> Array.map Hexel.hxlCrd |> Array.sort |> Array.map string |> String.concat ";"
+                $"{Coxel.prpVlu r.Rfid}|{cs}") |> String.concat "\n"
+        Assert.Equal(canon rooms1, canon rooms2)
+
+    [<Fact>]
     let ``analyzeMassing includes distinct Base cell and ignores RV/EX placeholders`` () =
         let sqn = Hexel.Sqn.VRCCEE
         let b = Hexel.Hxl.AV(0, 0, 0) |> Hexel.hxlVld sqn
