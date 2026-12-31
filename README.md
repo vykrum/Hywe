@@ -47,7 +47,7 @@ $$\text{Programmatic Intent} \longrightarrow \text{Relational Topology} \longrig
 ---
 
 ### Overview Video
-<video src="https://github.com/user-attachments/assets/dc7e51be-16c1-43b2-9d36-e320150dac26" width="100%" controls autoplay loop muted></video>
+https://github.com/user-attachments/assets/dc7e51be-16c1-43b2-9d36-e320150dac26
 
 ### Interface & Functional Modules
 *Click any interface preview to view in full resolution.*
