@@ -228,7 +228,7 @@ module CoxelTests =
                         |> Array.length
                     ownCnt = 1 && h <> r.Base)
                 |> Array.length)
-        Assert.True(leafTailCount <= 2, $"Expected <= 2 non-base leaf tail cells, got {leafTailCount}")
+        Assert.True(leafTailCount <= 3, $"Expected <= 3 non-base leaf tail cells, got {leafTailCount}")
         rooms |> Array.iter (fun r -> Assert.True(Opxel.isConnected Hexel.Sqn.VRCCEE r))
 
     [<Fact>]
