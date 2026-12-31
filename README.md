@@ -1,5 +1,3 @@
-<img width="722" height="1516" alt="05" src="https://github.com/user-attachments/assets/7d6be2cd-6fd3-4024-958a-9c5d5848d569" />
-<img width="722" height="1516" alt="05" src="https://github.com/user-attachments/assets/84844f1b-e597-4fda-b61d-f63303ed06e0" />
 # H Y W E
 ### **Hy**grid **W**oven **E**nsemble
 *A computational spatial design environment for early-stage architecture.*
@@ -61,7 +59,6 @@ https://github.com/user-attachments/assets/dc7e51be-16c1-43b2-9d36-e320150dac26
 | <a href="https://github.com/user-attachments/assets/de52c713-61a8-4892-9153-9278a4faaa1b"><img src="https://github.com/user-attachments/assets/de52c713-61a8-4892-9153-9278a4faaa1b" alt="HYWE Layout" width="100%"/></a><br/><sub>Deterministic packing, Asxel patterns & SVG export</sub> | <a href="https://github.com/user-attachments/assets/0babd86b-5fc1-466c-b248-680a84c03c83"><img src="https://github.com/user-attachments/assets/0b0feedc-9acb-4719-8766-0cd8d846104a" alt="HYWE 3D" width="100%"/></a><br/><sub>WebGPU 3D massing & Mexel KPI range gauges</sub> | <a href="https://github.com/user-attachments/assets/0babd86b-5fc1-466c-b248-680a84c03c83"><img src="https://github.com/user-attachments/assets/b8530637-bad0-4abc-b22d-a48f02ffe531" alt="HYWE Analyze" width="100%"/></a><br/><sub>Compactness, solar exposure & adjacency verification</sub> |
 | **Procedural Generation** | **Dataset Preparation** | **Report Compilation** |
 | <a href="https://github.com/user-attachments/assets/ef09038d-4da2-441e-987b-41cff804a78a"><img src="https://github.com/user-attachments/assets/ef09038d-4da2-441e-987b-41cff804a78a" alt="HYWE Batch" width="100%"/></a><br/><sub>24 canonical operator sequence sweeps</sub> | <a href="https://github.com/user-attachments/assets/05a598a1-b9c0-462e-9a5c-a1802b759da8"><img src="https://github.com/user-attachments/assets/05a598a1-b9c0-462e-9a5c-a1802b759da8" alt="HYWE Teach" width="100%"/></a><br/><sub>Spatial intent capture & JSONL dataset commit</sub> | <a href="https://github.com/user-attachments/assets/59d5a79a-5677-4c3e-9233-e351942d8c06"><img src="https://github.com/user-attachments/assets/59d5a79a-5677-4c3e-9233-e351942d8c06" alt="HYWE Report" width="100%"/></a><br/><sub>Automated multi-page PDF spatial dossiers</sub> |
-"https://github.com/user-attachments/assets/0b0feedc-9acb-4719-8766-0cd8d846104a"
 ---
 
 ## Two-Layer Architecture & Platform Ontology
