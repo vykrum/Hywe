@@ -113,6 +113,7 @@ let initModel =
         BatchProgress = 0
         ViewLocked = false
         IsolateActiveLevel3D = false
+        DodecaMode3D = false
         SortBatchByScore = false
         StayOnPanelAfterBatch = false
         EditsCount = 0
@@ -704,6 +705,9 @@ let update (js: IJSRuntime) (message: Message) (model: Model) : Model * Cmd<Mess
 
     | ToggleIsolateLevel3D ->
         { model with IsolateActiveLevel3D = not model.IsolateActiveLevel3D }, Cmd.none
+
+    | ToggleDodecaMode3D ->
+        { model with DodecaMode3D = not model.DodecaMode3D }, Cmd.none
 
     | ToggleBatchSort ->
         { model with SortBatchByScore = not model.SortBatchByScore }, Cmd.none

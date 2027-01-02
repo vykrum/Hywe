@@ -367,6 +367,7 @@ type Model =
         BatchProgress: int
         ViewLocked: bool
         IsolateActiveLevel3D: bool
+        DodecaMode3D: bool
         SortBatchByScore: bool
         StayOnPanelAfterBatch: bool
         ReportOptions: ReportOptions
@@ -580,6 +581,7 @@ type Message =
     | SetTreeCollapse of bool
     | ToggleViewLock
     | ToggleIsolateLevel3D
+    | ToggleDodecaMode3D
     | ToggleBatchSort
     | SelectBatchVariation of int
     | ComputeBatchRanks

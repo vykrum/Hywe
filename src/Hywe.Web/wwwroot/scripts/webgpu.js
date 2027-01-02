@@ -562,6 +562,211 @@ window.initWebGPUExtrudedPolygons = async (canvasId, meshes, colors, heights, ba
     }
 };
 
+window.initWebGPUDodecaMesh = async (canvasId, facePosArr, faceColArr, viewLocked, renderKey) => {
+    const wgslShaders = window._gpuShaders?.render;
+    const postProcessWgsl = window._gpuShaders?.post;
+    if (!wgslShaders || !postProcessWgsl) return;
+
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || canvas._isInitializing) return;
+    canvas._isInitializing = true;
+
+    try {
+        if (canvas._drawLoopId) cancelAnimationFrame(canvas._drawLoopId);
+        window.disposeWebGPU(canvasId);
+        if (!navigator.gpu) return;
+
+        if (!_gpuCache.device) {
+            _gpuCache.adapter = await navigator.gpu.requestAdapter();
+            if (!_gpuCache.adapter) throw new Error("No GPU adapter found");
+            _gpuCache.device = await _gpuCache.adapter.requestDevice();
+        }
+        const device = _gpuCache.device;
+        const context = canvas.getContext('webgpu');
+        const presentationFormat = navigator.gpu.getPreferredCanvasFormat();
+        canvas.width = canvas.clientWidth || 600;
+        canvas.height = canvas.clientHeight || 400;
+        canvas.style.touchAction = 'none';
+        context.configure({ device, format: presentationFormat, alphaMode: 'opaque' });
+        canvas._viewLocked = !!viewLocked;
+        canvas._renderKey = renderKey;
+
+        const facePos = new Float32Array(facePosArr);
+        const faceCol = new Float32Array(faceColArr);
+        const totalFaceVertices = Math.floor(facePos.length / 3);
+        const facePosBuffer = device.createBuffer({ size: Math.max(16, facePos.byteLength), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+        const faceColBuffer = device.createBuffer({ size: Math.max(16, faceCol.byteLength), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+        device.queue.writeBuffer(facePosBuffer, 0, facePos);
+        device.queue.writeBuffer(faceColBuffer, 0, faceCol);
+
+        const shaderModule = device.createShaderModule({ code: wgslShaders });
+        const bindGroupLayout = device.createBindGroupLayout({
+            entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }]
+        });
+        const vertexBuffers = [
+            { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
+            { arrayStride: 16, attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x4' }] }
+        ];
+        const blend = {
+            color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+            alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+        };
+        const facePipeline = device.createRenderPipeline({
+            layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] }),
+            vertex: { module: shaderModule, entryPoint: 'vs_main', buffers: vertexBuffers },
+            fragment: { module: shaderModule, entryPoint: 'fs_main', targets: [{ format: presentationFormat, blend }] },
+            primitive: { topology: 'triangle-list' },
+            depthStencil: { depthWriteEnabled: true, depthCompare: 'less', format: 'depth32float', depthBias: 2, depthBiasSlopeScale: 2.0 },
+            multisample: { count: 4 },
+        });
+
+        const postModule = device.createShaderModule({ code: postProcessWgsl });
+        const postBindGroupLayout = device.createBindGroupLayout({
+            entries: [
+                { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } },
+                { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth', viewDimension: '2d', multisampled: true } },
+                { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+            ]
+        });
+        const postPipeline = device.createRenderPipeline({
+            layout: device.createPipelineLayout({ bindGroupLayouts: [postBindGroupLayout] }),
+            vertex: { module: postModule, entryPoint: 'vs_post' },
+            fragment: { module: postModule, entryPoint: 'fs_post', targets: [{ format: presentationFormat }] },
+            primitive: { topology: 'triangle-list' }
+        });
+        const linearSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+
+        const uniformBuffer = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        const bindGroup = device.createBindGroup({
+            layout: bindGroupLayout,
+            entries: [{ binding: 0, resource: { buffer: uniformBuffer } }]
+        });
+
+        let faceBundle = null;
+        if (totalFaceVertices > 0) {
+            const be = device.createRenderBundleEncoder({ colorFormats: [presentationFormat], depthStencilFormat: 'depth32float', sampleCount: 4 });
+            be.setBindGroup(0, bindGroup);
+            be.setPipeline(facePipeline);
+            be.setVertexBuffer(0, facePosBuffer);
+            be.setVertexBuffer(1, faceColBuffer);
+            be.draw(totalFaceVertices);
+            faceBundle = be.finish();
+        }
+
+        canvas._wgpuState = {
+            device, context, presentationFormat,
+            facePosBuffer, faceColBuffer, uniformBuffer,
+            facePipeline, bindGroup, faceBundle,
+            postPipeline, postBindGroupLayout, linearSampler,
+            totalFaceVertices, lastW: 0, lastH: 0
+        };
+        canvas._needsRedraw = true;
+        canvas._cam_ry = _gpuCache.lastCamera.ry;
+        canvas._cam_rx = _gpuCache.lastCamera.rx;
+        canvas._cam_zoom = _gpuCache.lastCamera.zoom;
+
+        if (!canvas._listenersAdded) {
+            let dragging = false, lx = 0, ly = 0;
+            canvas.addEventListener("pointerdown", e => { if (canvas._viewLocked) return; dragging = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
+            canvas.addEventListener("pointerup", e => { dragging = false; canvas.releasePointerCapture(e.pointerId); });
+            canvas.addEventListener("pointercancel", e => { dragging = false; canvas.releasePointerCapture(e.pointerId); });
+            canvas.addEventListener("pointermove", e => {
+                if (canvas._viewLocked || !dragging) return;
+                canvas._cam_ry -= (e.clientX - lx) * 0.01;
+                canvas._cam_rx = Math.min(Math.max(canvas._cam_rx + (e.clientY - ly) * 0.01, 0.01), Math.PI / 2 - 0.01);
+                lx = e.clientX; ly = e.clientY;
+                _gpuCache.lastCamera.ry = canvas._cam_ry;
+                _gpuCache.lastCamera.rx = canvas._cam_rx;
+                canvas._needsRedraw = true;
+            });
+            canvas.addEventListener("wheel", e => {
+                if (canvas._viewLocked) return;
+                e.preventDefault();
+                canvas._cam_zoom = Math.min(Math.max(canvas._cam_zoom + e.deltaY * 0.005, 1.5), 10);
+                _gpuCache.lastCamera.zoom = canvas._cam_zoom;
+                canvas._needsRedraw = true;
+            }, { passive: false });
+            canvas._listenersAdded = true;
+        }
+
+        const lookAt = (out, eye, target, up) => {
+            let [ex, ey, ez] = eye, [tx, ty, tz] = target, [ux, uy, uz] = up;
+            let zx = ex - tx, zy = ey - ty, zz = ez - tz;
+            let l = Math.hypot(zx, zy, zz) || 1; zx /= l; zy /= l; zz /= l;
+            let xx = uy * zz - uz * zy, xy = uz * zx - ux * zz, xz = ux * zy - uy * zx;
+            l = Math.hypot(xx, xy, xz);
+            if (l === 0) { xx = 1; xy = 0; xz = 0; } else { xx /= l; xy /= l; xz /= l; }
+            let yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+            out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0;
+            out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0;
+            out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0;
+            out[12] = -(xx*ex+xy*ey+xz*ez); out[13] = -(yx*ex+yy*ey+yz*ez); out[14] = -(zx*ex+zy*ey+zz*ez); out[15] = 1;
+        };
+
+        function draw() {
+            const st = canvas._wgpuState;
+            if (!st) return;
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
+            const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+            const sizeChanged = canvas.width !== w || canvas.height !== h || !st.msaaDepthTexture;
+            if (!sizeChanged && !canvas._needsRedraw) { canvas._drawLoopId = requestAnimationFrame(draw); return; }
+            canvas._needsRedraw = false;
+            if (sizeChanged) {
+                canvas.width = w; canvas.height = h;
+                if (st.msaaDepthTexture) st.msaaDepthTexture.destroy();
+                if (st.msaaColorTexture) st.msaaColorTexture.destroy();
+                if (st.resolvedColorTexture) st.resolvedColorTexture.destroy();
+                st.msaaDepthTexture = device.createTexture({ size: [w, h], format: 'depth32float', sampleCount: 4, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+                st.msaaColorTexture = device.createTexture({ size: [w, h], format: presentationFormat, sampleCount: 4, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+                st.resolvedColorTexture = device.createTexture({ size: [w, h], format: presentationFormat, sampleCount: 1, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC });
+                st.postBindGroup = device.createBindGroup({
+                    layout: st.postBindGroupLayout,
+                    entries: [
+                        { binding: 0, resource: st.resolvedColorTexture.createView() },
+                        { binding: 1, resource: st.msaaDepthTexture.createView() },
+                        { binding: 2, resource: st.linearSampler },
+                    ]
+                });
+            }
+            const proj = new Float32Array(16);
+            const f = 1.0 / Math.tan(Math.PI / 8.0);
+            proj[0] = f / (w / h); proj[5] = f;
+            proj[10] = (100.0 + 0.1) / (0.1 - 100.0); proj[11] = -1.0;
+            proj[14] = (2.0 * 100.0 * 0.1) / (0.1 - 100.0); proj[15] = 0;
+            const cx = canvas._cam_zoom * Math.cos(canvas._cam_ry) * Math.cos(canvas._cam_rx);
+            const cy = canvas._cam_zoom * Math.sin(canvas._cam_ry) * Math.cos(canvas._cam_rx);
+            const cz = canvas._cam_zoom * Math.sin(canvas._cam_rx);
+            const view = new Float32Array(16);
+            lookAt(view, [cx, cy, cz], [0, 0, 0], [0, 0, 1]);
+            device.queue.writeBuffer(st.uniformBuffer, 0, proj);
+            device.queue.writeBuffer(st.uniformBuffer, 64, view);
+
+            const enc = device.createCommandEncoder();
+            const rp = enc.beginRenderPass({
+                colorAttachments: [{ view: st.msaaColorTexture.createView(), resolveTarget: st.resolvedColorTexture.createView(), clearValue: { r: 1, g: 1, b: 1, a: 1 }, loadOp: 'clear', storeOp: 'discard' }],
+                depthStencilAttachment: { view: st.msaaDepthTexture.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
+            });
+            if (st.faceBundle) rp.executeBundles([st.faceBundle]);
+            rp.end();
+            const post = enc.beginRenderPass({
+                colorAttachments: [{ view: context.getCurrentTexture().createView(), clearValue: { r: 1, g: 1, b: 1, a: 1 }, loadOp: 'clear', storeOp: 'store' }]
+            });
+            post.setPipeline(st.postPipeline);
+            post.setBindGroup(0, st.postBindGroup);
+            post.draw(3);
+            post.end();
+            device.queue.submit([enc.finish()]);
+            canvas._drawLoopId = requestAnimationFrame(draw);
+        }
+        draw();
+    } catch (err) {
+        console.error("WebGPU Dodeca Init Error:", err);
+    } finally {
+        canvas._isInitializing = false;
+    }
+};
+
 window.captureCanvasWebGPU = async (canvasId) => {
     console.log("[Hywe Debug] captureCanvasWebGPU called for canvasId:", canvasId);
     const canvas = document.getElementById(canvasId);

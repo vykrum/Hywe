@@ -389,3 +389,227 @@ let extrudePolygons
                                     projMatrix, viewLocked, renderKey).AsTask()
                 |> Async.AwaitTask
     }
+
+/// <summary>Flat WebGPU-ready vertex buffers for 12×8 / 3×2 Elongated Dodecahedron massing.</summary>
+type DodecaMeshData = {
+    FacePos: float32[]
+    FaceCol: float32[]
+}
+
+/// <summary>
+/// Builds a flat, pre-shaded <see cref="DodecaMeshData"/> directly from <see cref="Asxel.Dodeca3x2"/>
+/// using O(N) per-room opposing-face dissolution (zero ear-clipping, zero hole-bridging).
+/// </summary>
+let buildDodecaMesh
+    (cxl: Cxl[])
+    (colors: string[])
+    (levelElevations: float[])
+    : DodecaMeshData =
+    let normalizeColor (rgba: string) =
+        let parts =
+            rgba.Replace("rgba(", "").Replace("rgb(", "").Replace(")", "").Split(',')
+            |> Array.choose (fun s ->
+                match System.Double.TryParse(s.Trim()) with
+                | true, v -> Some v
+                | _ -> None)
+        match parts with
+        | [| r; g; b; a |] -> (r / 255.0, g / 255.0, b / 255.0, a)
+        | [| r; g; b |] -> (r / 255.0, g / 255.0, b / 255.0, 1.0)
+        | _ -> (0.8, 0.8, 0.8, 1.0)
+
+    let packXYZ (x: int) (y: int) (z: int) : int64 =
+        ((int64 x &&& 0x1FFFFFL) <<< 42)
+        ||| ((int64 y &&& 0x1FFFFFL) <<< 21)
+        ||| (int64 z &&& 0x1FFFFFL)
+
+    let diffs =
+        match levelElevations with
+        | null | [||] | [| _ |] -> [| 3.0 |]
+        | elvs -> elvs |> Array.pairwise |> Array.map (fun (a, b) -> b - a)
+    let avgH = match diffs with [||] -> 3.0 | ds -> Array.average ds
+
+    let b = avgH * 0.5
+    let c = avgH * 0.24
+    let step = avgH
+
+    let edgeNbrH = [| (-2, 1); (0, 2); (2, 1); (2, -1); (0, -2); (-2, -1) |]
+    let edgeNbrV = [| (1, -2); (2, 0); (1, 2); (-1, 2); (-2, 0); (-1, -2) |]
+    let evenToOddH = [| (0, 0); (0, -2); (-2, -1) |]
+    let oddToEvenH = [| (0, 0); (0,  2); ( 2,  1) |]
+    let evenToOddV = [| (0, 0); (-2, 0); (-1, -2) |]
+    let oddToEvenV = [| (0, 0); ( 2, 0); ( 1,  2) |]
+
+    let owner = System.Collections.Generic.Dictionary<int64, string>()
+    let entries = ResizeArray<Cxl * string * (float * float * float * float) * Hexel.Hxl>()
+    let mutable minX = System.Double.MaxValue
+    let mutable maxX = System.Double.MinValue
+    let mutable minY = System.Double.MaxValue
+    let mutable maxY = System.Double.MinValue
+
+    for i = 0 to cxl.Length - 1 do
+        let room = cxl.[i]
+        let rid = prpVlu room.Rfid
+        let clr = colors |> Array.tryItem i |> Option.defaultValue "rgba(200,200,200,1)" |> normalizeColor
+        let hs =
+            Array.append [| room.Base |] room.Hxls
+            |> Array.distinctBy Hexel.packHxl
+        for h in hs do
+            let x, y, z = Hexel.hxlCrd h
+            owner.[packXYZ x y z] <- rid
+            entries.Add((room, rid, clr, h))
+            let wx, wy = Asxel.Dodeca3x2.projectCenter room.Seqn (x, y)
+            if wx < minX then minX <- wx
+            if wx > maxX then maxX <- wx
+            if wy < minY then minY <- wy
+            if wy > maxY then maxY <- wy
+
+    if entries.Count = 0 then
+        { FacePos = [||]; FaceCol = [||] }
+    else
+        let cx = (minX + maxX) * 0.5
+        let cy = (minY + maxY) * 0.5
+        let span = max 1.0 (max (maxX - minX + 3.0) (maxY - minY + 3.0))
+        let sXY = 2.0 / span
+        let sZ = sXY
+
+        let lx, ly, lz = 0.42, -0.52, 0.74
+        let lLen = sqrt (lx * lx + ly * ly + lz * lz)
+        let nLx, nLy, nLz = lx / lLen, ly / lLen, lz / lLen
+
+        let posOut = ResizeArray<float32>(entries.Count * 18 * 8)
+        let colOut = ResizeArray<float32>(entries.Count * 24 * 8)
+
+        let emitQuad (p0: float*float*float) (p1: float*float*float) (p2: float*float*float) (p3: float*float*float) (r: float, g: float, bl: float, a: float) =
+            let x0, y0, z0 = p0
+            let x1, y1, z1 = p1
+            let x2, y2, z2 = p2
+            let x3, y3, z3 = p3
+            let ux, uy, uz = x1 - x0, y1 - y0, z1 - z0
+            let vx, vy, vz = x2 - x0, y2 - y0, z2 - z0
+            let nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+            let nl = sqrt (nx * nx + ny * ny + nz * nz)
+            let shade =
+                if nl < 1e-12 then 0.85
+                else
+                    let d = abs ((nx * nLx + ny * nLy + nz * nLz) / nl)
+                    0.56 + 0.42 * d
+            let cr = float32 (min 1.0 (r * shade))
+            let cg = float32 (min 1.0 (g * shade))
+            let cb = float32 (min 1.0 (bl * shade))
+            let ca = float32 a
+
+            // Triangle 1: p0, p1, p2
+            posOut.Add(float32 x0); posOut.Add(float32 y0); posOut.Add(float32 z0)
+            posOut.Add(float32 x1); posOut.Add(float32 y1); posOut.Add(float32 z1)
+            posOut.Add(float32 x2); posOut.Add(float32 y2); posOut.Add(float32 z2)
+            // Triangle 2: p0, p2, p3
+            posOut.Add(float32 x0); posOut.Add(float32 y0); posOut.Add(float32 z0)
+            posOut.Add(float32 x2); posOut.Add(float32 y2); posOut.Add(float32 z2)
+            posOut.Add(float32 x3); posOut.Add(float32 y3); posOut.Add(float32 z3)
+
+            for _ = 1 to 6 do
+                colOut.Add(cr); colOut.Add(cg); colOut.Add(cb); colOut.Add(ca)
+
+        let shouldEmit rid nx ny nz =
+            match owner.TryGetValue(packXYZ nx ny nz) with
+            | true, other -> other <> rid
+            | false, _ -> true
+
+        for (room, rid, clr, h) in entries do
+            let x, y, z = Hexel.hxlCrd h
+            let odd = (abs z % 2) = 1
+            let sign = if odd then -1.0 else 1.0
+            let isHoriz = match room.Seqn with | Hexel.Horizontal -> true | Hexel.Vertical -> false
+            let baseWx, baseWy = Asxel.Dodeca3x2.projectCenter room.Seqn (x, y)
+            let ox = (baseWx + (if odd then (if isHoriz then 0.75 else 1.0) else 0.0) - cx) * sXY
+            let oy = (baseWy + (if odd then (if isHoriz then 1.0 else 0.75) else 0.0) - cy) * sXY
+            let oz = (float z * step) * sZ
+            let bS = b * sZ
+            let cS = c * sZ
+
+            let offs =
+                if isHoriz then
+                    [| (-1.5, 0.0); (-0.75, 1.0); (0.75, 1.0); (1.5, 0.0); (0.75, -1.0); (-0.75, -1.0) |]
+                else
+                    [| (0.0, -1.5); (1.0, -0.75); (1.0, 0.75); (0.0, 1.5); (-1.0, 0.75); (-1.0, -0.75) |]
+
+            let pt (dx, dy) dz = (ox + dx * sign * sXY, -(oy + dy * sign * sXY), oz + dz)
+            let topZ = [| bS - cS; bS; bS - cS; bS; bS - cS; bS |]
+            let botZ = [| -bS + cS; -bS; -bS + cS; -bS; -bS + cS; -bS |]
+            let topA = (ox, -oy, oz + bS + cS)
+            let botA = (ox, -oy, oz - bS - cS)
+
+            let edgeNbr = if isHoriz then edgeNbrH else edgeNbrV
+            for i = 0 to 5 do
+                let dx0, dy0 = edgeNbr.[i]
+                let dx = if odd then -dx0 else dx0
+                let dy = if odd then -dy0 else dy0
+                if shouldEmit rid (x + dx) (y + dy) z then
+                    let j = (i + 1) % 6
+                    emitQuad (pt offs.[i] botZ.[i]) (pt offs.[j] botZ.[j]) (pt offs.[j] topZ.[j]) (pt offs.[i] topZ.[i]) clr
+
+            let nbrD =
+                match isHoriz, odd with
+                | true, false -> evenToOddH
+                | true, true -> oddToEvenH
+                | false, false -> evenToOddV
+                | false, true -> oddToEvenV
+
+            let upR = [|
+                (topA, pt offs.[1] topZ.[1], pt offs.[2] topZ.[2], pt offs.[3] topZ.[3])
+                (topA, pt offs.[3] topZ.[3], pt offs.[4] topZ.[4], pt offs.[5] topZ.[5])
+                (topA, pt offs.[5] topZ.[5], pt offs.[0] topZ.[0], pt offs.[1] topZ.[1])
+            |]
+            let dnR = [|
+                (botA, pt offs.[3] botZ.[3], pt offs.[2] botZ.[2], pt offs.[1] botZ.[1])
+                (botA, pt offs.[5] botZ.[5], pt offs.[4] botZ.[4], pt offs.[3] botZ.[3])
+                (botA, pt offs.[1] botZ.[1], pt offs.[0] botZ.[0], pt offs.[5] botZ.[5])
+            |]
+            for k = 0 to 2 do
+                let dx, dy = nbrD.[k]
+                if shouldEmit rid (x + dx) (y + dy) (z + 1) then
+                    let a, b0, c0, d0 = upR.[k]
+                    emitQuad a b0 c0 d0 clr
+                if shouldEmit rid (x + dx) (y + dy) (z - 1) then
+                    let a, b0, c0, d0 = dnR.[k]
+                    emitQuad a b0 c0 d0 clr
+
+        { FacePos = posOut.ToArray(); FaceCol = colOut.ToArray() }
+
+/// <summary>
+/// Renders a multi-level Hywe layout in WebGPU using the 12×8 / 3×2 Elongated Dodecahedron
+/// flat-buffer pipeline (bypassing compute shaders and ear-clipping).
+/// </summary>
+let renderDodecahedrons
+    (js: IJSRuntime)
+    (canvasId: string)
+    (cxl: Cxl[])
+    (colors: string[])
+    (levelElevations: float[])
+    (viewLocked: bool)
+    (renderKey: string)
+    : Async<unit> =
+    async {
+        do! js.InvokeVoidAsync("ensureWebGpuLoaded").AsTask() |> Async.AwaitTask
+
+        let! isCurrent = js.InvokeAsync<bool>("isWebGpuCanvasCurrent", canvasId, renderKey).AsTask() |> Async.AwaitTask
+        if isCurrent then
+            return ()
+
+        do! js.InvokeVoidAsync("registerWebGPUShaders",
+                                Shaders.computeWgsl,
+                                Shaders.renderWgsl,
+                                Shaders.postProcessWgsl).AsTask()
+            |> Async.AwaitTask
+
+        let mesh = buildDodecaMesh cxl colors levelElevations
+        do! Async.Sleep 20
+
+        match mesh.FacePos with
+        | [||] -> ()
+        | _ ->
+            do! js.InvokeVoidAsync("initWebGPUDodecaMesh",
+                                    canvasId, mesh.FacePos, mesh.FaceCol,
+                                    viewLocked, renderKey).AsTask()
+                |> Async.AwaitTask
+    }

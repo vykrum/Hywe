@@ -209,7 +209,7 @@ let renderAreaTable (cxls: Cxl[]) (cxlAvl: int[]) (colorMap: Map<string, string>
         | _ -> "9.5px"
     let header = sprintf "<table class=\"report-table\" style=\"font-size: %s;\">\n        <thead>\n            <tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>\n        </thead>\n        <tbody>\n" fontSize (I18n.t I18n.K.Analyze.Label) (I18n.t I18n.K.Report.ReqShort) (I18n.t I18n.K.Report.AchShort) (I18n.t I18n.K.Analyze.Open) (I18n.t I18n.K.Report.PropShort)
         
-    let hxlAreaX = 4
+    let hxlAreaX = Asxel.Dodeca3x2.cellArea
     let rows = 
         cxls |> Array.mapi (fun i cxl ->
             let avl = match i < cxlAvl.Length with | true -> cxlAvl[i] | false -> 0
@@ -218,9 +218,9 @@ let renderAreaTable (cxls: Cxl[]) (cxlAvl: int[]) (colorMap: Map<string, string>
                 let stripped = if (id.StartsWith("L") || id.StartsWith("N")) && id.Contains(".") then id.Substring(id.IndexOf('.') + 1) else id
                 (stripped = "1" || prpVlu cxl.Name = "Root") && elv = 0
             let count = match isRootLvl0 with | true -> (prpVlu cxl.Size |> float) + 1.0 | false -> (prpVlu cxl.Size |> float)
-            let reqSz = int (count * float hxlAreaX)
-            let achSz = (Array.length cxl.Hxls) * hxlAreaX
-            let opnSz = avl * hxlAreaX
+            let reqSz = int (System.Math.Ceiling(count * hxlAreaX))
+            let achSz = int (System.Math.Ceiling(float (Array.length cxl.Hxls) * hxlAreaX))
+            let opnSz = int (System.Math.Ceiling(float avl * hxlAreaX))
             let propLabel =
                 match Mexel.classifyProportion cxl with
                 | Mexel.Compact -> I18n.t I18n.K.Analyze.PropCompact
