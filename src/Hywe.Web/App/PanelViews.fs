@@ -377,9 +377,15 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                     |> Array.map (fun c -> $"{Coxel.prpVlu c.Rfid}:{Hexel.sqnToString c.Seqn}:{c.CellCount}:{c.Base}")
                     |> String.concat ";"
                 let elvSig = elevations3D |> Array.map string |> String.concat ","
-                $"{activeAsxel3D.Id}|{cxlSig}|{elvSig}|{model.ViewLocked}|{model.IsolateActiveLevel3D}|{model.Tree.ActiveLevel}"
+                $"{activeAsxel3D.Id}|{model.DodecaMode3D}|{cxlSig}|{elvSig}|{model.ViewLocked}|{model.IsolateActiveLevel3D}|{model.Tree.ActiveLevel}"
 
-            let sideEffect = async { do! ThreeD.extrudePolygons js "hywe-extruded-polygon" activeAsxel3D displayCxls displayClrs elevations3D model.ViewLocked renderKey } |> Async.StartImmediate
+            let sideEffect =
+                async {
+                    if model.DodecaMode3D then
+                        do! ThreeD.renderDodecahedrons js "hywe-extruded-polygon" displayCxls displayClrs elevations3D model.ViewLocked renderKey
+                    else
+                        do! ThreeD.extrudePolygons js "hywe-extruded-polygon" activeAsxel3D displayCxls displayClrs elevations3D model.ViewLocked renderKey
+                } |> Async.StartImmediate
             div {
                 attr.style "display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; overflow-x: hidden;"
 
@@ -468,6 +474,16 @@ let viewHywePanels (model: Model) (dispatch: Message -> unit) (js: IJSRuntime) =
                             (if model.IsolateActiveLevel3D then "background: #333333; color: #ffffff;" else "background: rgba(255,255,255,0.75); color: #333333;"))
                         on.pointerdown (fun _ -> dispatch ToggleIsolateLevel3D)
                         text (if model.IsolateActiveLevel3D then I18n.fmt I18n.K.ThreeD.FocusFmt [| model.Tree.ActiveLevel |] else I18n.t I18n.K.ThreeD.AllLevels)
+                    }
+
+                    button {
+                        attr.``class`` ("hywe-btn" + (match model.DodecaMode3D with true -> " active" | false -> ""))
+                        attr.title (if model.DodecaMode3D then "Showing 3×2 Elongated Dodecahedron massing — click for Extrusions" else "Switch to 3×2 Elongated Dodecahedron massing")
+                        attr.style (
+                            "position: absolute; top: 10px; left: 108px; height: 34px; padding: 0 10px; border-radius: 17px; z-index: 10; border: none; backdrop-filter: blur(4px); font-size: 11px; font-weight: 600; " +
+                            (if model.DodecaMode3D then "background: #333333; color: #ffffff;" else "background: rgba(255,255,255,0.75); color: #333333;"))
+                        on.pointerdown (fun _ -> dispatch ToggleDodecaMode3D)
+                        text (if model.DodecaMode3D then "Dodeca 3D" else "Extruded")
                     }
 
                     button {
