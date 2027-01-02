@@ -351,3 +351,28 @@ module AsxelTests =
         assemblies |> Array.iter (fun a ->
             Assert.Equal("single-centroid-cell", a.StrategyId)
             Assert.Single(a.Elements) |> ignore)
+
+    [<Fact>]
+    let ``Dodeca3x2 emits exact 3x2 1-2-flat hexagon with area 4.5 and zero-gap neighbor seam`` () =
+        Assert.Equal(4.5, Dodeca3x2.cellArea)
+        Assert.Equal(1.125, Dodeca3x2.pitchScale)
+
+        let vH = Dodeca3x2.hexagonVertices HRCWNN (AV(0, 0, 0))
+        Assert.Equal(6, vH.Length)
+        Assert.Equal(4.5, Dodeca3x2.polygonAreaF vH)
+
+        // Exact dodecahedron cap planarity condition: v1 + v3 = v2
+        let x1, y1 = vH.[1]
+        let x2, y2 = vH.[2]
+        let x3, y3 = vH.[3]
+        Assert.Equal(x2, x1 + x3)
+        Assert.Equal(y2, y1 + y3)
+
+        // Adjacent Horizontal neighbor (2, 1) shares exact edge v2-v3 with (0, 0)
+        let vNbr = Dodeca3x2.hexagonVertices HRCWNN (AV(2, 1, 0))
+        Assert.Equal(vH.[2], vNbr.[0])
+        Assert.Equal(vH.[3], vNbr.[5])
+
+        // Vertical transpose also has exact area 4.5
+        let vV = Dodeca3x2.hexagonVertices VRCWEE (AV(0, 0, 0))
+        Assert.Equal(4.5, Dodeca3x2.polygonAreaF vV)

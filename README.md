@@ -108,7 +108,7 @@ graph TD
 ```
 
 > [!NOTE]
-> **Hygrid as Spatial Substrate**: Hygrid is a discrete spatial computational substrate built on integer lattice primitives, anisotropic parity constraints, and 24 deterministic sequence operators ($Q_{24}$) to compile architectural programmes into pre-geometric configurations.
+> **Hygrid as Spatial Substrate**: Hygrid is a discrete spatial computational substrate built on integer lattice primitives, anisotropic parity constraints, and 24 deterministic sequence operators ($Q_{24}$) to compile architectural programmes into pre-geometric configurations. At the assembly layer (`Asxel`), it supports both the classic `0° / 45° / 90°` orthogonal hex cell (unit area `4.0`) and the `3×2` dodecahedron-ready projection (`Asxel.Dodeca3x2`, unit area `4.5`, `0° / 53.13° / 90°` with exact `3–4–5` Pythagorean diagonals) for single-shape, zero-filler 3D crystal packing.
 
 | Architectural Concept | Engine Component | Mathematical Transformation | Output |
 | :--- | :--- | :--- | :--- |

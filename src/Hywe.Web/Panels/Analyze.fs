@@ -102,11 +102,11 @@ let renderKpiCard (title: string) (value: string) (badgeBg: string) (badgeClr: s
 // --- ROW RENDERERS ---
 
 let renderAreaRow (cxl: Cxl) (clr: string) (ratio: float) (elv: int) =
-    let hxlAreaX = 4
+    let hxlAreaX = Asxel.Dodeca3x2.cellArea
     let isRootLvl0 = isRootLevel0 (prpVlu cxl.Rfid) (prpVlu cxl.Name) elv
     let count = match isRootLvl0 with | true -> (prpVlu cxl.Size |> float) + 1.0 | false -> (prpVlu cxl.Size |> float)
-    let reqSz = count * float hxlAreaX
-    let achSz = (float (Array.length cxl.Hxls)) * float hxlAreaX
+    let reqSz = System.Math.Ceiling(count * hxlAreaX)
+    let achSz = System.Math.Ceiling(float (Array.length cxl.Hxls) * hxlAreaX)
     let isCreated = cxl.Hxls.Length > 0
     let achCl = match not isCreated || achSz < (reqSz * 0.99) with | true -> "red" | false -> "#646464"
     let aspect, aspLabel, _aspBg, aspClr = getAspectBadge cxl
@@ -373,7 +373,7 @@ let viewHyweAnalyze (dispatch: Message -> unit) (sqn: string) (cxCxl1: Cxl[]) (c
                 (Some adjGauge)
             renderKpiCardWithGauge
                 (I18n.t I18n.K.Analyze.KpiAreaDelta) deltaAStr deltaABg deltaAClr
-                (I18n.fmt I18n.K.Analyze.AreaSubFmt [| totalAch; totalReq |])
+                (I18n.fmt I18n.K.Analyze.AreaSubFmt [| System.Math.Ceiling totalAch; System.Math.Ceiling totalReq |])
                 (Some areaGauge)
             renderKpiCardWithGauge
                 (I18n.t I18n.K.Analyze.KpiSyntax) syntaxValStr syntaxBg syntaxClr

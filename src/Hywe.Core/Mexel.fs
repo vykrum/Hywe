@@ -295,7 +295,7 @@ module Mexel =
                 TotalRequiredArea = 0.0; TotalAchievedArea = 0.0; AreaDelta = 0.0
             }
         | _ ->
-            let hxlAreaX = 4.0
+            let hxlAreaX = Asxel.Dodeca3x2.cellArea
             let createdCount = cxls |> Array.filter (fun c -> c.Hxls.Length > 0) |> Array.length
             let allSpacesCreated = (createdCount = totalRooms)
             let completenessRatio = float createdCount / float totalRooms

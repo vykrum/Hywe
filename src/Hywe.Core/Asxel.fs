@@ -494,3 +494,70 @@ module Asxel =
             arr |> Array.map (assembleOrthogonalWithShift sharedShift)
         | false, arr ->
             arr |> Array.map (strategy.Assemble elv)
+
+    // =========================================================================
+    // Layer 4: Dodecahedron-ready 3×2 Assembly Projection (exact dyadic floats)
+    // =========================================================================
+
+    /// <summary>
+    /// Single source of truth for the adjusted 3×2 dodecahedron-ready assembly projection.
+    /// Keeps logical <see cref="Hexel"/> centers as clean integers while projecting physical
+    /// vertices to the exact 1/2-flat-edge hexagon (-1.5,0)(-0.75,1)(0.75,1)(1.5,0)(0.75,-1)(-0.75,-1)
+    /// (area = 4.5, zero IEEE-754 rounding error, exact 3D elongated dodecahedron cap planarity).
+    /// </summary>
+    module Dodeca3x2 =
+
+        /// <summary>Physical unit area of one adjusted 3×2 Hygrid cell.</summary>
+        let cellArea : float = 4.5
+
+        /// <summary>Exact dyadic pitch factor (9/8 = 1.125) mapping logical Hexel centers to world space.</summary>
+        let pitchScale : float = 9.0 / 8.0
+
+        /// <summary>Projects a logical integer Hexel center (x, y) into physical 3×2 world space.</summary>
+        let projectCenter (sqn: Sqn) (x: int, y: int) : float * float =
+            match sqn with
+            | Horizontal -> (float x * pitchScale, float y)
+            | Vertical -> (float x, float y * pitchScale)
+
+        /// <summary>Projects any logical integer vertex loop into physical 3×2 world space.</summary>
+        let projectLoop (sqn: Sqn) (pts: (int * int)[]) : (float * float)[] =
+            pts |> Array.map (projectCenter sqn)
+
+        /// <summary>
+        /// Exact 6-vertex 1/2-flat-edge hexagon for a logical <see cref="Hxl"/> in 3×2 physical space.
+        /// For <c>Horizontal</c>, matches (0,1)(0.75,2)(2.25,2)(3,1)(2.25,0)(0.75,0) shifted to center (1.5,1).
+        /// </summary>
+        let hexagonVertices (sqn: Sqn) (hxl: Hxl) : (float * float)[] =
+            let x, y, _ = hxlCrd hxl
+            let cx, cy = projectCenter sqn (x, y)
+            match sqn with
+            | Horizontal ->
+                [|
+                    (cx - 1.5, cy)
+                    (cx - 0.75, cy + 1.0)
+                    (cx + 0.75, cy + 1.0)
+                    (cx + 1.5, cy)
+                    (cx + 0.75, cy - 1.0)
+                    (cx - 0.75, cy - 1.0)
+                |]
+            | Vertical ->
+                [|
+                    (cx, cy - 1.5)
+                    (cx + 1.0, cy - 0.75)
+                    (cx + 1.0, cy + 0.75)
+                    (cx, cy + 1.5)
+                    (cx - 1.0, cy + 0.75)
+                    (cx - 1.0, cy - 0.75)
+                |]
+
+        /// <summary>Computes the unsigned shoelace area of a physical floating-point polygon loop.</summary>
+        let polygonAreaF (pts: (float * float)[]) : float =
+            match pts.Length with
+            | n when n < 3 -> 0.0
+            | n ->
+                let mutable sum = 0.0
+                for i = 0 to n - 1 do
+                    let x1, y1 = pts.[i]
+                    let x2, y2 = pts.[(i + 1) % n]
+                    sum <- sum + (x1 * y2 - x2 * y1)
+                abs sum * 0.5
